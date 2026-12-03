@@ -213,6 +213,18 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+      # The install text goes above the generated notes (gh appends them to --notes): the release
+      # page is where most people land, and the DMG is not notarised, so it says how to open it.
+      - run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --notes "$(cat <<'EOF'
+          **macOS (Apple Silicon):** download the `.dmg` and drag Fraktvlizer to Applications. The app is not notarised, so the first open asks once: allow it under System Settings › Privacy & Security › Open Anyway. Or install from the terminal, with no question asked:
+
+          ```
+          curl -fsSL https://raw.githubusercontent.com/fraktvred/fraktvlizer/main/packaging/macos/install.sh | sh
+          ```
+
+          **Windows:** unzip and run `fraktvlizer.exe`. **Linux:** the `.AppImage`, or the `.tar.gz`.
+          EOF
+          )"
         env:
           GH_TOKEN: ${{ github.token }}
