@@ -325,15 +325,24 @@ impl App {
         }
     }
 
-    /// The fps readout's menu (user, 2026-12-03): the frame rate caps the output's formats use,
-    /// Freeze, and each of them to map.
-    fn frame_rate_menu(&mut self, ui: &mut Ui, rect: Rect, shown: &str, show: &mut Show) {
+    /// The fps readout at the strip's right end, a button (user, 2026-12-03): either click opens
+    /// the frame rate caps the output's formats use, Freeze, and each of them to map.
+    fn frame_rate_menu(&mut self, ui: &mut Ui, strip: Rect, (shown, colour): (&str, Color32), show: &mut Show) {
         const FORMATS: [(u32, &str); 6] =
             [(24, "Film"), (25, "PAL video"), (30, "NTSC, web"), (50, "PAL broadcast"), (60, "Screens"), (120, "High refresh")];
-        let response = ui.interact(rect, egui::Id::unique("fps cap"), Sense::click());
+        let galley = ui.painter().layout_no_wrap(shown.to_string(), body(11.0), colour);
+        let text =
+            Rect::from_min_size(Pos2::new(strip.right() - 10.0 - galley.size().x, strip.center().y - galley.size().y / 2.0), galley.size());
+        let response = ui.interact(text.expand2(Vec2::new(6.0, 3.0)), egui::Id::unique("fps cap"), Sense::click());
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(response.rect, 2.0, CONTROL);
+        }
+        ui.painter().galley(text.min, galley, colour);
         reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, format!("Frame rate, {shown}")));
-        let response = response.hint(ui, "fps-cap");
-        menu::context(&response, |ui| {
+        let response = response.hint(ui, "fps-cap").on_hover_cursor(egui::CursorIcon::PointingHand);
+        // one menu for both buttons: egui's click menu and context menu share an id, and each closes the other
+        let open = (response.clicked() || response.secondary_clicked()).then_some(egui::SetOpenCommand::Bool(true));
+        egui::Popup::context_menu(&response).open_memory(open).width(menu::WIDTH).show(|ui| {
             menu::heading(ui, "Frame rate");
             for (fps, format) in FORMATS {
                 if menu::choice(ui, &format!("{fps} fps"), format, show.fps == fps && !show.master.freeze) {
@@ -364,8 +373,7 @@ impl App {
             (format!("{:.0} fps", self.rendered), crate::shell::fps_colour(self.rendered, show.fps, MUTE))
         };
         let rect = strip(ui, "Preview and program", "");
-        let text = ui.painter().text(Pos2::new(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, &fps, body(11.0), colour);
-        self.frame_rate_menu(ui, text.expand2(Vec2::new(4.0, 3.0)), &fps, show);
+        self.frame_rate_menu(ui, rect, (&fps, colour), show);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             profiling::scope!("monitors");
             let half = (ui.available_width() - 6.0) / 2.0;

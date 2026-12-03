@@ -59,6 +59,25 @@ fn the_fps_menu_caps_and_freezes_and_pads_do_too() {
     assert_eq!((show(&harness).fps, show(&harness).master.freeze), (60, false), "a rate pad caps and plays on");
 }
 
+/// Map to control from the fps menu's submenu learns, and one Esc cancels it with no row left.
+#[test]
+fn mapping_from_the_fps_menu_cancels_with_one_escape() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let rows = harness.state().mappings.len();
+    harness.get_by_label_contains("Frame rate, ").click();
+    harness.run_steps(2);
+    harness.get_by_label("Map to control").hover();
+    harness.run_steps(3);
+    // the submenu's Freeze, after the menu's own
+    harness.get_all_by_label("Freeze").last().unwrap().click();
+    harness.run_steps(2);
+    assert!(harness.state().learning.is_some(), "learning");
+    assert!(harness.query_by_label("24 fps").is_none(), "the menu closed");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert_eq!((harness.state().learning, harness.state().mappings.len()), (None, rows), "one Esc cancels");
+}
+
 #[test]
 fn map_mode_badges_controls_and_a_click_then_a_key_links_one() {
     let mut harness = whole_app(crate::Workspace::Perform);
