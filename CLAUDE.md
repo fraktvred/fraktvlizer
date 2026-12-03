@@ -10,6 +10,8 @@ All five plan phases are built (engine and Perform, effects and modulation, outp
 
 Not built: FBX and bones (each a later task, in that order), the minus side of the lights offset (ask after the Lightboks), MIDI/OSC output beyond echo (mapped values go back to their sources since 2026-11-22, `crates/control` "Echo"; no device profiles), video sound.
 
+**FFGL plugins** (Resolume's FreeFrame GL 2, user 2026-12-03): planned on all three systems, as effects and sources in the browser, their values `Param`s, shows naming them by file and name with a missing mark as video files have. Only the macOS spike is built (`crates/engine/tests/ffgl_spike.rs`, ignored, no app code): an OpenGL 4.1 core context (CGL) beside wgpu's Metal device, frames crossing as RGBA half-float IOSurfaces (OpenGL binds them only as rectangle textures, so a flipping blit into and out of the plugin's 2D textures), the SDK's AddSubtract example right on every frame with `glFinish` or only `glFlush`. 4K on an M3 Pro: about 5.8 ms a frame waited through (two Metal copies, two blits, the plugin), most of it moving 66 MB pictures; drawing the layer straight into the IOSurface would save the Metal copies. Open: Windows and Linux (Vulkan and OpenGL sharing memory, `GL_EXT_memory_object`, through `wgpu-hal`), a plugin's crash taking the app with it (in-process), sources, time and beat (`FF_SET_TIME`, `FF_SET_BEATINFO`).
+
 Hardware: outputs have played on a second monitor (2026-11-20) and a real projector (user, 2026-11-26: worked fine); controllers, cameras and DMX lights were tried for 1.0 (user, 2026-12-03).
 
 ## Future ideas
