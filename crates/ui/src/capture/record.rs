@@ -466,10 +466,21 @@ fn due(start: Instant, at: Instant, fps: u32, written: u64) -> u64 {
     target.saturating_sub(written).min(fps as u64 * STALL.as_secs())
 }
 
-/// The longest gap in the grabs (a GPU stalled) that is filled with the frame before, so a take
-/// keeps its length and its sound stays in place. Longer is no stall but the computer asleep:
+/// The longest gap in the grabs (a GPU stalled) that is filled with the grab that ends it, so a
+/// take keeps its length and its sound stays in place. Longer is no stall but the computer asleep:
 /// filling an hour would write an hour of one picture in one go.
 const STALL: Duration = Duration::from_secs(10);
+
+/// A gap in a take's grabs this long shows as a still picture, and the take says so when it is
+/// saved (2026-12-03: a take froze for 6 s and was "Saved" as if whole).
+const FROZEN_FROM: Duration = Duration::from_millis(250);
+
+/// How long the picture stands still from a grab at `from` to the next at `to`: none for a gap
+/// shorter than `FROZEN_FROM`.
+fn frozen_between(from: Instant, to: Instant) -> Duration {
+    let gap = to.saturating_duration_since(from);
+    if gap >= FROZEN_FROM { gap } else { Duration::ZERO }
+}
 
 /// A take being written.
 struct Running {
@@ -484,6 +495,8 @@ struct Running {
     written: u64,
     /// The newest grab written, repeated to fill the time up to the end.
     last: Option<output::Grab>,
+    /// The time the take got no grabs, in gaps from `FROZEN_FROM`.
+    frozen: Duration,
 }
 
 /// The replay buffer being written.
@@ -548,7 +561,17 @@ fn run(commands: Receiver<Command>, grabs: Receiver<output::Grab>, state: Arc<Mu
                     finish(take.take(), &state);
                     let picture = asked.path.with_extension(format!("picture.{}", asked.format.extension()));
                     let sound = asked.sound.clone().map(|tap| (None, asked.path.with_extension("sound.wav"), tap, 0));
-                    take = Some(Running { take: asked, encoder: None, picture, sound, start: None, size: (0, 0), written: 0, last: None });
+                    take = Some(Running {
+                        take: asked,
+                        encoder: None,
+                        picture,
+                        sound,
+                        start: None,
+                        size: (0, 0),
+                        written: 0,
+                        last: None,
+                        frozen: Duration::ZERO,
+                    });
                 }
                 Ok(Command::Stop) => finish(take.take(), &state),
                 Ok(Command::Buffer(Some(fps))) => {
@@ -606,6 +629,9 @@ impl Running {
         if grab.size != self.size {
             return Ok(());
         }
+        if let Some(last) = &self.last {
+            self.frozen += frozen_between(last.at, grab.at);
+        }
         self.fill(&grab.rgba, grab.at)?;
         self.last = Some(grab);
         Ok(())
@@ -615,6 +641,9 @@ impl Running {
     /// stopped coming before it (a stalled GPU) leave no take shorter than asked.
     fn pad(&mut self, at: Instant) -> Result<(), String> {
         let Some(last) = self.last.take() else { return Ok(()) };
+        if let Some(start) = self.start {
+            self.frozen += frozen_between(last.at, at.min(start + self.take.limit));
+        }
         self.fill(&last.rgba, at)
     }
 
@@ -657,7 +686,7 @@ fn finish(mut take: Option<Running>, state: &Arc<Mutex<State>>) {
             state.finishing += 1;
         }
     }
-    let Some(Running { take, encoder: Some(encoder), picture, sound, written, .. }) = take else { return };
+    let Some(Running { take, encoder: Some(encoder), picture, sound, written, frozen, .. }) = take else { return };
     let state = state.clone();
     let _ = std::thread::Builder::new().name("take finish".into()).spawn(move || {
         let length = clock(written as f64 / take.fps.max(1) as f64);
@@ -671,6 +700,17 @@ fn finish(mut take: Option<Running>, state: &Arc<Mutex<State>>) {
             _ => std::fs::rename(&picture, &take.path).map_err(|e| format!("Could not name {}: {e}", take.path.display())),
         });
         let said = with_gif(result, &take.path, take.gif, format!("Saved {}, {length}", name(&take.path)));
+        let said = match said {
+            Ok(said) if !frozen.is_zero() => {
+                // with the trail: the render thread's notes say why its grabs were dropped
+                engine::trail::warn_with_trail(format!("{} got no frames for {:.1} s in all", name(&take.path), frozen.as_secs_f32()));
+                Err(format!(
+                    "{said}, but {:.1} s of it stands still: frames from the output did not reach it (written to crash.log)",
+                    frozen.as_secs_f32()
+                ))
+            }
+            said => said,
+        };
         let mut state = engine::lock(&state);
         state.finishing -= 1;
         state.said.push(said);
@@ -1044,7 +1084,8 @@ mod tests {
             assert!(path.is_file(), "{format:?} made no file");
             assert!(!path.with_extension("sound.wav").exists() && !path.with_extension(format!("picture.{}", format.extension())).exists());
         }
-        // a timed take whose grabs stop after 0.4 s (a stalled GPU) still lasts its 2 s
+        // a timed take whose grabs stop after 0.4 s (a stalled GPU) still lasts its 2 s, and says
+        // how long it stands still
         let recorder = Recorder::default();
         let path = folder.join("stalled.mp4");
         recorder.start(Take {
@@ -1063,7 +1104,7 @@ mod tests {
             recorder.frames().send(output::Grab { at: now + Duration::from_millis(40 * i), ..grab(i as u32) }).unwrap();
         }
         let said = said_when_done(&recorder);
-        assert!(said.iter().any(|said| said.as_ref().is_ok_and(|said| said.ends_with(", 0:02"))), "{said:?}");
+        assert!(said.iter().any(|said| said.as_ref().is_err_and(|said| said.contains(", 0:02, but 1.6 s of it stands still"))), "{said:?}");
         let recorder = Recorder::default();
         recorder.buffer(Some(30));
         std::thread::sleep(Duration::from_millis(250));

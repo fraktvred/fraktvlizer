@@ -135,7 +135,24 @@ pub(crate) struct Grabber {
     targets: HashMap<(u32, u32), (wgpu::Texture, wgpu::TextureView)>,
     /// Each in use holds its picture's composition time and where it goes.
     reads: Ring<Read, (Instant, To)>,
+    /// The frames being dropped now, if any, for the crash trail.
+    dropping: Option<Dropping>,
 }
+
+/// A run of frames dropped in a row (2026-12-03: a take froze for 3.9 s while the output played,
+/// and nothing said whether its grabs found no free read or the recorder no room).
+struct Dropping {
+    since: Instant,
+    /// Frames that found every read still waiting for the GPU.
+    no_read: u64,
+    /// Frames the receiver's queue had no room for.
+    full: u64,
+    /// The run was noted once it lasted `LONG_DROP`.
+    noted: bool,
+}
+
+/// A run of dropped frames this long goes in the crash trail; shorter ones are a busy moment.
+const LONG_DROP: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Grabber {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Grabber {
@@ -194,11 +211,47 @@ impl Grabber {
             sampler,
             targets: HashMap::new(),
             reads: Ring::new(READS),
+            dropping: None,
+        }
+    }
+
+    /// A frame for `Wants::frames` dropped; the run's reason goes in the trail once it is long.
+    fn dropped(&mut self, no_read: bool) {
+        let run = self.dropping.get_or_insert(Dropping { since: Instant::now(), no_read: 0, full: 0, noted: false });
+        if no_read {
+            run.no_read += 1;
+        } else {
+            run.full += 1;
+        }
+        if !run.noted && run.since.elapsed() >= LONG_DROP {
+            run.noted = true;
+            let free = self.reads.free();
+            engine::trail::note(format!(
+                "grabs dropped for {} ms so far: {} found no free read, {} found the receiver full; {free} of {READS} reads free",
+                run.since.elapsed().as_millis(),
+                run.no_read,
+                run.full
+            ));
+        }
+    }
+
+    /// A frame went through, or none is wanted: a long run of drops before it is noted with its length.
+    fn drops_over(&mut self) {
+        let Some(run) = self.dropping.take() else { return };
+        if run.since.elapsed() >= LONG_DROP {
+            engine::trail::note(format!(
+                "grabs dropped for {} ms: {} found no free read, {} found the receiver full",
+                run.since.elapsed().as_millis(),
+                run.no_read,
+                run.full
+            ));
         }
     }
 
     /// Hand on the grabs the GPU has finished. Called once per loop turn.
     pub(crate) fn take_finished(&mut self, wants: &SharedCapture) {
+        // what became of this turn's last frame for `Wants::frames`: Some(true) went through
+        let mut went = None;
         self.reads.take_finished(|bytes, read, (at, to)| {
             let (width, height) = read.size;
             let mut rgba = Vec::with_capacity((width * height * 4) as usize);
@@ -209,15 +262,22 @@ impl Grabber {
             let grab = Grab { at, size: read.size, rgba };
             match to {
                 To::Frames(sender) => {
-                    if let Err(TrySendError::Full(_)) = sender.try_send(grab) {
+                    let full = matches!(sender.try_send(grab), Err(TrySendError::Full(_)));
+                    if full {
                         engine::lock(wants).dropped += 1;
                     }
+                    went = Some(!full);
                 }
                 To::Still(sender) => {
                     let _ = sender.send(grab);
                 }
             }
         });
+        match went {
+            Some(true) => self.drops_over(),
+            Some(false) => self.dropped(false),
+            None => {}
+        }
     }
 
     /// Encode what the UI wants grabbed from this composition into `encoder`, after its passes.
@@ -235,6 +295,8 @@ impl Grabber {
             let mut wants = engine::lock(wants);
             if let Some((framing, sender)) = &wants.frames {
                 asked.push((*framing, To::Frames(sender.clone())));
+            } else {
+                self.drops_over();
             }
             let free = self.reads.free();
             let stills = std::mem::take(&mut wants.stills);
@@ -264,6 +326,7 @@ impl Grabber {
             let Some(index) = self.free_read(file) else {
                 if let To::Frames(_) = to {
                     engine::lock(wants).dropped += 1;
+                    self.dropped(true);
                 }
                 continue;
             };
