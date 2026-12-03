@@ -48,22 +48,16 @@ Clips and generators on a grid, a node patch for your own looks, and the screens
 
 <table>
 <tr>
-<td width="33%" align="center"><a href=".github/readme/perform.jpg"><img src=".github/readme/perform.jpg" alt="Perform: a deck of layers and columns of clips"></a><br><sub>Perform</sub></td>
-<td width="33%" align="center">
-
-https://github.com/user-attachments/assets/dd9d78f5-eeea-4ad0-866c-9d1642fb8094
-
-<sub>Jam</sub></td>
-<td width="33%" align="center"><a href=".github/readme/patch.jpg"><img src=".github/readme/patch.jpg" alt="The node patch editor"></a><br><sub>Patch</sub></td>
+<td width="50%" align="center"><a href=".github/readme/perform.jpg"><img src=".github/readme/perform.jpg" alt="Perform: a deck of layers and columns of clips"></a><br><sub>Perform</sub></td>
+<td width="50%" align="center"><a href="https://github.com/user-attachments/assets/dd9d78f5-eeea-4ad0-866c-9d1642fb8094"><img src=".github/readme/jam.webp" alt="Jam offering eight variations of the look"></a><br><sub>Jam</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center">
-
-https://github.com/user-attachments/assets/a9a5bac6-8e10-4923-815c-820e68e8a51a
-
-<sub>3D</sub></td>
-<td width="33%" align="center"><a href=".github/readme/lights.jpg"><img src=".github/readme/lights.jpg" alt="The lights desk"></a><br><sub>Lights</sub></td>
-<td width="33%" align="center"><a href=".github/readme/phone.jpg"><img src=".github/readme/phone.jpg" alt="The phone remote: Jam and the picked clip"></a><br><sub>Phone remote</sub></td>
+<td width="50%" align="center"><a href=".github/readme/patch.jpg"><img src=".github/readme/patch.jpg" alt="The node patch editor"></a><br><sub>Patch</sub></td>
+<td width="50%" align="center"><a href="https://github.com/user-attachments/assets/a9a5bac6-8e10-4923-815c-820e68e8a51a"><img src=".github/readme/3d.webp" alt="The 3D tab: an extruded logo with presets"></a><br><sub>3D</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href=".github/readme/lights.jpg"><img src=".github/readme/lights.jpg" alt="The lights desk"></a><br><sub>Lights</sub></td>
+<td width="50%" align="center"><a href=".github/readme/phone.jpg"><img src=".github/readme/phone.jpg" alt="The phone remote: Jam and the picked clip"></a><br><sub>Phone remote</sub></td>
 </tr>
 </table>
 
