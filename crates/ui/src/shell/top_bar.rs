@@ -123,6 +123,7 @@ impl App {
                 recording.as_deref(),
                 editing.then_some("EDITING ON OUTPUT"),
                 show.master.strobe.then_some("STROBE"),
+                show.master.freeze.then_some("FROZEN"),
             ]
             .into_iter()
             .chain(lights_chips.iter().map(|(words, _)| Some(*words)))
@@ -220,6 +221,9 @@ impl App {
             // in sight from every workspace, as Blackout is: the composition panel's button is only in Perform
             if show.master.strobe && Button::new("STROBE").chip().show(ui).hint(ui, "more-strobe-chip").clicked() {
                 show.master.strobe = false;
+            }
+            if show.master.freeze && Button::new("FROZEN").chip().show(ui).hint(ui, "more-freeze-chip").clicked() {
+                show.master.freeze = false;
             }
             // the lights' live controls: what the room's lights do is not the show
             for (words, control) in lights_chips {

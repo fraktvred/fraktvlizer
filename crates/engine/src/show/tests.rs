@@ -420,8 +420,8 @@ const LIVE_IN_FOUR_PLACES: &str = "what is live is said in four places that must
 /// Every live field of `show` away from rest. The patterns name every field of `Master`, `Group`
 /// and `Layer`, so a new one does not compile until it is sorted here as saved (`_`) or live.
 fn set_every_live_field(show: &mut Show) {
-    let Master { opacity: _, speed: _, lights: _, strobe_rate: _, blackout, strobe } = &mut show.master;
-    (*blackout, *strobe) = (true, true);
+    let Master { opacity: _, speed: _, lights: _, strobe_rate: _, blackout, strobe, freeze } = &mut show.master;
+    (*blackout, *strobe, *freeze) = (true, true, true);
     for group in &mut show.groups {
         let Group { id: _, name: _, blend: _, opacity: _, effects: _, bypass: _, folded: _, solo } = group;
         *solo = true;

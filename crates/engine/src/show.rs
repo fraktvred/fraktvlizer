@@ -244,6 +244,10 @@ pub struct Master {
     /// `opacity`; left out at the effect's default, so shows without it are written as before.
     #[serde(default = "strobe_rate", skip_serializing_if = "is_strobe_rate")]
     pub strobe_rate: f32,
+    /// The output holds its last picture while set (the fps menu's Freeze, user 2026-12-03). Live,
+    /// not saved, as `blackout`: a show must never open frozen.
+    #[serde(skip)]
+    pub freeze: bool,
 }
 
 fn full() -> f32 {
@@ -276,7 +280,7 @@ impl Master {
 
 impl Default for Master {
     fn default() -> Master {
-        Master { opacity: 1.0, speed: 1.0, blackout: false, lights: 1.0, strobe: false, strobe_rate: strobe_rate() }
+        Master { opacity: 1.0, speed: 1.0, blackout: false, lights: 1.0, strobe: false, strobe_rate: strobe_rate(), freeze: false }
     }
 }
 
@@ -1332,7 +1336,7 @@ impl Show {
     /// when, solo and blackout. What undo and the Agent compare, so firing a clip is no edit.
     pub fn saved_part(&self) -> Show {
         let mut saved = self.clone();
-        (saved.master.blackout, saved.master.strobe) = (false, false);
+        (saved.master.blackout, saved.master.strobe, saved.master.freeze) = (false, false, false);
         saved.lights_on.clear();
         for layer in &mut saved.layers {
             (layer.playing, layer.solo, layer.held, layer.fade, layer.clock) = (None, false, None, None, None);
@@ -1377,7 +1381,7 @@ impl Show {
     /// This show with what is live in `live` carried over (see `saved_part`), layers matched by
     /// `match_layers`; a layer whose slot no longer has the clip it played stays stopped.
     pub fn with_live_from(mut self, live: &Show) -> Show {
-        (self.master.blackout, self.master.strobe) = (live.master.blackout, live.master.strobe);
+        (self.master.blackout, self.master.strobe, self.master.freeze) = (live.master.blackout, live.master.strobe, live.master.freeze);
         self.lights_on.clone_from(&live.lights_on);
         let groups = self.match_groups(live);
         for (group, from) in self.groups.iter_mut().zip(groups) {

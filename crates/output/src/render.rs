@@ -571,6 +571,13 @@ impl Pictures {
     }
 }
 
+/// Whether Freeze holds the last composition instead of making a new one. Blackout must still go
+/// black (it lives in the composition), and a picture blacked out is never what is held: the first
+/// frame after it is made, then held.
+pub(super) fn freeze_holds(freeze: bool, blackout: bool, last_was_black: bool) -> bool {
+    freeze && !blackout && !last_was_black
+}
+
 /// Whether the refresh at `now` gets a new composition under a cap of one every `period` seconds,
 /// on a display refreshing every `refresh` seconds (None: nothing waits for a display, a sleep holds
 /// the cap); moves `next` on when it does. The cap counts refreshes instead of sleeping: a sleep

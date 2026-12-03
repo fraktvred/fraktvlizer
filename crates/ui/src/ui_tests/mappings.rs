@@ -30,6 +30,35 @@ fn map_to_control_from_a_menu_learns_in_place_and_the_controller_then_drives_it(
     assert_eq!((harness.state().learning, harness.state().mappings.len()), (None, rows));
 }
 
+/// The fps readout's menu caps the frame rate and freezes; a pad mapped to a rate or Freeze does the same.
+#[test]
+fn the_fps_menu_caps_and_freezes_and_pads_do_too() {
+    use crate::controls::{Mapping, Target};
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.get_by_label_contains("Frame rate, ").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("24 fps").click();
+    harness.run_steps(2);
+    assert_eq!((show(&harness).fps, show(&harness).master.freeze), (24, false));
+    harness.get_by_label_contains("Frame rate, ").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Freeze").click();
+    harness.run_steps(2);
+    assert!(show(&harness).master.freeze, "Freeze from the menu");
+    assert!(harness.query_by_label("FROZEN").is_some(), "a chip says the output is not the show");
+
+    let (freeze, sixty) = (control::Source::Note { channel: 1, number: 40 }, control::Source::Note { channel: 1, number: 41 });
+    harness.state_mut().mappings.push(Mapping::new(Some(freeze.clone()), Target::FrameRate(0)));
+    harness.state_mut().mappings.push(Mapping::new(Some(sixty.clone()), Target::FrameRate(60)));
+    send(&mut harness, freeze.clone(), 1.0);
+    send(&mut harness, freeze, 0.0);
+    assert!(!show(&harness).master.freeze, "the Freeze pad lets go");
+    send(&mut harness, control::Source::Note { channel: 1, number: 40 }, 1.0);
+    assert!(show(&harness).master.freeze, "and freezes again");
+    send(&mut harness, sixty, 1.0);
+    assert_eq!((show(&harness).fps, show(&harness).master.freeze), (60, false), "a rate pad caps and plays on");
+}
+
 #[test]
 fn map_mode_badges_controls_and_a_click_then_a_key_links_one() {
     let mut harness = whole_app(crate::Workspace::Perform);

@@ -132,6 +132,14 @@ pub enum Target {
     /// Envelope gate n (0-based; A1): held while the input is, so a pad starts the attack of every
     /// envelope on that gate and lets go into its release. Live, never saved (`App::gates`).
     Gate(usize),
+    /// A press caps the show's frame rate at n and lets go of Freeze; n 0 turns Freeze on or off
+    /// (`Master::freeze`), as the fps readout's menu does.
+    FrameRate(u32),
+}
+
+/// Whether `Target::FrameRate(fps)` is what plays: Freeze for 0, else that cap and not frozen.
+pub(crate) fn frame_rate_on(show: &Show, fps: u32) -> bool {
+    if fps == 0 { show.master.freeze } else { show.fps == fps && !show.master.freeze }
 }
 
 /// The DMX lights' controls (Lights plan, M3). The master is the show's (`Master::lights`); the rest
@@ -638,6 +646,8 @@ impl Target {
             Target::StrobeRate => "Composition › strobe speed".into(),
             Target::Tap => "Tempo › tap".into(),
             Target::Gate(gate) => format!("Envelope › gate {}", gate + 1),
+            Target::FrameRate(0) => "Composition › freeze".into(),
+            Target::FrameRate(fps) => format!("Composition › frame rate › {fps}"),
             Target::BlackoutToggle | Target::StrobeToggle | Target::StopAll => self.short(),
         }
     }
@@ -687,6 +697,8 @@ impl Target {
             Target::Cue { cue, set: false } => format!("Video cue {}", cue + 1),
             Target::Cue { cue, set: true } => format!("Set video cue {}", cue + 1),
             Target::Gate(gate) => format!("Gate {}", gate + 1),
+            Target::FrameRate(0) => "Freeze".into(),
+            Target::FrameRate(fps) => format!("{fps} fps"),
             _ => "Parameter".into(),
         }
     }
@@ -848,6 +860,7 @@ impl Target {
         match *self {
             Target::Blackout | Target::BlackoutToggle => on(show.master.blackout),
             Target::StrobeToggle => on(show.master.strobe),
+            Target::FrameRate(fps) => on(frame_rate_on(show, fps)),
             Target::Bypass(layer) => on(show.layers.get(layer)?.bypass),
             Target::Solo(layer) => on(show.layers.get(layer)?.solo),
             Target::GroupBypass(group) => on(show.groups.get(group)?.bypass),
@@ -930,6 +943,8 @@ impl Target {
                 }
             }
             Target::StrobeRate => show.master.strobe_rate = value,
+            Target::FrameRate(0) if pressed => show.master.freeze = !show.master.freeze,
+            Target::FrameRate(fps) if pressed => (show.fps, show.master.freeze) = (fps.clamp(1, 240), false),
             Target::StopAll => {
                 if pressed {
                     show.layers.iter_mut().for_each(engine::Layer::stop);

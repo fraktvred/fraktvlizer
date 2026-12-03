@@ -160,6 +160,7 @@ pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Sna
             lights: pick(&b.master.lights, &t.master.lights, &o.master.lights),
             strobe: pick(&b.master.strobe, &t.master.strobe, &o.master.strobe),
             strobe_rate: pick(&b.master.strobe_rate, &t.master.strobe_rate, &o.master.strobe_rate),
+            freeze: pick(&b.master.freeze, &t.master.freeze, &o.master.freeze),
         };
         // what is not saved (playing, solo, a held clip, a running fade, the video clock) is the live show's
         let settings = |layer: &engine::Layer| engine::Layer {

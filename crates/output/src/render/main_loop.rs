@@ -110,6 +110,10 @@ struct RenderLoop {
     /// Whether nothing drew in the last frame: the moment the output goes dark is when time starts
     /// over, where no picture can jump; it runs on from there, for the thumbnails.
     dark: bool,
+    /// Whether the last composition made was blacked out, and whether Freeze holds the one before
+    /// (`freeze_holds`).
+    drew_black: bool,
+    holding: bool,
     last: Instant,
     /// When the frame-rate cap lets the next new composition be made (`frame_due`).
     next_frame: Instant,
@@ -209,6 +213,8 @@ pub(crate) fn render_loop(
         timed_frames: 0,
         time: 0.0,
         dark: false,
+        drew_black: false,
+        holding: false,
         last: Instant::now(),
         next_frame: Instant::now(),
         identifying: None,
@@ -379,6 +385,16 @@ impl RenderLoop {
     /// The phase "encode": the new composition, and every part a slice shows on its own.
     fn encode(&mut self, frame: &Frame) {
         let snapshot = &frame.snapshot;
+        // Freeze: the composition texture keeps its last picture, which every screen, Send, Capture
+        // and the lights go on reading as fresh. shortcut: master opacity, the strobe and composition
+        // effects don't act on the held picture; hold a copy before the master dim if that matters.
+        self.holding = freeze_holds(snapshot.master.freeze, snapshot.master.blackout, self.drew_black);
+        if self.holding {
+            // time stands with the picture, so letting go goes on from it
+            self.last = frame.now;
+            return;
+        }
+        self.drew_black = snapshot.master.blackout;
         let nothing = snapshot.layers.iter().all(|layer| layer.live().is_none() && layer.fade.is_none());
         if nothing && !self.dark {
             self.time = 0.0;
@@ -404,7 +420,12 @@ impl RenderLoop {
         let mut encoder = self.engine.take_encoder();
         // Sync flash: the composition white on each beat, before anything reads it, so the lights'
         // flash travels the picture's own path and the offset tunes the whole lag
-        if fresh && crate::dmx::SYNC_FLASH.load(Ordering::Relaxed) && frame.signals.beat.rem_euclid(1.0) < crate::dmx::FLASH_SHARE {
+        // (never over a held picture, which nothing would draw again)
+        if fresh
+            && !self.holding
+            && crate::dmx::SYNC_FLASH.load(Ordering::Relaxed)
+            && frame.signals.beat.rem_euclid(1.0) < crate::dmx::FLASH_SHARE
+        {
             let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sync flash"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

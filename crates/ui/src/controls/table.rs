@@ -14,6 +14,7 @@ impl App {
         Some(match target {
             Target::BlackoutToggle => show.master.blackout,
             Target::StrobeToggle => show.master.strobe,
+            Target::FrameRate(fps) => super::target::frame_rate_on(show, fps),
             Target::Bypass(layer) => show.layers.get(layer)?.bypass,
             Target::Solo(layer) => show.layers.get(layer)?.solo,
             Target::GroupBypass(group) => show.groups.get(group)?.bypass,
@@ -91,6 +92,7 @@ impl App {
                         | Target::Solo(_)
                         | Target::BlackoutToggle
                         | Target::StrobeToggle
+                        | Target::FrameRate(_)
                         | Target::AutoTempo
                         | Target::AutoGain
                         | Target::GroupSolo(_)

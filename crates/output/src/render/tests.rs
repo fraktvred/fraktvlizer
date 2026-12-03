@@ -295,3 +295,11 @@ fn a_screen_removed_while_drawing_goes_black_and_the_others_draw_on() {
     }
     assert!(pollster::block_on(errors.pop()).is_none(), "the GPU reported an error");
 }
+
+#[test]
+fn freeze_holds_a_picture_but_never_hides_blackout() {
+    assert!(freeze_holds(true, false, false), "frozen on a live picture holds it");
+    assert!(!freeze_holds(false, false, false), "not frozen, new pictures");
+    assert!(!freeze_holds(true, true, false), "Blackout goes black while frozen");
+    assert!(!freeze_holds(true, false, true), "after Blackout one live picture is made before holding");
+}

@@ -416,6 +416,12 @@ pub const TEXTS: &[Text] = &[
     ),
     ("monitor", "Program", "What goes to the output, before output mapping.", &[]),
     (
+        "fps-cap",
+        "Frame rate",
+        "Shows the frames a second the output draws. Its menu caps them or freezes the picture.",
+        &[("Right-click", "Cap, freeze, map")],
+    ),
+    (
         "audio",
         "Audio bands",
         "Shows the input's spectrum, then bass, mid and high, which drive modulation and listening generators. Red is clipping.",
@@ -1325,6 +1331,8 @@ pub const CHANGES_OUTPUT: &[&str] = &[
     "3d-move-object",
     "more-dark",
     "more-strobe-chip",
+    "more-freeze-chip",
+    "fps-cap",
 ];
 
 /// Texts of controls whose use leaves the outputs as they are (Jam's tiles, Preview, the taste).

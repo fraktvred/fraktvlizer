@@ -325,15 +325,47 @@ impl App {
         }
     }
 
+    /// The fps readout's menu (user, 2026-12-03): the frame rate caps the output's formats use,
+    /// Freeze, and each of them to map.
+    fn frame_rate_menu(&mut self, ui: &mut Ui, rect: Rect, shown: &str, show: &mut Show) {
+        const FORMATS: [(u32, &str); 6] =
+            [(24, "Film"), (25, "PAL video"), (30, "NTSC, web"), (50, "PAL broadcast"), (60, "Screens"), (120, "High refresh")];
+        let response = ui.interact(rect, egui::Id::unique("fps cap"), Sense::click());
+        reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, format!("Frame rate, {shown}")));
+        let response = response.hint(ui, "fps-cap");
+        menu::context(&response, |ui| {
+            menu::heading(ui, "Frame rate");
+            for (fps, format) in FORMATS {
+                if menu::choice(ui, &format!("{fps} fps"), format, show.fps == fps && !show.master.freeze) {
+                    (show.fps, show.master.freeze) = (fps, false);
+                }
+            }
+            if menu::choice(ui, "Freeze", "0 fps", show.master.freeze) {
+                show.master.freeze = !show.master.freeze;
+            }
+            menu::submenu(ui, "Map to control", "Move a knob, press a pad or key next: it then picks this.", |ui| {
+                for fps in FORMATS.map(|(fps, _)| fps).into_iter().chain([0]) {
+                    let name = if fps == 0 { "Freeze".to_string() } else { format!("{fps} fps") };
+                    if menu::item(ui, &name, "", "A press picks it; Freeze turns on and off.") {
+                        self.map_to(Target::FrameRate(fps), show);
+                    }
+                }
+            });
+        });
+    }
+
     pub(crate) fn side(&mut self, ui: &mut Ui, show: &mut Show) {
         // what the engine makes, not what a screen shows: with every screen at None it still renders
         let (fps, colour) = if self.output_stopped() {
             ("stopped".to_string(), RED)
+        } else if show.master.freeze {
+            ("frozen".to_string(), ORANGE)
         } else {
             (format!("{:.0} fps", self.rendered), crate::shell::fps_colour(self.rendered, show.fps, MUTE))
         };
         let rect = strip(ui, "Preview and program", "");
-        ui.painter().text(Pos2::new(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, fps, body(11.0), colour);
+        let text = ui.painter().text(Pos2::new(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, &fps, body(11.0), colour);
+        self.frame_rate_menu(ui, text.expand2(Vec2::new(4.0, 3.0)), &fps, show);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             profiling::scope!("monitors");
             let half = (ui.available_width() - 6.0) / 2.0;
