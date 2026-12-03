@@ -1,0 +1,7 @@
+# One line ending everywhere: the repo is edited on macOS and Windows (by people and agents), and a file saved with the
+# other ending would show as every line changed.
+* text=auto eol=lf
+
+*.ttf binary
+*.png binary
+*.jpg binary

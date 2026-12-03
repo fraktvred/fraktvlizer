@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Test Spot 60",
+  "shortName": "Spot60",
+  "categories": ["Moving Head", "Color Changer"],
+  "meta": {
+    "authors": ["Fraktvlizer tests"],
+    "createDate": "2026-11-21",
+    "lastModifyDate": "2026-11-21"
+  },
+  "physical": {
+    "focus": { "type": "Head", "tiltMax": 270 }
+  },
+  "wheels": {
+    "Color Wheel": {
+      "slots": [
+        { "type": "Open" },
+        { "type": "Color", "name": "Red", "colors": ["#ff0000"] },
+        { "type": "Color", "name": "Green", "colors": ["#00ff00"] },
+        { "type": "Color", "name": "Deep Blue", "colors": ["#0000ff"] }
+      ]
+    },
+    "Gobo Wheel": {
+      "slots": [
+        { "type": "Open" },
+        { "type": "Gobo", "name": "Dots" },
+        { "type": "Gobo", "name": "Star" }
+      ]
+    }
+  },
+  "availableChannels": {
+    "Pan": {
+      "fineChannelAliases": ["Pan fine"],
+      "defaultValue": 32768,
+      "capability": { "type": "Pan", "angleStart": "0deg", "angleEnd": "540deg" }
+    },
+    "Tilt": {
+      "fineChannelAliases": ["Tilt fine"],
+      "defaultValue": 32768,
+      "capability": { "type": "Tilt", "angleStart": "0deg", "angleEnd": "270deg" }
+    },
+    "Pan/Tilt Speed": {
+      "capability": { "type": "PanTiltSpeed", "speedStart": "fast", "speedEnd": "slow" }
+    },
+    "Dimmer": {
+      "fineChannelAliases": ["Dimmer fine"],
+      "capability": { "type": "Intensity" }
+    },
+    "Shutter": {
+      "defaultValue": 0,
+      "capabilities": [
+        { "dmxRange": [0, 3], "type": "ShutterStrobe", "shutterEffect": "Closed" },
+        { "dmxRange": [4, 7], "type": "ShutterStrobe", "shutterEffect": "Open" },
+        { "dmxRange": [8, 215], "type": "ShutterStrobe", "shutterEffect": "Strobe", "speedStart": "0.5Hz", "speedEnd": "15Hz" },
+        { "dmxRange": [216, 239], "type": "ShutterStrobe", "shutterEffect": "Strobe", "randomTiming": true, "comment": "Random" },
+        { "dmxRange": [240, 255], "type": "ShutterStrobe", "shutterEffect": "Open" }
+      ]
+    },
+    "Color Wheel": {
+      "capabilities": [
+        { "dmxRange": [0, 15], "type": "WheelSlot", "slotNumber": 1 },
+        { "dmxRange": [16, 31], "type": "WheelSlot", "slotNumber": 2 },
+        { "dmxRange": [32, 47], "type": "WheelSlot", "slotNumber": 3 },
+        { "dmxRange": [48, 63], "type": "WheelSlot", "slotNumber": 4 },
+        { "dmxRange": [64, 127], "type": "WheelSlot", "slotNumberStart": 1, "slotNumberEnd": 4 },
+        { "dmxRange": [128, 255], "type": "WheelRotation", "speedStart": "slow CW", "speedEnd": "fast CW" }
+      ]
+    },
+    "Gobo Wheel": {
+      "capabilities": [
+        { "dmxRange": [0, 31], "type": "WheelSlot", "slotNumber": 1 },
+        { "dmxRange": [32, 63], "type": "WheelSlot", "slotNumber": 2 },
+        { "dmxRange": [64, 95], "type": "WheelSlot", "slotNumber": 3 },
+        { "dmxRange": [96, 255], "type": "WheelShake", "slotNumberStart": 2, "slotNumberEnd": 3 }
+      ]
+    },
+    "Gobo Rotation": {
+      "capability": { "type": "WheelSlotRotation", "wheel": "Gobo Wheel", "speedStart": "slow CW", "speedEnd": "fast CW" }
+    },
+    "Focus": {
+      "capability": { "type": "Focus", "distanceStart": "near", "distanceEnd": "far" }
+    }
+  },
+  "modes": [
+    {
+      "name": "Basic",
+      "shortName": "9ch",
+      "channels": ["Pan", "Tilt", "Pan/Tilt Speed", "Dimmer", "Shutter", "Color Wheel", "Gobo Wheel", "Gobo Rotation", "Focus"]
+    },
+    {
+      "name": "Extended",
+      "shortName": "12ch",
+      "channels": [
+        "Pan", "Pan fine", "Tilt", "Tilt fine", "Pan/Tilt Speed", "Dimmer", "Dimmer fine",
+        "Shutter", "Color Wheel", "Gobo Wheel", "Gobo Rotation", "Focus"
+      ]
+    }
+  ]
+}

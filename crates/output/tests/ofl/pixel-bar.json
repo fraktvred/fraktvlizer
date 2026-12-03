@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Test Bar 4",
+  "categories": ["Pixel Bar"],
+  "meta": {
+    "authors": ["Fraktvlizer tests"],
+    "createDate": "2026-11-21",
+    "lastModifyDate": "2026-11-21"
+  },
+  "matrix": {
+    "pixelCount": [4, 1, 1]
+  },
+  "availableChannels": {
+    "Master Dimmer": {
+      "capability": { "type": "Intensity" }
+    }
+  },
+  "templateChannels": {
+    "Red $pixelKey": {
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green $pixelKey": {
+      "capability": { "type": "ColorIntensity", "color": "Green" }
+    },
+    "Blue $pixelKey": {
+      "capability": { "type": "ColorIntensity", "color": "Blue" }
+    }
+  },
+  "modes": [
+    {
+      "name": "13-channel",
+      "channels": [
+        "Master Dimmer",
+        {
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelXYZ",
+          "channelOrder": "perPixel",
+          "templateChannels": ["Red $pixelKey", "Green $pixelKey", "Blue $pixelKey"]
+        }
+      ]
+    },
+    {
+      "name": "Reds first",
+      "channels": [
+        {
+          "insert": "matrixChannels",
+          "repeatFor": ["4", "3", "2", "1"],
+          "channelOrder": "perChannel",
+          "templateChannels": ["Red $pixelKey", "Green $pixelKey", "Blue $pixelKey"]
+        }
+      ]
+    }
+  ]
+}

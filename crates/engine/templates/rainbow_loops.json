@@ -1,0 +1,151 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    744.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Truchet",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.38727447
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 1.0
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.4
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "RGB delay",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.3309554
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.040865794
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "Shader",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.4
+     }
+    }
+   ],
+   "code": "uniform spread: f32 = 0.4;\n// the white arcs coloured by a rainbow running diagonally across the frame, a step on with each beat;\n// Spread is how many rainbows fit across\nfn node(uv: vec2f) -> vec3f {\n    let along = (uv.x * u.aspect + uv.y) * (0.3 + spread * 2.0) - u.beat * 0.0625;\n    return in_a(uv) * vivid(along);\n}",
+   "pos": [
+    128.0,
+    190.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 2,
+   "to": 6,
+   "input": 0
+  },
+  {
+   "from": 6,
+   "to": 3,
+   "input": 0
+  },
+  {
+   "from": 3,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 1,
+   "input": 0
+  }
+ ]
+}

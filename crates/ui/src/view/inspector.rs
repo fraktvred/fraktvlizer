@@ -1,0 +1,478 @@
+//! The inspector: picked layers, a clip's parameters, its effect chain, and blend pickers.
+
+use super::*;
+
+/// Every effect, a submenu per browser folder; `add` gets the one picked.
+pub(crate) fn effect_items(ui: &mut Ui, mut add: impl FnMut(&'static str)) {
+    for (folder, _, names) in EFFECT_FOLDERS {
+        menu::submenu(ui, folder, &format!("{folder} effects."), |ui| {
+            for name in *names {
+                if menu::item(ui, name, "", engine::about(name)) {
+                    add(name);
+                }
+            }
+        });
+    }
+}
+
+/// A dashed violet outline: a drop target.
+pub(crate) fn dashed(ui: &Ui, rect: Rect) {
+    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+    ui.painter().extend(Shape::dashed_line(&corners, Stroke::new(1.0, focus()), 4.0, 3.0));
+}
+
+pub(crate) fn add_effect(effects: &mut Vec<Effect>, name: &str) {
+    if let Some(effect) = Effect::new(name) {
+        effects.push(effect);
+    }
+}
+
+/// "Add effect ▸" with every effect.
+pub(crate) fn effect_submenu(ui: &mut Ui, effects: &mut Vec<Effect>, body: &str) {
+    menu::submenu(ui, "Add effect", body, |ui| effect_items(ui, |name| add_effect(effects, name)));
+}
+
+/// A parameter that can be mapped: its menu's Map to control…, and its place for Map mode.
+pub(crate) fn mappable(response: &egui::Response, target: Target, spots: &mut Vec<(Rect, Target)>, mapped: &mut Option<Target>) {
+    spots.push((response.rect, target));
+    menu::context(response, |ui| {
+        if menu::item(ui, "Map to control…", "⌘M", "The next knob, pad or key you move drives this value.") {
+            *mapped = Some(target);
+        }
+    });
+}
+
+/// An effect chain: each effect in a card (drag the grip to reorder, the dot turns it on and off),
+/// then "+ Add effect". `target` names a parameter for mapping.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn chain(
+    ui: &mut Ui,
+    title: &str,
+    effects: &mut Vec<Effect>,
+    signals: &Signals,
+    width: f32,
+    target: Option<&dyn Fn(usize, usize) -> Target>,
+    spots: &mut Vec<(Rect, Target)>,
+    mapped: &mut Option<Target>,
+) {
+    let chain_id = Id::unique(("chain", title));
+    ui.push_id(title, |ui| {
+        crate::widgets::group_heading(ui, title, &effects.len().to_string());
+        let (mut remove, mut moved) = (None, None);
+        for (index, effect) in effects.iter_mut().enumerate() {
+            let defaults = EFFECTS.iter().find(|def| def.name == effect.kind).map_or(&[][..], |def| def.params);
+            let card = egui::Frame::new()
+                .fill(PANEL)
+                .inner_margin(6)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (grip, grip_response) = ui.allocate_exact_size(Vec2::new(10.0, ROW), Sense::drag());
+                        Icon::Grip.paint(ui.painter(), grip, if grip_response.hovered() { FG } else { FAINT });
+                        grip_response.dnd_set_drag_payload(Drag::Card(chain_id, index));
+                        grip_response.hint(ui, "fxdrag");
+                        ui.label(egui::RichText::new(&effect.kind).font(medium(12.0)).color(if effect.enabled { FG } else { MUTE }));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if Button::icon(Icon::Cross, "Remove").show(ui).hint(ui, "fxremove").clicked() {
+                                remove = Some(index);
+                            }
+                            if Button::icon(Icon::Dot(effect.enabled), if effect.enabled { "Effect on" } else { "Effect off" })
+                                .on(effect.enabled)
+                                .show(ui)
+                                .hint(ui, "fxon")
+                                .clicked()
+                            {
+                                effect.enabled = !effect.enabled;
+                            }
+                        });
+                    });
+                    if effect.enabled {
+                        let inner = ui.available_width();
+                        // an effect saved with fewer parameters gets the new ones at their defaults
+                        for (_, default) in defaults.iter().skip(effect.params.len()) {
+                            effect.params.push(engine::Param::new(*default));
+                        }
+                        let def = EFFECTS.iter().find(|def| def.name == effect.kind);
+                        let live: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
+                        for (p, (param_ref, (name, default))) in effect.params.iter_mut().zip(defaults).enumerate() {
+                            let about = crate::params::about_value(&effect.kind, p, engine::about(&effect.kind));
+                            let reading = def.map_or(Reading::Plain, |def| def.reading(p));
+                            let idle = def.is_some_and(|def| def.idle(p, &live));
+                            let response = ui
+                                .add_enabled_ui(!idle, |ui| {
+                                    param_read(ui, (title, index, p), name, param_ref, (*default, reading, about), signals, inner)
+                                })
+                                .inner;
+                            if let Some(target) = target {
+                                mappable(&response, target(index, p), spots, mapped);
+                            }
+                        }
+                        if EFFECTS.iter().any(|def| def.name == effect.kind && def.takes_colours()) {
+                            let picked = crate::params::colours_row(ui, ("effect colours", title, index), &mut effect.colours, signals);
+                            if let Some((colour, channel)) = picked
+                                && let Some(target) = target.and_then(|target| target(index, 0).effect_colour(colour, channel))
+                            {
+                                *mapped = Some(target);
+                            }
+                        }
+                    }
+                })
+                .response;
+            if card.dnd_hover_payload::<Drag>().is_some_and(|drag| matches!(*drag, Drag::Card(id, from) if id == chain_id && from != index))
+            {
+                ui.painter().hline(card.rect.x_range(), card.rect.top() - 1.0, Stroke::new(2.0, focus()));
+            }
+            if let Some(drag) = card.dnd_release_payload::<Drag>()
+                && let Drag::Card(id, from) = *drag
+                && id == chain_id
+            {
+                moved = Some((from, index));
+            }
+        }
+        if let Some(index) = remove {
+            effects.remove(index);
+        }
+        if let Some((from, to)) = moved.filter(|(from, to)| from != to && *from < effects.len()) {
+            let effect = effects.remove(from);
+            effects.insert(to.min(effects.len()), effect);
+        }
+        let mut added = None;
+        picker(ui, "", "+ Add effect", width, |ui| effect_items(ui, |name| added = Effect::new(name))).hint(ui, "addfx");
+        if let Some(effect) = added {
+            effects.push(effect);
+        }
+        ui.add_space(4.0);
+    });
+}
+
+/// The blend mode picker of a layer or a group: one list, wherever it shows.
+pub fn blend_picker(ui: &mut Ui, label: &str, blend: &mut Blend, size: Vec2) {
+    if let Some(picked) = blend_choice(ui, label, Some(*blend), size) {
+        *blend = picked;
+    }
+}
+
+/// The blend mode picker for `current`, or "Mixed" for None (layers picked together that differ);
+/// returns the mode picked.
+pub fn blend_choice(ui: &mut Ui, label: &str, current: Option<Blend>, size: Vec2) -> Option<Blend> {
+    let mut picked = None;
+    picker_sized(ui, label, current.map_or("Mixed", |blend| blend.name()), size, true, |ui| {
+        for option in Blend::ALL {
+            if menu::choice(ui, option.name(), "", Some(option) == current) {
+                picked = Some(option);
+            }
+        }
+    })
+    .hint(ui, "blend");
+    picked
+}
+
+impl App {
+    /// The layers picked in the deck, top to bottom as numbered: the selected one and those ⇧- or
+    /// ⌘-clicked with it, while the layer inspector shows.
+    pub(crate) fn picked_layers(&self, show: &Show) -> Vec<usize> {
+        if self.inspect != Inspect::Layer {
+            return Vec::new();
+        }
+        let mut layers: Vec<usize> =
+            std::iter::once(self.selected).chain(self.also_selected.iter().copied()).filter(|i| *i < show.layers.len()).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        layers
+    }
+
+    /// The inspector for several picked layers: their settings, each control standing for all of
+    /// them. A control whose value differs between them reads "Mixed"; changing it gives every
+    /// picked layer the new value. Clips and effect chains stay per layer.
+    pub(crate) fn layers_inspector(&mut self, ui: &mut Ui, show: &mut Show, layers: &[usize]) {
+        let signals = self.signals();
+        let width = ui.available_width();
+        // no "Layers" heading: the strip above already says "n layers"
+        crate::widgets::note(ui, format!("A change here goes to all {} layers. Pick one layer for its clip and effects.", layers.len()));
+        let first = show.layers[layers[0]].clone();
+        let mixed = crate::params::Mixed::of(layers.iter().map(|i| &show.layers[*i].opacity));
+        let mut opacity = first.opacity.clone();
+        let response = crate::params::param_percent(ui, "opacity", "Opacity", &mut opacity, 1.0, &signals, width, mixed);
+        // a double-click resets them all, though the first may be at the default already
+        let reset = response.double_clicked();
+        for i in layers {
+            let layer = &mut show.layers[*i];
+            if opacity.value != first.opacity.value || reset {
+                layer.opacity.value = opacity.value;
+            }
+            if opacity.modulation != first.opacity.modulation {
+                layer.opacity.modulation = opacity.modulation.clone();
+            }
+        }
+        let same_blend = layers.iter().all(|i| show.layers[*i].blend == first.blend);
+        if let Some(blend) = blend_choice(ui, "Blend", same_blend.then_some(first.blend), Vec2::new(width, ROW)) {
+            for i in layers {
+                show.layers[*i].blend = blend;
+            }
+        }
+        let mixed = crate::transitions::Mixed::of(layers.iter().map(|i| (&show.layers[*i].transition, show.layers[*i].side)));
+        if let Some(edit) = crate::transitions::layer_block(ui, &first.transition, first.side, width, mixed) {
+            for i in layers {
+                let layer = &mut show.layers[*i];
+                edit.apply(&mut layer.transition, &mut layer.side);
+            }
+        }
+    }
+
+    pub(crate) fn inspector(&mut self, ui: &mut Ui, show: &mut Show, selected: usize) {
+        profiling::scope!("inspector");
+        let (mut spots, mut mapped) = (Vec::new(), None);
+        self.inspector_params(ui, show, selected, &mut spots, &mut mapped);
+        for (rect, target) in spots {
+            self.map_spot(ui, rect, target, show);
+        }
+        if let Some(target) = mapped {
+            self.map_to(target, show);
+        }
+    }
+
+    pub(crate) fn inspector_params(
+        &mut self,
+        ui: &mut Ui,
+        show: &mut Show,
+        selected: usize,
+        spots: &mut Vec<(Rect, Target)>,
+        mapped: &mut Option<Target>,
+    ) {
+        let signals = self.signals();
+        let width = ui.available_width();
+        let layer = &mut show.layers[selected];
+        let top = ui.cursor().top();
+        if let Some((column, clip)) =
+            layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.text.is_some())
+        {
+            section_named(ui, "Text clip", &clip.title());
+            let colour = crate::text_clip::text_block(ui, clip, &signals, width, &mut |response, param| {
+                mappable(response, Target::ClipParam { layer: selected, column, param }, spots, mapped)
+            });
+            if let Some(channel) = colour {
+                *mapped = Some(Target::Colour { layer: Some(selected), column: Some(column), effect: None, colour: None, channel });
+            }
+        }
+        if let Some((column, clip)) =
+            layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.feed.is_some())
+        {
+            section_named(ui, "Camera", &clip.title());
+            for (index, (name, default)) in engine::CAMERA_PARAMS.iter().enumerate() {
+                // a clip saved with fewer parameters gets them at their defaults
+                if clip.params.len() <= index {
+                    clip.params.push(engine::Param::new(*default));
+                }
+                let response = crate::params::param(ui, ("camera", index), name, &mut clip.params[index], *default, &signals, width);
+                mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
+            }
+            match engine::camera_error() {
+                Some(error) => crate::widgets::note(ui, &error),
+                None => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
+            }
+        }
+        if let Some((column, clip)) = layer
+            .playing
+            .and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?)))
+            .filter(|(_, clip)| clip.video.as_deref().is_some_and(engine::is_still))
+        {
+            section_named(ui, "Image", &clip.title());
+            let folder = clip.video.as_deref().is_some_and(engine::is_folder);
+            for (index, (name, default)) in engine::IMAGE_PARAMS.iter().enumerate() {
+                // a clip saved with fewer parameters gets them at their defaults
+                if clip.params.len() <= index {
+                    clip.params.push(Param::new(*default));
+                }
+                // Every steps a folder's pictures; a single picture has nothing to step
+                if index == 4 && !folder {
+                    continue;
+                }
+                let reading = engine::image_reading(index);
+                let response = param_read(
+                    ui,
+                    ("image", index),
+                    name,
+                    &mut clip.params[index],
+                    (*default, reading, engine::IMAGE_ABOUT),
+                    &signals,
+                    width,
+                );
+                mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
+            }
+            let mut swap = None;
+            ui.horizontal(|ui| {
+                if Button::new("Picture…").quiet().show(ui).hint(ui, "imagefile").clicked() {
+                    swap = rfd::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg"]).pick_file();
+                }
+                if Button::new("Folder…").quiet().show(ui).hint(ui, "imagefolder").clicked() {
+                    swap = rfd::FileDialog::new().pick_folder();
+                }
+            });
+            if let Some(path) = swap {
+                // the clip keeps its parameters, effects and name; only what it shows changes
+                let fresh = Clip::video(&path);
+                (clip.video, clip.generator) = (fresh.video, fresh.generator);
+            }
+            crate::widgets::note(
+                ui,
+                if folder {
+                    "Its pictures by name, the next every Every; pictures put in the folder join as they arrive."
+                } else {
+                    "Drawn over black: blend it with Add or Screen to lay it over the layers under it."
+                },
+            );
+        }
+        if let Some(title) = layer
+            .live()
+            .filter(|clip| clip.video.as_deref().is_some_and(|path| !engine::is_still(path)))
+            .map(|clip| clip.title().to_string())
+        {
+            section_named(ui, "Video", &title);
+            self.video_block(ui, layer, &signals, width, spots);
+        }
+        if let Some((column, clip)) = layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))) {
+            let title = clip.title().to_string();
+            if let Some(patch) = &mut clip.patch {
+                section_named(ui, "Patch", &title);
+                let readings = patch.exposed_readings();
+                let exposed = patch.exposed();
+                if exposed.is_empty() {
+                    crate::widgets::note(ui, "Nothing shown in Perform yet. The fader icon by a value in Patch shows it here.");
+                }
+                for (index, ((name, param_ref), (default, reading))) in exposed.into_iter().zip(readings).enumerate() {
+                    let response = param_read(ui, ("exposed", index), &name, param_ref, (default, reading, ""), &signals, width);
+                    mappable(&response, Target::PatchParam { layer: selected, column, index }, spots, mapped);
+                }
+                // a Shader clip opens on its one node, where its code is
+                let shader = clip.lone_shader();
+                if Button::new(if shader.is_some() { "Edit shader" } else { "Edit patch" }).quiet().show(ui).clicked() {
+                    (self.patch_at, self.node, self.workspace) = ((selected, column), shader, Workspace::Patch);
+                }
+            }
+            if let Some(effect) = &mut clip.shape {
+                section_named(ui, "Shape effect", &title);
+                let groups = engine::lock(&self.setup)
+                    .screens
+                    .iter()
+                    .flat_map(|screen| &screen.slices)
+                    .filter_map(|slice| slice.group.clone())
+                    .collect::<std::collections::BTreeSet<_>>();
+                crate::shape_fx::shape_block(ui, effect, &groups, &signals, width);
+            }
+            if clip.fx {
+                section_named(ui, "Effect clip", &title);
+                let applies = if layer.group.is_some() { "the layers under it in its group" } else { "everything drawn under it" };
+                crate::widgets::note(ui, format!("Applies to {applies}; the layer’s opacity mixes it in."));
+            }
+            if let Some(id) = clip.object {
+                section_named(ui, "3D", &title);
+                // the values shown in Perform, the object's own first: they are the source's, so every clip of it moves
+                match show.objects.iter().position(|object| object.id == id) {
+                    Some(at) => {
+                        let object = &mut show.objects[at];
+                        for index in object.shown.clone() {
+                            let Some((name, default, value)) = object.own_value(index) else { continue };
+                            let meta = (default, engine::placement_reading(index), "");
+                            let response = param_read(ui, ("3d", id, index), name, value, meta, &signals, width);
+                            mappable(&response, Target::ObjectValue { object: at, child: None, param: index }, spots, mapped);
+                        }
+                        for (row, child) in object.children.iter_mut().enumerate() {
+                            let Some(def) = engine::preset(&child.kind) else { continue };
+                            let count = child.params.len();
+                            for index in child.shown.clone().into_iter().filter(|index| *index < count) {
+                                let name = format!("{}: {}", child.kind, def.params.get(index).map_or("value", |(name, _)| name));
+                                let about = crate::params::about_preset_value(def, index);
+                                let meta = (def.params.get(index).map_or(0.0, |(_, default)| *default), def.reading(index), about);
+                                let response =
+                                    param_read(ui, ("3d", child.id, index), &name, &mut child.params[index], meta, &signals, width);
+                                mappable(&response, Target::ObjectValue { object: at, child: Some(row), param: index }, spots, mapped);
+                            }
+                        }
+                        if object.shown.is_empty() && object.children.iter().all(|child| child.shown.is_empty()) {
+                            crate::widgets::note(ui, "Nothing shown in Perform yet. The fader icon by a value in 3D shows it here.");
+                        }
+                    }
+                    None => crate::widgets::note(ui, "Its 3D source is gone."),
+                }
+                if Button::new("Edit in 3D").quiet().show(ui).clicked() {
+                    (self.three.picked, self.workspace) = (Some(id), Workspace::ThreeD);
+                }
+            }
+            if let Some(def) = GENERATORS
+                .iter()
+                .find(|def| def.name == clip.generator && !clip.fx && clip.patch.is_none() && clip.video.is_none() && clip.object.is_none())
+            {
+                section_named(ui, "Clip", &title);
+                // a clip saved before generators had parameters gets them the first time it is inspected
+                for (index, (_, default)) in def.params.iter().enumerate().skip(clip.params.len()) {
+                    clip.params.insert(index, Param::new(*default));
+                }
+                // live values, so a modulated mode switch dims and frees its sliders as it plays
+                let live: Vec<f32> = clip.params.iter().map(|param| param.at(&signals)).collect();
+                for (index, (param_ref, (name, default))) in clip.params.iter_mut().zip(def.params).enumerate() {
+                    let response = ui
+                        .add_enabled_ui(!def.idle(index, &live), |ui| {
+                            param_read(
+                                ui,
+                                ("generator", index),
+                                name,
+                                param_ref,
+                                (*default, def.reading(index), crate::params::about_value(def.name, index, def.about)),
+                                &signals,
+                                width,
+                            )
+                        })
+                        .inner;
+                    mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
+                }
+                if def.takes_colours()
+                    && let Some((colour, channel)) = crate::params::colours_row(ui, "clip colours", &mut clip.colours, &signals)
+                {
+                    *mapped =
+                        Some(Target::Colour { layer: Some(selected), column: Some(column), effect: None, colour: Some(colour), channel });
+                }
+                if def.hears() {
+                    crate::widgets::note(ui, "Follows the audio input by itself: with no sound coming in it stays still or dark.");
+                }
+            }
+            crate::transitions::clip_row(ui, &mut clip.transition, layer.transition, width);
+            chain(
+                ui,
+                "Clip effects",
+                &mut clip.effects,
+                &signals,
+                width,
+                Some(&|effect, param| Target::ClipEffect { layer: selected, column, effect, param }),
+                spots,
+                mapped,
+            );
+        }
+        // a line between what belongs to the clip and what to the layer, while a clip shows any; with
+        // no clip above, the strip ("LAYER name") already heads the layer's own controls
+        if ui.cursor().top() > top {
+            ui.add_space(4.0);
+            let (line, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
+            ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0, LINE));
+            ui.add_space(2.0);
+            section(ui, "Layer");
+        } else {
+            ui.add_space(6.0);
+        }
+        let response = param_percent(ui, "opacity", "Opacity", &mut layer.opacity, 1.0, &signals, width, Default::default());
+        mappable(&response, Target::LayerOpacity(selected), spots, mapped);
+        let mixed = crate::transitions::Mixed::default();
+        if let Some(edit) = crate::transitions::layer_block(ui, &layer.transition, layer.side, width, mixed) {
+            edit.apply(&mut layer.transition, &mut layer.side);
+        }
+        chain(
+            ui,
+            "Layer effects",
+            &mut layer.effects,
+            &signals,
+            width,
+            Some(&|effect, param| Target::LayerEffect { layer: selected, effect, param }),
+            spots,
+            mapped,
+        );
+    }
+}

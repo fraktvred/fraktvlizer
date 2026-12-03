@@ -1,0 +1,176 @@
+# Builds the app for macOS, Windows and Linux when a v* tag is pushed and attaches the builds to a
+# GitHub Release. A manual run (Actions tab) builds without a release, into the run's artifacts.
+#
+# Each archive bundles ffmpeg (video clips and the camera), next to the app, where `video::tool`
+# looks first. Pinned to one version with its checksum; to update, change the three `ffmpeg_*`
+# entries and `FFMPEG_VERSION` together (see "Releases" in CLAUDE.md).
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  FFMPEG_VERSION: "9.0.2"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macos-arm64
+            exe: fraktvlizer
+            archive: tar.gz
+            # Martin Riedl's static builds (GPL v3), versioned URLs
+            ffmpeg_url: https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffmpeg.zip
+            ffmpeg_sha256: c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924
+            ffmpeg_source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz (built with https://git.martin-riedl.de/ffmpeg/build-script)
+          - os: windows-latest
+            name: windows-x64
+            exe: fraktvlizer.exe
+            archive: zip
+            # BtbN's static builds (GPL v3); the month-end autobuilds are kept for about two years
+            ffmpeg_url: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip
+            ffmpeg_sha256: 693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9
+            ffmpeg_source: https://github.com/FFmpeg/FFmpeg/tree/7adfbe40dc (built with https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-10-31-12-59)
+          - os: ubuntu-latest
+            name: linux-x64
+            exe: fraktvlizer
+            archive: tar.gz
+            ffmpeg_url: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0.tar.xz
+            ffmpeg_sha256: 73e29a56974ae5a651133a04584c7483b21afe941e17dc91d79814a758b608d3
+            ffmpeg_source: https://github.com/FFmpeg/FFmpeg/tree/7adfbe40dc (built with https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-10-31-12-59)
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # The app reports the Cargo version, so a release tag must match `[workspace.package] version`.
+      # The version also names every archive (VERSION), manual runs included.
+      - name: Version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version; bump [workspace.package] version first"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # cpal and midir link ALSA, cpal also PipeWire (its bindings need libclang); winit loads Wayland and xkbcommon
+      # at run time but finds them through pkg-config
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libpipewire-0.3-dev libclang-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo build --release --locked -p fraktvlizer
+      - name: ffmpeg
+        shell: bash
+        run: |
+          url="${{ matrix.ffmpeg_url }}"
+          file="ffmpeg-download.${url##*.}"
+          curl -fsSL -o "$file" "$url"
+          # a changed or tampered download stops the build
+          # compared by hand: macOS runners ship a BSD sha256sum whose -c does not read stdin
+          actual=$( (sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") | cut -d' ' -f1)
+          [ "$actual" = "${{ matrix.ffmpeg_sha256 }}" ] || { echo "ffmpeg checksum $actual does not match"; exit 1; }
+          mkdir ffmpeg-unpacked
+          case "$file" in
+            *.zip) 7z x -offmpeg-unpacked "$file" > /dev/null ;;
+            *.xz) tar -xJf "$file" -C ffmpeg-unpacked ;;
+          esac
+          name=ffmpeg; [ "${{ runner.os }}" = Windows ] && name=ffmpeg.exe
+          mkdir package
+          cp "$(find ffmpeg-unpacked -type f -name "$name" | head -n 1)" package/
+          chmod +x "package/$name"
+          # proves the bundled copy runs on this platform before it ships
+          "package/$name" -hide_banner -version | head -n 1
+      # Syphon (macOS): Syphon.framework built from source at a pinned commit (its one prebuilt release,
+      # from 2019, has no Metal server), beside the app, where `send/syphon.rs` looks; its BSD-3 licence
+      # goes with it. Ad-hoc signed like the app, or arm64 refuses to load it.
+      - name: Syphon
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          git clone -q https://github.com/Syphon/Syphon-Framework.git syphon-src
+          git -C syphon-src checkout -q f4761677a45b8034a3c2069ec0f3d2553da81fba
+          # its Metal shaders need Xcode's Metal Toolchain, not in every Xcode install
+          xcodebuild -downloadComponent MetalToolchain
+          xcodebuild -project syphon-src/Syphon.xcodeproj -target Syphon -configuration Release ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/syphon-build" build > syphon-build.log \
+            || { tail -n 50 syphon-build.log; exit 1; }
+          cp -R syphon-build/Release/Syphon.framework package/
+          codesign --force --sign - package/Syphon.framework
+          cp syphon-src/License.txt package/SYPHON-LICENSE.txt
+      - name: Package
+        shell: bash
+        run: |
+          cp "target/release/${{ matrix.exe }}" LICENSE package/
+          cat > package/FFMPEG.txt <<EOF
+          This archive includes ffmpeg $FFMPEG_VERSION (https://ffmpeg.org), a static build under the
+          GNU General Public License version 3 (the LICENSE file beside this one). Fraktvlizer runs it
+          as a separate program for video clips and the camera.
+
+          Downloaded from: ${{ matrix.ffmpeg_url }}
+          Source code: ${{ matrix.ffmpeg_source }}
+          EOF
+          mkdir dist
+          # archived here, not by upload-artifact, which drops the executable bit on macOS and Linux
+          if [ "${{ matrix.archive }}" = zip ]; then
+            (cd package && 7z a "../dist/fraktvlizer-$VERSION-${{ matrix.name }}.zip" . > /dev/null)
+          else
+            tar -czf "dist/fraktvlizer-$VERSION-${{ matrix.name }}.tar.gz" -C package .
+          fi
+      # The same files as the tar.gz, as one runnable file. ffmpeg sits beside the app in usr/bin,
+      # where `program` finds it through current_exe. Tool and runtime pinned like ffmpeg.
+      - name: AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum -c <<EOF
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime
+          EOF
+          chmod +x appimagetool
+          app=Fraktvlizer.AppDir
+          mkdir -p "$app/usr/bin" "$app/usr/share/doc/fraktvlizer"
+          cp package/fraktvlizer package/ffmpeg "$app/usr/bin/"
+          cp package/LICENSE package/FFMPEG.txt "$app/usr/share/doc/fraktvlizer/"
+          ln -s usr/bin/fraktvlizer "$app/AppRun"
+          cat > "$app/fraktvlizer.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=Fraktvlizer
+          Comment=Live visuals
+          Exec=fraktvlizer
+          Icon=fraktvlizer
+          Categories=AudioVideo;Video;
+          EOF
+          # the window's icon too (start.rs)
+          cp crates/ui/icon.png "$app/fraktvlizer.png"
+          # the runner has no FUSE, so the tool unpacks itself instead of mounting
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool --runtime-file runtime "$app" "dist/fraktvlizer-$VERSION-${{ matrix.name }}.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fraktvlizer-${{ env.VERSION }}-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

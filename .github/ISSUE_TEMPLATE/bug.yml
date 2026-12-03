@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Fraktvlizer doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the welcome show
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings › About shows it.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS and GPU
+      placeholder: macOS 26 on an M3 Pro / Windows 11 with an RTX 3080 / …
+    validations:
+      required: true
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash log
+      description: If the app crashed, paste `crash.log` from the settings folder (`~/Library/Application Support/fraktvlizer` on macOS, `%APPDATA%\fraktvlizer` on Windows, `~/.config/fraktvlizer` on Linux).
+      render: text

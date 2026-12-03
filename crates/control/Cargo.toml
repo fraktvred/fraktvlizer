@@ -1,0 +1,23 @@
+[package]
+name = "control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fraktvlizer's tempo, audio analysis, MIDI, OSC and DMX input"
+
+[dependencies]
+cpal = "0.18.2"
+# Enttec DMX USB Pro (Lights M10, approved by the user); no libudev, so Linux builds need nothing more
+serialport = { version = "4.10", default-features = false }
+midir = "0.11"
+rosc = "0.11"
+rustfft = "6"
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+
+# PipeWire natively where it runs (it holds ALSA's `default` device otherwise), and its sink monitors
+# give Linux a System audio input; cpal falls back to ALSA when no PipeWire server answers.
+# Links libpipewire-0.3, which every current desktop distribution installs.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pipewire"] }

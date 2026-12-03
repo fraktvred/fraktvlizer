@@ -1,0 +1,162 @@
+generator	Solid	Hue|Saturation|Level
+generator	Gradient	Scale|Hue|Kick
+generator	Plasma	Scale|Colour|Hue|Kick
+generator	Rings	Count|Width|Kick
+generator	Grid	Size|Width|Kick
+generator	Checker	Columns|Rows|Flip|Colour
+generator	Bars	Count|Duty|Angle|Kick
+generator	Noise flow	Scale|Detail|Kick
+generator	Tunnel	Depth|Kick|Edges|Square|Sides|Bend|Lift|Distance|Hole
+generator	Cells	Scale|Lines|Flash
+generator	Truchet	Scale|Width|Flip
+generator	Warp	Density|Length|Kick
+generator	Moire	Frequency|Drift|Kick
+generator	Glitch	Amount|Split|Flash|Scanlines
+generator	Hex	Scale|Outline|Shimmer
+generator	Spiral	Arms|Twist
+generator	Sphere spirals	Arms|Counter arms|Twist|Bands|Tilt|Colour
+generator	LED wall	Size|Pattern|Base
+generator	Ridges	Lines|Height|Width|Fill
+generator	Fractal	Scale|Morph|Colour|Glow
+generator	Tunnel frames	Count|Twist|Sides|Width|Kick|Step|Bend|Lift|Distance|Hole
+generator	Tunnel bend	Count|Bend|Lift|Sides|Width|Kick|Distance|Hole
+generator	Tunnel dots	Density|Size|Twist|Flash|Bend|Lift|Distance|Hole
+generator	Tunnel lines	Lines|Length|Twist|Width|Sides|Scatter|Kick|Step|Spin|Bend|Lift|Distance|Hole
+generator	Corridor	Height|Grid|Walls|Kick
+generator	Shapes	Set|Size|Pop|Outline|Turn
+generator	Wireframe	Shape|Size|Width|Tilt|Kick
+generator	Starfield	Density|Streak|Twinkle|Kick
+generator	Life	Cells|Rate|Reseed|Seed|Trail|Spark
+generator	Metaballs	Count|Size|Colour|Kick
+generator	Chladni	Modes|Width|Sand|Change
+generator	Synapse	Nodes|Links|Size|Kick
+generator	Julia	Shape|Zoom|Colour|Kick
+generator	Mandelbox	Fold|Tunnel|Kick|Colour
+generator	Helix dive	Strands|Twist|Kick|Colour
+generator	Crystal dive	Shape|Size|Kick|Colour
+generator	Reaction diffusion	Pattern|Speed|Drops|Colour|Decay
+generator	Flow field	Scale|Speed|Size|Colour|Kick|Trail
+generator	Swarm	Change|Pull|Kick|Colour
+generator	Fluid	Force|Ink|Kick|Colour
+generator	Mandelbrot dive	Point|Speed|Bands|Palette|Colour|Kick
+generator	Nebula	Shape|Glow|Kick|Colour
+generator	Gyroid dive	Size|Thickness|Kick|Colour
+generator	Waves	Height|Chop|Kick|Colour
+generator	Mountains	Height|Rough|Kick|Colour|Lines
+generator	Spikes	Height|Width|Kick|Colour|Glow|Mirror|Cluster|Scan|Lean
+generator	Menger dive	Twist|Glow|Kick|Colour
+generator	Apollonian	Shape|Tunnel|Kick|Colour
+generator	Fold dive	Fold|Tunnel|Kick|Colour
+generator	Sine waves	Lines|Height|Waves|Shift|Bend|Width|Colour
+generator	Net	Lines|Form X|Form Y|Size|Zoom|X|Y|Colour
+generator	Panes	Lines|Wander|Glow|Stretch|Colour
+generator	Strudel	Arms|Twist|Tilt|Depth|Patches|Glow|Sparks|Stars|Kick|Colour
+generator	Lattice dive	Beams|Nodes|Glow|Light|Kick|Colour
+generator	Pipe dive	Pipes|Thickness|Pulses|Kick|Colour
+generator	Ring dive	Width|Shape|Twist|Kick|Colour
+generator	Blob	Wobble|Split|Kick|Shine|Colour
+generator	Knot	Knot|Thickness|Glow|Kick|Colour
+generator	Cubes	Shape|Change|Size|Kick|Colour
+generator	Clouds	Density|Glow|Lightning|Colour
+generator	Laser room	Beams|Spread|Sweep|Haze|Kick|Colour
+generator	Strings	Strings|Pluck|Swing|Wave|Harmonics|Colour
+generator	Drum	Modes|Width|Sand|Change|Kick|Colour
+generator	Interference	Sources|Spacing|Waves|Width|Kick|Colour
+generator	Field lines	Poles|Lines|Flip|Spread|Width|Kick|Colour
+generator	Phyllotaxis	Seeds|Angle|Drift|Size|Kick|Colour
+generator	Contours	Lines|Scale|Flow|Bold|Width|Kick|Colour
+generator	Tunnel truchet	Cells|Width|Flip|Colour
+generator	Dot grid	Dots|Size|Wave|Kick|Colour
+generator	Brian's Brain	Cells|Rate|Trail|Spark|Seed|Colour
+generator	Half moons	Cells|Move|Stagger|Random|Colour
+generator	Sun cells	Cells|Size|Rule|Kick|Colour
+generator	Ribbons	Cells|Stripes|Warp|Flip|Colour
+generator	Woven	Grid|Lines|Warp|Kick|Colour
+generator	Pinwheel	Cells|Noise|Slope|Roll|Colour
+generator	Beads	Knot|Beads|Size|Kick|Colour
+generator	Arcs	Bolts|Jitter|Aim|Every|Afterglow|Crackle|Colour|Hue
+generator	Scope	Figure|Detail|Spin|React|Trail|Write|Colour|Hue
+effect	Invert	Amount
+effect	Brightness / contrast	Brightness|Contrast
+effect	Exposure	Amount
+effect	Bloom	Amount|Threshold|Size
+effect	Star flare	Amount|Threshold|Length|Points|Angle|Kick
+effect	HDR boost	Boost|Threshold
+effect	Hue	Shift
+effect	Kaleido	Segments|Rotate
+effect	Mirror	Axis
+effect	Pixelate	Size
+effect	RGB split	Amount
+effect	Tile	Count
+effect	Clone	Mode|Count|Spread|Scale|Turn|Fan|Taper
+effect	Cube tiles	Count|Size|Turn X|Turn Y|Turn Z|Stagger
+effect	Bendoscope	Divisions|Bend|Zoom|Turn
+effect	Displace	Amount|Angle|Smooth|Invert
+effect	Dilate	Amount|Erode
+effect	Shifty	Amount|Bands|Rate|Direction
+effect	RGB delay	Delay|Order
+effect	Time clone	Mode|Count|Spread|Scale|Delay|Turn|Fan|Taper
+effect	Strobe	Rate|Duty
+effect	Tunnel wrap	Depth|Twist|Repeat|Sides|Bend|Lift|Distance|Hole|Blocks|Pace|Roll
+effect	Zoom rotate	Zoom|Rotate|X|Y
+effect	Scroll	X|Y|Jump X|Jump Y
+effect	Skew	Horizontal|Vertical|Twist
+effect	Bulge	Amount|Radius|X|Y
+effect	Swirl	Amount|Radius|X|Y
+effect	Ripple	Amount|Size|Straight|Pulse
+effect	CRT	Curve|Vignette|Scanlines
+effect	Polar	Inverse|Repeat|Twist
+effect	Droste	Scale|Spiral|Square|Speed
+effect	Ring spin	Rings|Turn|Jump
+effect	Hex kaleido	Cells|Rotate|Zoom
+effect	Tile spin	Tiles|Turn|Flip|Change
+effect	Slices	Cells|Slide|Turn|Kick
+effect	Shatter	Shards|Spread|Turn|Change
+effect	Slice glitch	Slices|Amount|Chance|Change
+effect	Venetian	Slats|Turn|Wave|Vertical
+effect	Halftone	Size|Colour|Angle
+effect	Fold	Folds|Angle|Scale|Shift
+effect	Plane	Depth|Scroll|Fog|Ceiling
+effect	Sphere	Size|Spin|Tilt|Shade
+effect	Nest	Copies|Scale|Turn|Border
+effect	Bump	Amount|Decay|Rate
+effect	Shake	Amount|Decay|Rate|Turn
+effect	Zoom blur	Amount|X|Y
+effect	Spin blur	Amount|X|Y
+effect	Feedback	Amount|Zoom|Rotate|Hue|Key
+effect	Trails	Length|Lighten
+effect	Slit-scan	Length|Direction|Bands
+effect	Time displace	Length|Map|Size
+effect	Datamosh	Hold|Block|Refresh|Drift
+effect	Mosh melt	Hold|Drip|Width|Direction|Distort
+effect	Noise mosh	Amount|Scale|Detail|Streaks|Colour
+effect	Mosh blocks	Amount|Block|Change|Slide|Distort
+effect	Mosh bleed	Hold|Block|Drift|Refresh|Distort
+effect	Movement	Delay|Threshold|White
+effect	Edges	Thickness|Gain|Colour|Picture
+effect	Thermal	Palette|Shift|Steps
+effect	Colourise	Palette|Shift|Mix
+effect	Threshold	Level|Softness|Invert|Colour
+effect	Chroma key	Hue|Range|Softness|Spill
+effect	Brightness key	Level|Softness|Invert
+effect	ASCII	Size|Colour|Contrast
+effect	Dither	Size|Levels|Colour
+effect	VHS	Wobble|Bleed|Noise|Kick
+effect	Oil paint	Size
+effect	Chromatic aberration	Amount|Falloff|Kick
+effect	Film grain	Amount|Size|Colour
+effect	Pixel sort	Threshold|Length|Direction|Kick
+effect	Compression	Amount|Block|Kick
+effect	Signal loss	Roll|Tear|Interference|Kick
+effect	Interlace	Amount|Lines
+effect	Beat palette	Step|Move|Spread|Mix
+effect	Kaleido tunnel	Segments|Twist|Fog
+effect	Scanlines	Lines|Height|Width|Colour
+effect	Ridgelines	Lines|Height|Width|Fill|Colour
+effect	Ring scan	Rings|Height|Width|Colour
+effect	Neon	Width|Glow|Tint|Keep
+effect	FM	Carrier|Depth|Levels|Channels|Rows|Direction|Filter|Negate
+effect	Scope trace	Level|Draw|Write|React|Trail|Mix|Colour|Hue
+effect	Track Sparks	Amount|Size|Level|Hold|Labels|Colour
+effect	Track Field	Amount|Size|Level|Hold|Links|Reach|Diagonals|Colour
+effect	Blur	Amount

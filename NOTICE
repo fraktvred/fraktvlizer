@@ -1,0 +1,17 @@
+Fraktvlizer is free software under the GNU General Public License, version 3 or (at your option)
+any later version (LICENSE).
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it with the NDI runtime
+library (libndi, Processing.NDI.Lib, or a modified version of that library), containing parts
+covered by the terms of the NDI SDK licence agreement of Vizrt NDI AB, the licensors of this
+Program grant you additional permission to convey the resulting work. This permission covers only
+loading, at run time, a copy of that library the user installed on their own computer; it does not
+cover distributing that library or any part of the NDI SDK with this Program.
+
+Fraktvlizer ships no NDI file and no NDI header. To send video over NDI, install the NDI runtime
+(NDI Tools) from https://ndi.video; it is proprietary software under its own licence, which is a
+drawback of that feature next to the free ones (Syphon, Spout).
+
+NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video

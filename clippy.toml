@@ -1,0 +1,6 @@
+# Every child process starts in engine::program, which finds the bundled copy and keeps a console
+# window from opening on Windows (CLAUDE.md, "Windows").
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "start programs through engine::program::command (bundled copy first, no console window on Windows)" },
+    { path = "std::sync::Mutex::lock", reason = "lock through engine::lock (control: its own crate::lock), which ignores poison so one thread's panic does not spread" },
+]

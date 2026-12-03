@@ -1,0 +1,157 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    744.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Checker",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.60483515
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.554999
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.7158595
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Shader",
+   "ports": [],
+   "pos": [
+    40.0,
+    190.0
+   ],
+   "code": "// 4 colours, first to last, across the frame, for a colour input\nfn node(uv: vec2f) -> vec3f {\n    let colours = array<vec3f, 4>(\n    vec3f(0.174, 0.105, 1.000),\n    vec3f(1.000, 0.639, 0.105),\n    vec3f(0.098, 0.096, 0.120),\n    vec3f(0.174, 0.105, 1.000));\n    let f = clamp(uv.x, 0.0, 1.0) * 3.0;\n    let i = min(u32(f), 2u);\n    return mix(colours[i], colours[i + 1u], f - f32(i));\n}"
+  },
+  {
+   "id": 4,
+   "kind": "Kaleido",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.41634607
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.18015404,
+      "modulation": {
+       "source": "Lfo",
+       "amount": 0.24142478,
+       "shape": "Sine",
+       "beats": 8.0,
+       "gate": 0.0
+      }
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.86419296
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.5957395
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.85861015
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.7065562
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 3,
+   "to": 2,
+   "input": 0
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 6,
+   "input": 0
+  },
+  {
+   "from": 6,
+   "to": 1,
+   "input": 0
+  }
+ ]
+}

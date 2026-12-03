@@ -1,0 +1,56 @@
+[package]
+name = "fraktvlizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A desktop VJ application for live visuals at raves: clip launcher, patch editor and output mapping"
+
+[dependencies]
+control = { path = "../control" }
+engine = { path = "../engine" }
+output = { path = "../output" }
+eframe = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+winit.workspace = true
+schemars = "1"
+cpu-time = "1"
+# gzips Jam's rolled log parts (`jam/log.rs` `decay`); already in the lockfile through printpdf
+flate2 = "1"
+rfd = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# the patch sheet's Save PDF (Lights, user 2026-11-21); no HTML layout, the sheet lays its table out itself
+printpdf = { version = "0.12", default-features = false }
+# scopes for `--profile`; they compile to nothing without the `profile` feature
+profiling = "1"
+puffin = { version = "0.20", optional = true }
+# the phone companion's socket (`companion.rs`; user, 2026-11-23): sync, no async runtime, no TLS
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# the companion's pairing code in Settings, painted cell by cell (no image or SVG output)
+qrcode = { version = "0.15", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# the keyboard overview reads the active layout (layout.rs); already in the lockfile through winit
+windows-sys = { version = "0.61", features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_TextServices",
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+] }
+
+# the local time of day for a text's {time} and {left} (`local_clock`)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# the keyboard overview compiles the system's layout (layout.rs); already in the lockfile through
+# winit, which loads libxkbcommon at run time the same way
+xkbcommon-dl = "0.4"
+
+[features]
+# `cargo run --release -p fraktvlizer --features profile -- --profile out.txt`: see profile.rs
+profile = ["dep:puffin", "profiling/profile-with-puffin"]
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu"] }

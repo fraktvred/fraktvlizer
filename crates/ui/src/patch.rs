@@ -1,0 +1,592 @@
+//! The Patch workspace, after the Patch and PatchNew boards: the node library on the left, the
+//! graph in the middle with the code of a picked shader node under it, and on the right the
+//! monitor (Program, This patch, or a soloed node), the picked node's parameters and what the
+//! patch shows in Perform. An empty patch offers New patch: blank, a template, or a clip converted.
+//!
+//! The graph is painted by hand on a canvas that pans and zooms (`PatchView`): a node is a box with
+//! its category colour on top, labelled inputs on the left and `out` on the right, and up to two of
+//! its values on it. Drag from `out` onto an input to wire, or into empty space to pick the next
+//! node there (`Quick`); drop a node onto a wire to put it in between; drag on empty space to box
+//! select, Space-drag to pan. What the editor does to the graph is in `graph.rs`; every edit goes
+//! into the show and the engine recompiles the patch on the next frame.
+use crate::App;
+use crate::graph;
+use crate::icons::Icon;
+use crate::info::{self, Hint, Info};
+use crate::menu;
+use crate::params::param_with;
+use crate::style::*;
+use crate::widgets::{Button, Value, fuzzy, picker_sized, reachable, segmented_sized, strip, strip_named};
+use eframe::egui::{self, Align2, Color32, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use engine::{Clip, EFFECTS, GENERATORS, OUTPUT, Patch, SHADER, Show, Wire, check_patch};
+
+mod ask;
+mod canvas;
+mod inspector;
+mod menus;
+mod new;
+mod ramp;
+
+pub use ask::ShaderAsk;
+
+const NODE_WIDTH: f32 = 140.0;
+/// How far apart a chain's nodes are placed, left edge to left edge.
+const STEP: f32 = NODE_WIDTH + 36.0;
+/// Undo steps kept by a history until Settings › Undo steps sets its `steps`.
+pub const HISTORY: usize = 200;
+/// The library's search field, which `/` focuses.
+const FIND: &str = "find-node";
+const HEAD: f32 = 22.0;
+const PORT: f32 = 18.0;
+/// The node's picture, under its header (the board's 72 px).
+const PICTURE: f32 = 72.0;
+/// Height of a value box on a node, with its gap.
+const ON_NODE: f32 = 22.0;
+/// Height of the error message drawn on a node whose shader does not compile.
+const ERROR: f32 = 34.0;
+/// How close to a port or a wire the pointer must be to count.
+const REACH: f32 = 12.0;
+/// The green of a patch that compiles.
+const COMPILES: Color32 = Color32::from_rgb(0x7f, 0xd1, 0x8b);
+/// Lines an Agent proposal changed, in the shader editor.
+const CHANGED: Color32 = Color32::from_rgba_premultiplied(15, 25, 17, 31);
+
+/// The patch of the clip at `(layer, column)`, read only.
+pub fn patch_in(show: &Show, (layer, column): (usize, usize)) -> Option<&Patch> {
+    show.layers.get(layer)?.clips.get(column)?.as_ref()?.patch.as_ref()
+}
+
+/// The patch of the clip at `(layer, column)`, if that clip plays one.
+pub fn patch_at(show: &mut Show, (layer, column): (usize, usize)) -> Option<&mut Patch> {
+    show.layers.get_mut(layer)?.clips.get_mut(column)?.as_mut()?.patch.as_mut()
+}
+
+/// Every patch clip of the show as (layer, column), with a name for a list.
+fn patches(show: &Show) -> Vec<((usize, usize), String)> {
+    show.layers
+        .iter()
+        .enumerate()
+        .flat_map(|(index, layer)| {
+            layer.clips.iter().enumerate().filter(|(_, clip)| clip.as_ref().is_some_and(|clip| clip.patch.is_some())).map(
+                move |(column, clip)| {
+                    (
+                        (index, column),
+                        format!(
+                            "{} › {}",
+                            layer.name,
+                            clip.as_ref().map_or(format!("column {}", column + 1), |clip| if clip.name.is_some() {
+                                clip.title().to_string()
+                            } else {
+                                format!("column {}", column + 1)
+                            })
+                        ),
+                    )
+                },
+            )
+        })
+        .collect()
+}
+
+/// Every node kind by library folder: the Perform browser's folders and order, so a generator or
+/// effect sits in the same place in both, then the patch-only categories.
+fn library_folders() -> Vec<(&'static str, Vec<&'static str>)> {
+    use crate::view::{EFFECT_FOLDERS, SOURCE_FOLDERS};
+    let [generate, filter, rest @ ..] = graph::categories();
+    let in_kind = |kinds: &[&'static str], names: &[&'static str]| -> Vec<&'static str> {
+        names.iter().copied().filter(|name| kinds.contains(name)).collect()
+    };
+    SOURCE_FOLDERS
+        .iter()
+        .map(|(folder, _, names)| (*folder, in_kind(&generate.1, names)))
+        .chain(EFFECT_FOLDERS.iter().map(|(folder, _, names)| (*folder, in_kind(&filter.1, names))))
+        .chain(rest)
+        .collect()
+}
+
+/// The library tab a folder of `library_folders` is under, as Perform's browser tabs: 0 Sources (the
+/// generators' folders, Live and Write: Text and Shader, as Perform's Custom), 1 Effects (the effects' folders),
+/// 2 Tools (operators, fields). Told by the folder's nodes, not its name: a sources' and an effects' folder may
+/// share one (both had a "Beat").
+fn library_tab(folder: &str, kinds: &[&str]) -> usize {
+    let first = kinds.first().copied().unwrap_or("");
+    if ["Live", "Write"].contains(&folder) || GENERATORS.iter().any(|def| def.name == first) {
+        0
+    } else if EFFECTS.iter().any(|def| def.name == first) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The name the library shows for a node kind.
+fn title(kind: &str) -> &str {
+    if kind == SHADER { "Shader" } else { kind }
+}
+
+/// The colour and tag of a node kind's category: generate, filter, operate, shader, output.
+pub fn category(kind: &str) -> (Color32, &'static str) {
+    if kind == OUTPUT {
+        (OUT, "OUT")
+    } else if kind == SHADER {
+        (WGSL, "WGSL")
+    } else if GENERATORS.iter().any(|def| def.name == kind) {
+        (GEN, "GEN")
+    } else if EFFECTS.iter().any(|def| def.name == kind) {
+        (FX, "FX")
+    } else if kind == engine::CAMERA_NODE {
+        (LIVE, "LIVE")
+    } else if kind == engine::TEXTURE_NODE {
+        (LIVE, "IMG")
+    } else if kind == engine::VIDEO_NODE {
+        (LIVE, "VID")
+    } else if kind == engine::OBJECT_NODE {
+        (LIVE, "3D")
+    } else {
+        (OP, "OP")
+    }
+}
+
+/// Keys the patch editor uses itself, so they are not control inputs while it is open.
+pub fn editor_key(key: Key, modifiers: Modifiers) -> bool {
+    modifiers.command
+        || matches!(
+            key,
+            Key::Delete
+                | Key::Backspace
+                | Key::Escape
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::Slash
+                | Key::F
+                | Key::L
+                | Key::Space
+        )
+}
+
+/// Add a node of `kind` where the picked node says, and return its id.
+/// - After a picked node, for a node with inputs: it takes over what the picked node fed, the
+///   picked node feeds it, and the nodes to the right make room. A picked Output means after
+///   whatever feeds the output.
+/// - A node that cannot go after (a generator, or anything before an empty Output) is wired
+///   into the picked node's first free input if it has one, else placed under it.
+/// - Nothing picked: placed on its own.
+pub fn add_after(patch: &mut Patch, picked: Option<u32>, kind: &str) -> u32 {
+    let anchor = picked.and_then(|id| match patch.node(id) {
+        Some(node) if node.kind == OUTPUT => patch.source(id, 0).or(Some(node)).cloned(),
+        node => node.cloned(),
+    });
+    let Some(anchor) = anchor else {
+        // a little down and right of the last one added, so new nodes do not pile up exactly
+        let step = (patch.nodes.len() % 8) as f32 * 22.0;
+        return patch.add(kind, [60.0 + step, 200.0 + step]);
+    };
+    let [x, y] = anchor.pos;
+    let id = patch.add(kind, [x, y]);
+    let has_inputs = patch.node(id).is_some_and(graph::changes_picture);
+    let free = (0..anchor.inputs()).find(|input| patch.source(anchor.id, *input).is_none());
+    let mut make_room = |from: f32| {
+        for node in patch.nodes.iter_mut().filter(|node| node.id != id && node.pos[0] >= from) {
+            node.pos[0] += STEP;
+        }
+    };
+    if anchor.kind != OUTPUT && has_inputs {
+        make_room(x + 1.0);
+        for wire in patch.wires.iter_mut().filter(|wire| wire.from == anchor.id) {
+            wire.from = id;
+        }
+        patch.connect(anchor.id, id, 0);
+        set_pos(patch, id, [x + STEP, y]);
+    } else if let Some(input) = free {
+        // the new node takes the anchor's place and the anchor moves right
+        make_room(x);
+        patch.connect(id, anchor.id, input);
+        set_pos(patch, id, [x, y + input as f32 * 70.0]);
+    } else {
+        set_pos(patch, id, [x, y + 130.0]);
+    }
+    id
+}
+
+fn set_pos(patch: &mut Patch, id: u32, pos: [f32; 2]) {
+    if let Some(node) = patch.nodes.iter_mut().find(|node| node.id == id) {
+        node.pos = pos;
+    }
+}
+
+/// A copy of node `id` (not the output) with its parameters and code, a little down and right, not
+/// wired and not shown in Perform. Returns the copy's id.
+pub fn duplicate(patch: &mut Patch, id: u32) -> Option<u32> {
+    let node = patch.node(id).filter(|node| node.kind != OUTPUT)?.clone();
+    let copy = patch.add(&node.kind, [node.pos[0] + 24.0, node.pos[1] + 24.0]);
+    let new = patch.nodes.last_mut()?; // `add` appends
+    (new.code, new.ports, new.bypass) = (node.code, node.ports, node.bypass);
+    for port in &mut new.ports {
+        (port.exposed, port.label) = (false, None);
+    }
+    Some(copy)
+}
+
+/// Undo and redo for what an editor edits (the patch in Patch, the setup in Output, the show in
+/// Perform), kept as whole copies (the patch and the setup are small; Perform's are shared
+/// snapshots, `edit::Saved`). One drag, or one stretch of typing, is one step.
+pub struct History<T> {
+    undo: Vec<T>,
+    redo: Vec<T>,
+    /// The value as the last frame left it. Anything else at the start of a frame was changed
+    /// outside the editor (another patch picked, Perform, the Agent), and the history starts over.
+    seen: Option<T>,
+    /// A drag or typing that is still going on, so its further changes join its step.
+    gesture: bool,
+    /// How many steps back it keeps (Settings › Undo steps).
+    pub steps: usize,
+}
+
+impl<T> Default for History<T> {
+    fn default() -> History<T> {
+        History { undo: Vec::new(), redo: Vec::new(), seen: None, gesture: false, steps: HISTORY }
+    }
+}
+
+impl<T: Clone + PartialEq> History<T> {
+    /// Once a frame, with the value as the frame began and as it ended; `holding` while the pointer
+    /// is down or a text field has focus.
+    pub fn record(&mut self, before: &T, after: &T, holding: bool) {
+        let changed = before != after;
+        // `step` ran this frame: the change is the undo or redo itself, not a new step
+        if changed && self.seen.as_ref() == Some(after) {
+            self.gesture = false;
+            return;
+        }
+        if self.seen.as_ref() != Some(before) {
+            *self = History { steps: self.steps, ..History::default() };
+        }
+        if changed && !self.gesture {
+            self.undo.push(before.clone());
+            if self.undo.len() > self.steps.max(1) {
+                self.undo.drain(..self.undo.len() - self.steps.max(1));
+            }
+            self.redo.clear();
+        }
+        self.gesture = holding && (self.gesture || changed);
+        self.seen = Some(after.clone());
+    }
+
+    /// Step `value` back (or, with `redo`, forward); false when there is nothing to step to.
+    pub fn step(&mut self, value: &mut T, redo: bool) -> bool {
+        let (from, to) = if redo { (&mut self.redo, &mut self.undo) } else { (&mut self.undo, &mut self.redo) };
+        let Some(other) = from.pop() else { return false };
+        to.push(std::mem::replace(value, other));
+        self.seen = Some(value.clone());
+        true
+    }
+
+    /// Take `after` as the value the history last saw, without a step, where it last saw `before`:
+    /// a change nobody should undo (an Autopilot pick), so the next ⌘Z goes back to just after it.
+    pub fn rebase(&mut self, before: &T, after: &T) {
+        if self.seen.as_ref() == Some(before) {
+            self.seen = Some(after.clone());
+        }
+    }
+
+    /// How many steps Undo and Redo have.
+    #[cfg(test)]
+    pub fn depth(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
+    }
+
+    /// Forget the value, so the next frame starts the history over.
+    pub fn forget(&mut self) {
+        self.seen = None;
+    }
+
+    /// Drop every step: nothing goes back before `at` (another show came in), or, with None, before
+    /// whatever the next `record` is given.
+    pub fn restart(&mut self, at: Option<T>) {
+        *self = History { steps: self.steps, seen: at, ..History::default() };
+    }
+
+    /// For a frame the caller knows changed nothing, and whose value at its start is the one the
+    /// last `record` was given as `after` (nobody else changed it): what `record` would do then,
+    /// without comparing whole copies. False if the history has no value yet, so `record` must run.
+    pub fn unchanged(&mut self, holding: bool) -> bool {
+        if self.seen.is_none() {
+            return false;
+        }
+        self.gesture &= holding;
+        true
+    }
+}
+
+/// How the graph is panned and zoomed; it belongs to one patch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PatchView {
+    pub zoom: f32,
+    pub pan: Vec2,
+    pub at: (usize, usize),
+    /// The canvas size, zoom and pan the last Fit left. While zoom and pan are still those, the
+    /// view is fitted and fits again when the canvas changes size; a hand pan or zoom keeps its view.
+    pub fitted: Option<(Vec2, f32, Vec2)>,
+}
+
+impl Default for PatchView {
+    fn default() -> PatchView {
+        PatchView { zoom: 1.0, pan: Vec2::ZERO, at: (usize::MAX, usize::MAX), fitted: None }
+    }
+}
+
+/// The node search that opens at the pointer: after a wire dragged out into empty space, a
+/// double-click or the canvas menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quick {
+    /// Where it opened on screen, and in patch units.
+    pub at: Pos2,
+    pub place: [f32; 2],
+    /// The new node goes after this one (a wire dragged from its out)…
+    pub after: Option<u32>,
+    /// …or into this input (a wire dragged from an empty input)…
+    pub into: Option<(u32, usize)>,
+    /// …or into this wire.
+    pub wire: Option<Wire>,
+    pub filter: String,
+}
+
+/// An Agent rewrite of one shader node, shown until Keep or Undo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Proposal {
+    pub at: (usize, usize),
+    pub node: u32,
+    pub old: String,
+    pub new: String,
+    pub say: String,
+}
+
+/// What the editor drags in the library.
+#[derive(Clone, Debug, PartialEq)]
+struct LibraryNode(&'static str);
+
+/// Why a shader node does not compile: the line of its code (from 1, if known) and a message.
+type ShaderError = (Option<usize>, String);
+
+impl App {
+    /// Which values of a node show on it: those marked, else its first.
+    fn on_node(node: &engine::Node) -> Vec<usize> {
+        let marked: Vec<usize> = node.ports.iter().enumerate().filter(|(_, port)| port.on_node).map(|(i, _)| i).take(2).collect();
+        if marked.is_empty() && !node.ports.is_empty() && node.kind != OUTPUT { vec![0] } else { marked }
+    }
+
+    /// A node's box at the view's zoom; `origin` is where patch point 0, 0 is drawn.
+    fn node_rect(&self, origin: Pos2, node: &engine::Node, error: bool) -> Rect {
+        let rows = node.inputs() as f32 + if node.kind == OUTPUT { if node.inputs() == 0 { 1.0 } else { 0.0 } } else { 1.0 };
+        let height = HEAD + PICTURE + rows * PORT + Self::on_node(node).len() as f32 * ON_NODE + if error { ERROR } else { 0.0 } + 6.0;
+        Rect::from_min_size(
+            origin + Vec2::new(node.pos[0], node.pos[1]) * self.patch_view.zoom,
+            Vec2::new(NODE_WIDTH, height) * self.patch_view.zoom,
+        )
+    }
+
+    /// The error of a shader node's code, checked once per version of the code.
+    fn shader_error(&mut self, node: &engine::Node) -> Option<ShaderError> {
+        if node.kind != SHADER {
+            return None;
+        }
+        if !self.shader_checks.contains_key(&node.code) {
+            if self.shader_checks.len() > 64 {
+                self.shader_checks.clear();
+            }
+            self.shader_checks.insert(node.code.clone(), engine::check_shader(node));
+        }
+        self.shader_checks[&node.code].clone().err()
+    }
+
+    /// The whole workspace under the top bar.
+    pub fn patching(&mut self, ui: &mut Ui, show: &mut Show) {
+        // follow the show: the clip being edited may have been removed or loaded away
+        let patches = patches(show);
+        if !patches.iter().any(|(at, _)| *at == self.patch_at) {
+            (self.patch_at, self.node) = (patches.first().map_or((0, 0), |(at, _)| *at), None);
+            self.nodes_picked.clear();
+        }
+        self.node_answers();
+        self.patch_keys(ui, show);
+        crate::shell::columns(
+            self,
+            ui,
+            &mut (&mut *show, patches),
+            crate::shell::Sides::new("Library", "Inspector"),
+            |app, ui, (show, _)| app.library(ui, show),
+            |app, ui, (show, _)| app.node_inspector(ui, show),
+            |app, ui, (show, patches)| app.graph(ui, show, patches),
+        );
+        if let Some(node) = self.map_node.take() {
+            self.map_patch_param(show, node, 0);
+        }
+        let monitored = self.monitored(show);
+        let mut wanted = self.wanted.borrow_mut();
+        wanted.patch = monitored;
+        wanted.nodes = patch_at(show, self.patch_at)
+            .map_or_else(Vec::new, |patch| self.visible_nodes.iter().map(|id| (*id, graph::soloed(patch, *id))).collect());
+        self.visible_nodes.clear();
+    }
+
+    /// What the monitor shows alone, if not the program: the patch with an Agent proposal, the
+    /// soloed node, or the whole patch.
+    fn monitored(&self, show: &mut Show) -> Option<Patch> {
+        let proposal = self.proposal.clone().filter(|p| p.at == self.patch_at);
+        let solo = self.solo_node;
+        let alone = self.monitor_patch;
+        let patch = patch_at(show, self.patch_at)?;
+        if let Some(proposal) = proposal {
+            let mut tried = patch.clone();
+            if let Some(node) = tried.nodes.iter_mut().find(|node| node.id == proposal.node) {
+                node.set_code(proposal.new);
+            }
+            return Some(tried);
+        }
+        if let Some(solo) = solo.filter(|id| patch.node(*id).is_some()) {
+            return Some(graph::soloed(patch, solo));
+        }
+        alone.then(|| patch.clone())
+    }
+
+    /// The editor's keys, unless a text field is being typed in: ⌫ deletes the picked nodes, Esc
+    /// ends a solo, drops a wire being dragged or the pick, arrows nudge (⇧: by one point),
+    /// ⌘D duplicates, ⌘A selects all, ⌘C ⌘X ⌘V copy, cut and paste nodes, ⌘B bypasses,
+    /// ⌘R dices, ⇧⌘R mutates, ⌘Z undoes, ⇧⌘Z or Ctrl+Y redoes, ⌘0 is 100%,
+    /// F fits, L tidies, / goes to the search.
+    fn patch_keys(&mut self, ui: &Ui, show: &mut Show) {
+        if ui.ctx().text_edit_focused() || crate::colour_picker::popup_open(ui.ctx()) || self.keyboard {
+            return;
+        }
+        let pressed = |key: Key, modifiers: Modifiers| ui.input(|input| input.modifiers.matches_exact(modifiers) && input.key_pressed(key));
+        let command = Modifiers::COMMAND;
+        let shift = Modifiers::SHIFT;
+        let Some(patch) = patch_at(show, self.patch_at) else { return };
+        if pressed(Key::Z, command) || pressed(Key::Z, command | shift) || pressed(Key::Y, Modifiers::CTRL) {
+            let redo = !pressed(Key::Z, command);
+            self.history.step(patch, redo);
+            self.node = self.node.filter(|id| patch.node(*id).is_some());
+            self.nodes_picked.retain(|id| patch.node(*id).is_some());
+            return;
+        }
+        if pressed(Key::Escape, Modifiers::NONE) {
+            let dropped = self.quick.take().is_some() | self.wiring.take().is_some() | self.wiring_into.take().is_some();
+            if !dropped && self.solo_node.take().is_none() {
+                self.node = None;
+                self.nodes_picked.clear();
+            }
+        }
+        // "/" is Shift+7 on a German keyboard
+        if pressed(Key::Slash, Modifiers::NONE) || pressed(Key::Slash, shift) {
+            ui.memory_mut(|memory| memory.request_focus(Id::unique(FIND)));
+        }
+        if pressed(Key::F, Modifiers::NONE) {
+            self.fit = true;
+        }
+        if pressed(Key::Num0, command) {
+            self.patch_view.zoom = 1.0;
+        }
+        if pressed(Key::L, Modifiers::NONE) {
+            graph::tidy(patch, &self.nodes_picked);
+        }
+        if pressed(Key::A, command) {
+            self.nodes_picked = patch.nodes.iter().map(|node| node.id).collect();
+        }
+        if pressed(Key::R, command | shift) {
+            let changed = graph::mutate(patch, &mut self.rng);
+            self.say(Ok(format!("Mutate moved {changed} values. ⌘Z undoes.")));
+            return;
+        }
+        let picked = self.picked_nodes();
+        if pressed(Key::V, command)
+            && let Some(copied) = self.node_clipboard.clone()
+        {
+            self.nodes_picked = graph::paste(patch, &copied, [30.0, 30.0]);
+            self.node = self.nodes_picked.first().copied();
+        }
+        if picked.is_empty() {
+            return;
+        }
+        if pressed(Key::C, command) || pressed(Key::X, command) {
+            self.node_clipboard = Some(graph::copy(patch, &picked));
+        }
+        if pressed(Key::Delete, Modifiers::NONE) || pressed(Key::Backspace, Modifiers::NONE) || pressed(Key::X, command) {
+            for id in &picked {
+                graph::remove_joined(patch, *id);
+            }
+            (self.node, self.solo_node) = (None, self.solo_node.filter(|id| !picked.contains(id)));
+            self.nodes_picked.clear();
+        }
+        if pressed(Key::D, command) {
+            let copies: Vec<u32> = picked.iter().filter_map(|id| duplicate(patch, *id)).collect();
+            if !copies.is_empty() {
+                (self.node, self.nodes_picked) = (copies.first().copied(), copies);
+            }
+        }
+        if pressed(Key::B, command) {
+            for node in patch.nodes.iter_mut().filter(|node| picked.contains(&node.id) && node.kind != OUTPUT) {
+                node.bypass = !node.bypass;
+            }
+        }
+        if pressed(Key::R, command) {
+            let changed = graph::dice(patch, &picked, &mut self.rng);
+            self.say(Ok(format!("Dice changed {changed} values. ⌘Z undoes.")));
+        }
+        let nudge = ui.input(|input| {
+            let arrow = |key| if input.key_pressed(key) && !input.modifiers.command && !input.modifiers.alt { 1.0 } else { 0.0 };
+            Vec2::new(arrow(Key::ArrowRight) - arrow(Key::ArrowLeft), arrow(Key::ArrowDown) - arrow(Key::ArrowUp))
+                * if input.modifiers.shift { 1.0 } else { 10.0 }
+        });
+        if nudge != Vec2::ZERO {
+            for node in patch.nodes.iter_mut().filter(|node| picked.contains(&node.id)) {
+                node.pos = [node.pos[0] + nudge.x, node.pos[1] + nudge.y];
+            }
+        }
+    }
+
+    /// The picked node and the box-selected ones.
+    fn picked_nodes(&self) -> Vec<u32> {
+        let mut picked = self.nodes_picked.clone();
+        if let Some(node) = self.node
+            && !picked.contains(&node)
+        {
+            picked.push(node);
+        }
+        picked
+    }
+
+    /// Show port `port` of node `node` in Perform and start Learn for it.
+    fn map_patch_param(&mut self, show: &mut Show, node: u32, port: usize) {
+        let at = self.patch_at;
+        let Some(patch) = patch_at(show, at) else { return };
+        if let Some(target) = patch.nodes.iter_mut().find(|n| n.id == node).and_then(|n| n.ports.get_mut(port)) {
+            target.exposed = true;
+        }
+        // its place among what the patch shows in Perform, which is how a mapping names it
+        let index = patch
+            .nodes
+            .iter()
+            .flat_map(|n| n.ports.iter().enumerate().map(move |(i, p)| (n.id, i, p.exposed)))
+            .filter(|(_, _, exposed)| *exposed)
+            .position(|(n, i, _)| n == node && i == port);
+        if let Some(index) = index {
+            self.map_to(crate::controls::Target::PatchParam { layer: at.0, column: at.1, index }, show);
+        }
+    }
+
+    /// Write the user's templates into the settings folder.
+    fn save_templates(&self) -> Result<(), String> {
+        let file = self
+            .settings
+            .as_ref()
+            .map(|dir| dir.join("templates.json"))
+            .ok_or("The template is kept for this session only: there is no settings folder")?;
+        let written =
+            serde_json::to_string(&self.templates).map_err(std::io::Error::from).and_then(|json| engine::write_whole(&file, &json));
+        written.map_err(|e| format!("The template is kept for this session only: could not write {}: {e}", file.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests;

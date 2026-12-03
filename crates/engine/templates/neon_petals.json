@@ -1,0 +1,257 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    920.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Knot",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.33855543
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5733568
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6198019
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.83533466
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Shader",
+   "ports": [],
+   "pos": [
+    40.0,
+    190.0
+   ],
+   "code": "// 4 colours, first to last, across the frame, for a colour input\nfn node(uv: vec2f) -> vec3f {\n    let colours = array<vec3f, 4>(\n    vec3f(0.127, 1.000, 0.109),\n    vec3f(0.188, 1.000, 0.109),\n    vec3f(0.700, 1.000, 0.763),\n    vec3f(0.109, 1.000, 0.297));\n    let f = clamp(uv.x, 0.0, 1.0) * 3.0;\n    let i = min(u32(f), 2u);\n    return mix(colours[i], colours[i + 1u], f - f32(i));\n}"
+  },
+  {
+   "id": 4,
+   "kind": "Tunnel wrap",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.14264596
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.29202703
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.48581398
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.23869947
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.25
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.75
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.071850196,
+      "modulation": {
+       "source": "Lfo",
+       "amount": 1.0,
+       "shape": "Saw",
+       "beats": 16.0,
+       "gate": 0.0
+      }
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "Slit-scan",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6887373
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0,
+      "modulation": {
+       "source": "Random",
+       "amount": 0.78474164,
+       "shape": "Sine",
+       "beats": 1.0,
+       "gate": 0.0
+      }
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 1.0
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.55748457
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5258829
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4159741
+     }
+    }
+   ],
+   "pos": [
+    744.0,
+    40.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 3,
+   "to": 2,
+   "input": 0
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 6,
+   "input": 0
+  },
+  {
+   "from": 6,
+   "to": 7,
+   "input": 0
+  },
+  {
+   "from": 7,
+   "to": 1,
+   "input": 0
+  }
+ ]
+}

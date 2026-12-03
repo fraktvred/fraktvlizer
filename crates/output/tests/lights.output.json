@@ -1,0 +1,46 @@
+{
+  "screens": [{ "name": "Screen 1", "display": null, "slices": [{ "name": "Slice" }] }],
+  "rig": {
+    "bridges": [{ "protocol": "ArtNet", "rate": 40.0, "sync": true, "universes": [{ "number": 1, "port": 0 }] }],
+    "fixtures": [
+      { "name": "Par", "definition": "dev/rgb", "mode": "3 ch", "universe": 1, "address": 1, "sample": { "Point": [0.25, 0.5] } },
+      {
+        "name": "LED bar",
+        "definition": "dev/bar8",
+        "mode": "24 ch",
+        "universe": 1,
+        "address": 4,
+        "sample": { "Line": { "from": [0.1, 0.8], "to": [0.9, 0.8] } },
+        "spread": 1.0
+      }
+    ],
+    "definitions": [
+      {
+        "key": "dev/rgb",
+        "name": "RGB par",
+        "kind": "Par",
+        "modes": [{ "name": "3 ch", "channels": [{ "feature": "Red" }, { "feature": "Green" }, { "feature": "Blue" }] }]
+      },
+      {
+        "key": "dev/bar8",
+        "name": "Pixel bar 8",
+        "kind": "PixelBar",
+        "modes": [
+          {
+            "name": "24 ch",
+            "channels": [
+              { "feature": "Red" }, { "feature": "Green" }, { "feature": "Blue" },
+              { "feature": "Red", "cell": 1 }, { "feature": "Green", "cell": 1 }, { "feature": "Blue", "cell": 1 },
+              { "feature": "Red", "cell": 2 }, { "feature": "Green", "cell": 2 }, { "feature": "Blue", "cell": 2 },
+              { "feature": "Red", "cell": 3 }, { "feature": "Green", "cell": 3 }, { "feature": "Blue", "cell": 3 },
+              { "feature": "Red", "cell": 4 }, { "feature": "Green", "cell": 4 }, { "feature": "Blue", "cell": 4 },
+              { "feature": "Red", "cell": 5 }, { "feature": "Green", "cell": 5 }, { "feature": "Blue", "cell": 5 },
+              { "feature": "Red", "cell": 6 }, { "feature": "Green", "cell": 6 }, { "feature": "Blue", "cell": 6 },
+              { "feature": "Red", "cell": 7 }, { "feature": "Green", "cell": 7 }, { "feature": "Blue", "cell": 7 }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,431 @@
+//! Every generator: compiling, parameters, audio, memory, simulations, particles, fluid, own colours.
+
+use super::*;
+
+#[test]
+fn every_generator_compiles_and_draws() {
+    let mut e = engine();
+    for def in GENERATORS {
+        centre(&mut e, vec![layer(def.name, Blend::Normal, 1.0)]); // an invalid shader panics inside wgpu
+    }
+}
+
+/// Every pass gets the audio bands as `u.audio`, without a modulation set up.
+#[test]
+fn audio_bands_reach_every_shader() {
+    let mut e = engine();
+    let mut patch = Patch::starter();
+    patch.nodes.retain(|node| node.kind == OUTPUT);
+    let node = patch.add(SHADER, [0.0, 0.0]);
+    patch.nodes.iter_mut().find(|n| n.id == node).unwrap().set_code("fn node(uv: vec2f) -> vec3f { return vec3f(u.audio.y); }".into());
+    patch.connect(node, patch.nodes[0].id, 0);
+    near(centre_of(&mut e, &show(vec![patched(&patch)]), &Signals { bands: [0.0, 0.5, 1.0], ..Signals::default() }), 128);
+}
+
+/// A generator that reads its own last frame (Life) keeps it as a picture too, from batch to batch:
+/// within one step it shows the same board again. (`a_simulation_steps_on_the_beat_not_per_frame`
+/// checks the same on the output.)
+#[test]
+fn a_generator_with_memory_keeps_its_last_frame() {
+    assert!(GENERATORS.iter().find(|def| def.name == "Life").unwrap().memory());
+    let mut e = engine();
+    let (device, queue) = gpu();
+    let atlas = engine::preview_texture(&device, (64, 36));
+    let view = atlas.create_view(&Default::default());
+    let mut clip = Clip::new("Life");
+    clip.params[0].value = 0.0;
+    let mut lit = Vec::new();
+    for beat in [0.1, 0.12, 0.15] {
+        let signals = Signals { beat, ..Signals::default() };
+        assert_eq!(e.render_pictures(&[(&clip, (0, 0), 0)], beat, &signals, &view, 1, (64, 36)), [true]);
+        lit.push(texture_lit(&device, &queue, &atlas));
+    }
+    assert!(lit[0] > 0 && lit.iter().all(|count| *count == lit[0]), "{lit:?}");
+}
+
+/// Life steps on its clock, not per frame: between steps it shows its last frame unchanged, and a
+/// new quarter of a beat (its default Rate) steps it.
+#[test]
+fn a_simulation_steps_on_the_beat_not_per_frame() {
+    let mut e = engine();
+    let mut life = layer("Life", Blend::Normal, 1.0);
+    life.clips[0].as_mut().unwrap().params[0].value = 0.0; // 12 rows, so a cell is 3 pixels here
+    let life = show(vec![life]);
+    let mut at = |beat: f32| {
+        e.render(&life, beat, &Signals { beat, ..Signals::default() });
+        e.read_preview()
+    };
+    let seed = at(0.1);
+    assert!(seed.chunks(4).any(|pixel| pixel[0] > 128));
+    assert_eq!(at(0.15), seed, "stepped within a quarter beat");
+    assert_ne!(at(0.3), seed, "did not step at the next quarter beat");
+}
+
+/// Brian's Brain follows its rule (off turns on with exactly two neighbours on, on dims, dimmed goes out), and
+/// at its default Spark a board is never black for long: the beat's clumps relight it.
+/// `FRAKTVLIZER_SHOT=<file.png>` saves the picture to look at.
+#[test]
+fn brians_brain_follows_its_rule_and_never_dies_out() {
+    // four pixels a cell: a frame under two a cell gets a coarser board
+    let (device, queue) = gpu();
+    let mut e = Engine::new(device.clone(), queue.clone(), 384, 216);
+    let mut brain = layer("Brian's Brain", Blend::Normal, 1.0);
+    let params = &mut brain.clips[0].as_mut().unwrap().params;
+    // the coarsest board, 54 rows by 96 columns, 2 steps a beat, no Spark
+    (params[0].value, params[1].value, params[3].value) = (0.0, 0.0, 0.0);
+    let (columns, rows) = (96, 54);
+    // 2 on, 1 dimmed, 0 off (a trail is at most 0.19)
+    let mut at = |show: &Show, beat: f32| -> Vec<u8> {
+        e.render(show, beat, &Signals { beat, ..Signals::default() });
+        let pixels = e.read_preview();
+        (0..columns * rows)
+            .map(|index| {
+                let x = ((index % columns) as f32 + 0.5) / columns as f32 * PREVIEW_SIZE.0 as f32;
+                let y = ((index / columns) as f32 + 0.5) / rows as f32 * PREVIEW_SIZE.1 as f32;
+                match pixels[(y as usize * PREVIEW_SIZE.0 as usize + x as usize) * 4] {
+                    180.. => 2,
+                    77.. => 1,
+                    _ => 0,
+                }
+            })
+            .collect()
+    };
+    let next = |grid: &[u8]| -> Vec<u8> {
+        (0..grid.len())
+            .map(|index| {
+                let (x, y) = ((index % columns) as i32, (index / columns) as i32);
+                let around = (-1..=1)
+                    .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
+                    .filter(|&step| step != (0, 0))
+                    .filter(|(dx, dy)| {
+                        grid[(y + dy).rem_euclid(rows as i32) as usize * columns + (x + dx).rem_euclid(columns as i32) as usize] == 2
+                    })
+                    .count();
+                match grid[index] {
+                    2 => 1,
+                    0 if around == 2 => 2,
+                    _ => 0,
+                }
+            })
+            .collect()
+    };
+    let plain = Show { width: 384, height: 216, ..show(vec![brain.clone()]) };
+    let mut grid = at(&plain, 0.01);
+    assert!(grid.contains(&2), "the seed lit nothing");
+    for step in 1..40 {
+        let now = at(&plain, step as f32 / 2.0 + 0.01);
+        assert!(now == next(&grid), "step {step} is not the rule's");
+        grid = now;
+    }
+    // a board that starts empty is lit by the first beat's sparks and still burns 60 beats on
+    let params = &mut brain.clips[0].as_mut().unwrap().params;
+    (params[3].value, params[4].value) = (0.3, 0.0);
+    let sparked = Show { width: 384, height: 216, ..show(vec![brain]) };
+    let mut e = Engine::new(device, queue, 384, 216);
+    let mut lit = |beat: f32| {
+        e.render(&sparked, beat, &Signals { beat, ..Signals::default() });
+        e.read_preview().chunks(4).filter(|pixel| pixel[0] > 180).count()
+    };
+    lit(0.01);
+    for step in 1..120 {
+        let on = lit(step as f32 / 2.0 + 0.01);
+        assert!(step < 4 || on > 0, "black at step {step}");
+    }
+    // `FRAKTVLIZER_SHOT=<file.png>` saves the board 60 beats in, to look at
+    if let Some(path) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        save_shot(path, &e.read_preview());
+    }
+}
+
+/// Life is sown afresh only once it has settled: every step is the Game of Life's next one unless the
+/// board had stopped changing (blinkers aside) for several steps, and a settled board is sown again.
+#[test]
+fn life_reseeds_only_a_settled_board() {
+    let mut e = engine();
+    let mut life = layer("Life", Blend::Normal, 1.0);
+    let params = &mut life.clips[0].as_mut().unwrap().params;
+    // 12 rows by 21 columns, 8 steps a beat, a settled board sown on the next bar, no Spark
+    (params[0].value, params[1].value, params[2].value) = (0.0, 1.0, 0.0);
+    params[5].value = 0.0;
+    let life = show(vec![life]);
+    let (columns, rows) = (21, 12);
+    let mut at = |beat: f32| {
+        e.render(&life, beat, &Signals { beat, ..Signals::default() });
+        let pixels = e.read_preview();
+        let mut grid = vec![false; columns * rows];
+        for (index, alive) in grid.iter_mut().enumerate() {
+            let x = ((index % columns) as f32 + 0.5) / columns as f32 * PREVIEW_SIZE.0 as f32;
+            let y = ((index / columns) as f32 + 0.5) / rows as f32 * PREVIEW_SIZE.1 as f32;
+            *alive = pixels[(y as usize * PREVIEW_SIZE.0 as usize + x as usize) * 4] > 128;
+        }
+        grid
+    };
+    let next = |grid: &[bool]| -> Vec<bool> {
+        (0..grid.len())
+            .map(|index| {
+                let (x, y) = ((index % columns) as i32, (index / columns) as i32);
+                let mut around = 0;
+                for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))).filter(|&step| step != (0, 0)) {
+                    let (nx, ny) = ((x + dx).rem_euclid(columns as i32), (y + dy).rem_euclid(rows as i32));
+                    around += grid[ny as usize * columns + nx as usize] as i32;
+                }
+                around == 3 || (around == 2 && grid[index])
+            })
+            .collect()
+    };
+    let mut seen = vec![at(0.01)];
+    let mut sown = 0;
+    for step in 1..800 {
+        let grid = at(step as f32 / 8.0 + 0.01);
+        if grid != next(&seen[step - 1]) {
+            // the board had settled: unchanged but for blinkers for the last few steps
+            assert!(step >= 6 && (step - 4..step).all(|before| seen[before] == seen[before - 2]), "sown at step {step} while it moved");
+            assert_eq!(step % 32, 0, "sown off the bar at step {step}");
+            sown += 1;
+        }
+        seen.push(grid);
+    }
+    assert!(sown > 0, "never sown afresh in 100 beats");
+}
+
+/// Reaction diffusion keeps a float state apart from its picture and steps it on its clock, not
+/// per frame: a second at 60 frames a second looks exactly like a second at 120. It simulates as
+/// a picture too, in a state of its own.
+#[test]
+fn a_simulation_keeps_its_own_state_and_steps_on_its_clock() {
+    let def = GENERATORS.iter().find(|def| def.name == "Reaction diffusion").unwrap();
+    assert!(def.simulates() && !def.memory());
+    let reaction = show(vec![layer("Reaction diffusion", Blend::Normal, 1.0)]);
+    let second_at = |fps: usize| {
+        let mut e = engine();
+        for frame in 0..=fps {
+            e.render(&reaction, frame as f32 / fps as f32, &Signals::default());
+        }
+        e.read_preview()
+    };
+    let sixty = second_at(60);
+    assert!(sixty.chunks(4).any(|pixel| pixel[0] > 128), "nothing grew");
+    assert_eq!(sixty, second_at(120), "it steps with the frames, not the clock");
+
+    // fading out to another clip it keeps its grown pattern, not its seed
+    let lit = |pixels: &[u8]| pixels.chunks(4).filter(|pixel| pixel[0] > 128).count();
+    let mut e = engine();
+    let seed = {
+        e.render(&reaction, 0.0, &Signals::default());
+        lit(&e.read_preview())
+    };
+    for frame in 1..=60 {
+        e.render(&reaction, frame as f32 / 60.0, &Signals::default());
+    }
+    let grown = lit(&e.read_preview());
+    let mut fading = reaction.clone();
+    let mut black = Clip::new("Solid");
+    black.params = vec![Param::new(0.0), Param::new(0.0), Param::new(0.0)];
+    let from = fading.layers[0].clips[0].clone();
+    fading.layers[0].clips.push(Some(black));
+    fading.layers[0].playing = Some(1);
+    // the beat stands still, so the fade stays at its start: all outgoing clip
+    let fade = Transition { kind: TransitionKind::Fade, ..Transition::default() };
+    fading.layers[0].fade = Some(Fade::new(from, fade, &Signals::default()));
+    e.render(&fading, 61.0 / 60.0, &Signals::default());
+    let going_out = lit(&e.read_preview());
+    assert!(grown > seed * 2, "the pattern did not grow: {seed} → {grown}");
+    assert!(going_out > grown * 3 / 4, "it fades from its seed, not its pattern: {going_out} of {grown}");
+
+    let (device, queue) = gpu();
+    let atlas = engine::preview_texture(&device, (64, 36));
+    let view = atlas.create_view(&Default::default());
+    let clip = Clip::new("Reaction diffusion");
+    let mut e = engine();
+    for frame in 0..3 {
+        assert_eq!(e.render_pictures(&[(&clip, (0, 0), 0)], frame as f32 * 0.1, &Signals::default(), &view, 1, (64, 36)), [true]);
+    }
+    assert!(texture_lit(&device, &queue, &atlas) > 0);
+}
+
+/// Reaction diffusion's Decay gives lines a lifetime: at 1 (about a second) the frame after six
+/// seconds is far emptier than without Decay, yet not dead, since the beat's blobs keep growing.
+#[test]
+fn reaction_diffusion_lines_die_of_age() {
+    let lit = |pixels: &[u8]| pixels.chunks(4).filter(|pixel| pixel[0] > 128).count();
+    let after_six_seconds = |decay: f32| {
+        let mut reaction = show(vec![layer("Reaction diffusion", Blend::Normal, 1.0)]);
+        reaction.layers[0].clips[0].as_mut().unwrap().params[4] = Param::new(decay);
+        let mut e = engine();
+        for frame in 0..=360 {
+            let t = frame as f32 / 60.0;
+            e.render(&reaction, t, &Signals { beat: t * 2.0, ..Signals::default() });
+        }
+        lit(&e.read_preview())
+    };
+    let (kept, dying) = (after_six_seconds(0.0), after_six_seconds(1.0));
+    assert!(dying < kept / 2, "lines did not die: {kept} without Decay, {dying} with");
+    assert!(dying > 0, "nothing lives with Decay");
+}
+
+/// Particle generators draw their particles as dots, on the output and as pictures, each kind:
+/// Flow field with a trail (its dots dimmed between frames), Swarm.
+#[test]
+fn particle_generators_draw_their_dots() {
+    let lit = |pixels: &[u8]| pixels.chunks(4).filter(|pixel| pixel[0] > 20).count();
+    let (device, queue) = gpu();
+    for name in ["Flow field", "Swarm"] {
+        let def = GENERATORS.iter().find(|def| def.name == name).unwrap();
+        assert!(def.particles() && def.simulates(), "{name}");
+        let mut e = engine();
+        let particles = show(vec![layer(name, Blend::Normal, 1.0)]);
+        for frame in 0..30 {
+            let t = frame as f32 / 60.0;
+            e.render(&particles, t, &Signals { beat: 0.3 + t, seconds: t, ..Signals::default() });
+        }
+        assert!(lit(&e.read_preview()) > 20, "{name} drew no dots");
+
+        let atlas = engine::preview_texture(&device, (64, 36));
+        let view = atlas.create_view(&Default::default());
+        let clip = Clip::new(name);
+        for frame in 0..3 {
+            let signals = Signals { beat: 0.3 + frame as f32 * 0.1, ..Signals::default() };
+            assert_eq!(e.render_pictures(&[(&clip, (0, 0), 0)], frame as f32 * 0.1, &signals, &view, 1, (64, 36)), [true]);
+        }
+        assert!(texture_lit(&device, &queue, &atlas) > 0, "{name} drew no picture");
+    }
+}
+
+/// Fluid's step is a cycle of 22 passes (advect, 20 pressure rounds, project): after a second its
+/// jets have poured ink that has spread and faded, neither nothing nor the whole frame white.
+#[test]
+fn fluid_pours_ink_that_spreads_and_fades() {
+    let def = GENERATORS.iter().find(|def| def.name == "Fluid").unwrap();
+    assert_eq!((def.simulates(), def.sim_cycle()), (true, 22));
+    let mut e = engine();
+    let fluid = show(vec![layer("Fluid", Blend::Normal, 1.0)]);
+    for frame in 0..=60 {
+        let t = frame as f32 / 60.0;
+        e.render(&fluid, t, &Signals { beat: t * 2.0, seconds: t, ..Signals::default() });
+    }
+    let pixels = e.read_preview();
+    let inked = pixels.chunks(4).filter(|pixel| pixel[0].max(pixel[1]).max(pixel[2]) > 20).count();
+    let white = pixels.chunks(4).filter(|pixel| pixel[0].min(pixel[1]).min(pixel[2]) > 250).count();
+    let all = pixels.len() / 4;
+    assert!(inked > all / 50 && white < all / 10, "{inked} inked and {white} white of {all}");
+}
+
+/// How many pixels of a 64 × 36 texture have some red.
+fn texture_lit(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> usize {
+    let pixels = texture_pixels(device, queue, texture);
+    (0..36).flat_map(|y| (0..64).map(move |x| y * 256 + x * 4)).filter(|at| pixels[*at] > 20).count()
+}
+
+#[test]
+fn generator_parameters_reach_the_shader_alone_and_in_a_patch() {
+    let mut e = engine();
+    let mut dim = layer("Solid", Blend::Normal, 1.0);
+    dim.clips[0].as_mut().unwrap().params[2].value = 0.5; // Level
+    near(centre(&mut e, vec![dim.clone()]), 128);
+    dim.clips[0].as_mut().unwrap().params.clear(); // a clip saved before generators had parameters plays the defaults
+    near(centre(&mut e, vec![dim]), 255);
+    let mut patch = Patch::starter();
+    patch.nodes.retain(|node| node.kind == OUTPUT);
+    let solid = patch.add("Solid", [0.0, 0.0]);
+    patch.connect(solid, patch.nodes[0].id, 0);
+    patch.nodes.iter_mut().find(|node| node.id == solid).unwrap().ports[2].param.value = 0.25;
+    near(centre_of(&mut e, &show(vec![patched(&patch)]), &Signals::default()), 64);
+}
+
+/// A generator's fifth parameter (`u.q[0].x`) reaches its shader alone and as a patch node:
+/// the Tunnel's Sides adds corners, each with its line, so the picture gets brighter.
+#[test]
+fn a_fifth_generator_parameter_reaches_the_shader_alone_and_in_a_patch() {
+    let mut e = engine();
+    // two seconds apart, so Sides (it glides) lands on each value at once
+    let mut seconds = 0.0;
+    let mut light = |show: &Show| {
+        seconds += 2.0;
+        e.render(show, 0.0, &Signals { beat: 0.5, seconds, ..Signals::default() });
+        e.read_preview().chunks(4).map(|pixel| pixel[0] as u32).sum::<u32>()
+    };
+    let tunnel = |sides: f32| {
+        let mut tunnel = layer("Tunnel", Blend::Normal, 1.0);
+        let params = &mut tunnel.clips[0].as_mut().unwrap().params;
+        (params[2].value, params[4].value) = (1.0, sides);
+        show(vec![tunnel])
+    };
+    assert!(light(&tunnel(1.0)) > light(&tunnel(0.0)) * 11 / 10);
+    let node = |sides: f32| {
+        let mut patch = Patch::starter();
+        patch.nodes.retain(|node| node.kind == OUTPUT);
+        let tunnel = patch.add("Tunnel", [0.0, 0.0]);
+        patch.connect(tunnel, patch.nodes[0].id, 0);
+        let ports = &mut patch.nodes.iter_mut().find(|node| node.id == tunnel).unwrap().ports;
+        (ports[2].param.value, ports[4].param.value) = (1.0, sides);
+        show(vec![patched(&patch)])
+    };
+    assert!(light(&node(1.0)) > light(&node(0.0)) * 11 / 10);
+}
+
+/// A ninth generator parameter (`u.q[1].x`) reaches its shader alone and as a patch node: Tunnel
+/// lines' Spin turns unbroken lines with the beat, and Off leaves them where they were.
+#[test]
+fn a_ninth_generator_parameter_reaches_the_shader_alone_and_in_a_patch() {
+    let mut e = engine();
+    let mut moved = |show: &Show| {
+        let mut at = |beat: f32| {
+            e.render(show, 0.0, &Signals { beat, ..Signals::default() });
+            e.read_preview()
+        };
+        at(0.0) != at(0.25)
+    };
+    // Length 1 (unbroken), Kick 0, Step 0, then Spin
+    let values = |spin: f32| [(1, 1.0), (6, 0.0), (7, 0.0), (8, spin)];
+    let lines = |spin: f32| {
+        let mut lines = layer("Tunnel lines", Blend::Normal, 1.0);
+        let params = &mut lines.clips[0].as_mut().unwrap().params;
+        for (index, value) in values(spin) {
+            params[index].value = value;
+        }
+        show(vec![lines])
+    };
+    assert!(moved(&lines(1.0)));
+    assert!(!moved(&lines(0.5)));
+    // the engine adds the turn up: a tap (the beat starting over) carries on with the last step,
+    // the same picture as a beat that went on
+    let last = |beats: [f32; 3]| {
+        let mut e = engine();
+        beats.map(|beat| {
+            e.render(&lines(1.0), 0.0, &Signals { beat, ..Signals::default() });
+            e.read_preview()
+        })[2]
+            .clone()
+    };
+    assert!(last([10.0, 10.25, 0.0]) == last([0.0, 0.25, 0.5]));
+    let node = |spin: f32| {
+        let mut patch = Patch::starter();
+        patch.nodes.retain(|node| node.kind == OUTPUT);
+        let lines = patch.add("Tunnel lines", [0.0, 0.0]);
+        patch.connect(lines, patch.nodes[0].id, 0);
+        let ports = &mut patch.nodes.iter_mut().find(|node| node.id == lines).unwrap().ports;
+        for (index, value) in values(spin) {
+            ports[index].param.value = value;
+        }
+        show(vec![patched(&patch)])
+    };
+    assert!(moved(&node(1.0)));
+    assert!(!moved(&node(0.5)));
+}
+
+/// A clip's own colours replace the palette its colour sliders choose from, and an effect's its own.
+#[test]
+fn own_colours_replace_the_built_in_palette() {
+    let mut e = engine();
+    let mut solid = layer("Solid", Blend::Normal, 1.0);
+    let clip = solid.clips[0].as_mut().unwrap();
+    clip.params[1].value = 1.0; // Saturation: all colour
+    clip.colours = vec![[0.5, 0.0, 0.0].into()];
+    near(centre(&mut e, vec![solid.clone()]), 128);
+    // Colourise reads white as its brightest own colour
+    let mut white = layer("Solid", Blend::Normal, 1.0);
+    let mut colourise = Effect::new("Colourise").unwrap();
+    colourise.colours = vec![[0.0, 0.0, 0.0].into(), [0.25, 0.0, 0.0].into()];
+    white.clips[0].as_mut().unwrap().effects.push(colourise);
+    near(centre(&mut e, vec![white]), 64);
+}

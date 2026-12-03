@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/OpenLightingProject/open-fixture-library/master/schemas/fixture.json",
+  "name": "Test Par RGB",
+  "categories": ["Color Changer", "Strobe"],
+  "meta": {
+    "authors": ["Fraktvlizer tests"],
+    "createDate": "2026-11-21",
+    "lastModifyDate": "2026-11-21"
+  },
+  "physical": {
+    "dimensions": [200, 220, 120],
+    "weight": 1.4,
+    "power": 60,
+    "DMXconnector": "3-pin",
+    "bulb": { "type": "LED" }
+  },
+  "availableChannels": {
+    "Dimmer": {
+      "capability": { "type": "Intensity" }
+    },
+    "Red": {
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green": {
+      "capability": { "type": "ColorIntensity", "color": "Green" }
+    },
+    "Blue": {
+      "capability": { "type": "ColorIntensity", "color": "Blue" }
+    },
+    "Strobe": {
+      "capabilities": [
+        { "dmxRange": [0, 9], "type": "ShutterStrobe", "shutterEffect": "Open" },
+        { "dmxRange": [10, 255], "type": "ShutterStrobe", "shutterEffect": "Strobe", "speedStart": "1Hz", "speedEnd": "20Hz" }
+      ]
+    },
+    "Color Macros": {
+      "capabilities": [
+        { "dmxRange": [0, 15], "type": "NoFunction" },
+        { "dmxRange": [16, 31], "type": "ColorPreset", "comment": "Red", "colors": ["#ff0000"] },
+        { "dmxRange": [32, 47], "type": "ColorPreset", "comment": "Cyan", "colors": ["#00ffff"] },
+        { "dmxRange": [48, 255], "type": "Effect", "effectName": "Colour fade", "speedStart": "slow", "speedEnd": "fast" }
+      ]
+    }
+  },
+  "modes": [
+    {
+      "name": "7-channel",
+      "shortName": "7ch",
+      "channels": ["Dimmer", "Red", "Green", "Blue", "Strobe", "Color Macros", null]
+    },
+    {
+      "name": "3-channel",
+      "shortName": "3ch",
+      "channels": ["Red", "Green", "Blue"]
+    }
+  ]
+}

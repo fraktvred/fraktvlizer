@@ -1,0 +1,341 @@
+//! The camera: a webcam or capture card, picked in File › Settings… › Camera. Captured by the
+//! `ffmpeg` program like video, from the system's own camera interface (AVFoundation, DirectShow,
+//! Video4Linux), so no camera library and no code per platform beyond its arguments. ffmpeg writes
+//! PAM frames to a pipe; each carries its size, so the camera's own shape needs no probing.
+//!
+//! One capture for the whole process: the main and the thumbnail engine read the same newest
+//! frame (some systems refuse a camera opened twice). It starts on a thread when a clip or patch
+//! first draws the camera, never inside an output frame, and stops `IDLE` after the last one did,
+//! so the camera's light goes off.
+use crate::program::{self, Program};
+use std::io::{BufRead, BufReader};
+use std::process::Stdio;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// What a clip plays from outside the app. One kind so far; a depth camera's channels come here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum Feed {
+    /// The camera chosen in Settings.
+    Camera,
+}
+
+/// A camera clip's parameters (`Clip::params`) and a Camera node's: Fill (1 crops the camera to
+/// the composition's shape, 0 shows all of it with black bars) and Mirror (1 flips it, as a
+/// webcam's own preview does).
+pub const CAMERA_PARAMS: [(&str, f32); 2] = [("Fill", 1.0), ("Mirror", 1.0)];
+
+/// Frames are at most this wide, as video's: a pipe moves four bytes per pixel per frame.
+const MAX_WIDTH: u32 = 1280;
+/// The capture stops this long after nothing drew the camera.
+const IDLE: Duration = Duration::from_secs(2);
+/// After a start that failed (no camera, no permission) it is tried again only this much later.
+const RETRY: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+pub(crate) struct Frame {
+    /// Unique over the process, so an engine uploads each frame once.
+    pub serial: u64,
+    pub size: (u32, u32),
+    pub rgba: Arc<Vec<u8>>,
+}
+
+#[derive(Default)]
+struct State {
+    /// By name as `cameras` lists it; None = the system's first.
+    chosen: Option<String>,
+    /// The picture height asked of the camera (`choose_camera_size`); None = the camera's own.
+    height: Option<u32>,
+    running: bool,
+    /// When an engine last asked for a frame.
+    wanted: Option<Instant>,
+    failed: Option<Instant>,
+    error: Option<String>,
+    frame: Option<Frame>,
+    serial: u64,
+    /// Bumped by `choose_camera`, so a capture of the camera chosen before ends.
+    run: u64,
+}
+
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
+
+/// Capture from the camera `name` (as `cameras` lists it; None = the first) from now on.
+pub fn choose_camera(name: Option<String>) {
+    let mut state = crate::lock(&STATE);
+    if state.chosen != name {
+        state.chosen = name;
+        state.run += 1;
+        (state.failed, state.error, state.frame) = (None, None, None);
+    }
+}
+
+/// Ask the camera for pictures `height` rows high (16:9) from now on; None = the camera's own
+/// size. Smaller is quicker over USB; a camera that cannot do it starts at its own size.
+pub fn choose_camera_size(height: Option<u32>) {
+    let mut state = crate::lock(&STATE);
+    if state.height != height {
+        state.height = height;
+        state.run += 1;
+        (state.failed, state.error, state.frame) = (None, None, None);
+    }
+}
+
+/// Why the camera gives no picture, when it tried and failed.
+pub fn camera_error() -> Option<String> {
+    crate::lock(&STATE).error.clone()
+}
+
+/// The newest frame, starting the capture when it is not running. Never waits.
+pub(crate) fn newest() -> Option<Frame> {
+    let mut state = crate::lock(&STATE);
+    state.wanted = Some(Instant::now());
+    if !state.running && state.failed.is_none_or(|at| at.elapsed() > RETRY) {
+        let (run, name, height) = (state.run, state.chosen.clone(), state.height);
+        state.running = capture(run, name, height);
+    }
+    state.frame.clone()
+}
+
+/// Put `rgba` of `size` in as the camera's newest frame and hold off a real capture: for tests,
+/// which must never turn a camera on.
+#[doc(hidden)]
+pub fn put_test_frame(size: (u32, u32), rgba: Vec<u8>) {
+    let mut state = crate::lock(&STATE);
+    // as if a capture ran, so `newest` starts none
+    state.running = true;
+    state.serial += 1;
+    state.frame = Some(Frame { serial: state.serial, size, rgba: Arc::new(rgba) });
+}
+
+/// Start the "camera" worker for capture `run`; whether it started.
+fn capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
+    // run once: a stopped worker never runs it again
+    let mut once = Some(move || {
+        // a size the camera refuses ends ffmpeg at once: then its own size
+        let result = capture_frames(run, name.as_deref(), height)
+            .or_else(|error| if height.is_some() { capture_frames(run, name.as_deref(), None) } else { Err(error) });
+        captured(run, result);
+    });
+    crate::worker::named("camera", crate::worker::After::Stop)
+        // the camera clip's inspector says it (`camera_error`)
+        .says_itself()
+        // a panic left `running` set, and the camera never started again until a restart
+        .on_stop(move |_| captured(run, Err("The camera stopped (crash.log in the settings folder has why)".into())))
+        .spawn(move || {
+            if let Some(capture) = once.take() {
+                capture();
+            }
+        })
+        .is_ok()
+}
+
+/// Capture `run` is over, with what became of it.
+fn captured(run: u64, result: Result<(), String>) {
+    let mut state = crate::lock(&STATE);
+    state.running = false;
+    if state.run == run {
+        state.frame = None;
+        if let Err(error) = result {
+            (state.failed, state.error) = (Some(Instant::now()), Some(error));
+        }
+    }
+}
+
+/// Run ffmpeg on the camera until nothing wants it, another camera is chosen, or it ends.
+fn capture_frames(run: u64, name: Option<&str>, height: Option<u32>) -> Result<(), String> {
+    let mut command = program::command(Program::Ffmpeg);
+    command
+        .args(["-v", "error", "-nostdin"])
+        .args(input(name, height)?)
+        // passthrough: at its own size a Mac camera (1552 × 1552, macOS 26) reports a rate of 1000k, and
+        // ffmpeg's constant-rate output then repeated the first frame for ever
+        .args(["-fps_mode", "passthrough"])
+        .args(["-an", "-vf", &format!("scale='min({MAX_WIDTH},iw)':-2"), "-f", "image2pipe", "-c:v", "pam", "-pix_fmt", "rgba", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    // its errors are read as they come: a capture card that kept printing errors filled the pipe,
+    // ffmpeg waited on it and the camera froze
+    let mut child = program::Child::spawn(Program::Ffmpeg, &mut command, program::Keep::Last(8), "camera stderr")
+        .map_err(|_| "The camera needs ffmpeg, which is neither beside the app nor on the PATH".to_string())?;
+    let mut frames = BufReader::new(child.take_stdout().expect("piped"));
+    let ended = loop {
+        let Some((size, rgba)) = read_pam(&mut frames) else { break true };
+        let mut state = crate::lock(&STATE);
+        if state.run != run || state.wanted.is_none_or(|at| at.elapsed() > IDLE) {
+            break false;
+        }
+        state.serial += 1;
+        state.frame = Some(Frame { serial: state.serial, size, rgba: Arc::new(rgba) });
+        state.error = None;
+    };
+    child.kill();
+    let (_, said) = child.wait();
+    if !ended {
+        return Ok(());
+    }
+    let last = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it gave no picture").trim();
+    Err(format!("The camera did not start: {last}"))
+}
+
+/// ffmpeg's input arguments for the camera `name` on this system, at `height` rows (16:9) where asked.
+fn input(name: Option<&str>, height: Option<u32>) -> Result<Vec<String>, String> {
+    // shortcut: 16:9 only, which every webcam and capture card offers at 720 and 480; ask the camera's modes if one refuses
+    let size: Vec<String> = height.map(|h| vec!["-video_size".to_string(), format!("{}x{h}", h * 16 / 9)]).unwrap_or_default();
+    let mut args: Vec<String> = if cfg!(target_os = "macos") {
+        // without a rate ffmpeg asks for 29.97, which most Mac cameras refuse;
+        // shortcut: a camera that cannot do 30 does not start, offer rates when one shows up
+        let device = format!("{}:none", name.unwrap_or("0"));
+        ["-f", "avfoundation", "-framerate", "30", "-i", &device].map(String::from).into()
+    } else if cfg!(windows) {
+        let name = match name {
+            Some(name) => name.to_string(),
+            None => cameras().into_iter().next().ok_or("No camera was found")?,
+        };
+        ["-f".into(), "dshow".into(), "-i".into(), format!("video={name}")].into()
+    } else {
+        ["-f", "v4l2", "-i", name.unwrap_or("/dev/video0")].map(String::from).into()
+    };
+    // input options go before the `-i` they are for
+    let at = args.iter().position(|arg| arg == "-i").unwrap_or(0);
+    args.splice(at..at, size);
+    Ok(args)
+}
+
+/// The cameras this system has, by the names Settings stores. Blocks while ffmpeg looks: call it
+/// off the frame's path.
+pub fn cameras() -> Vec<String> {
+    if !cfg!(any(target_os = "macos", windows)) {
+        let mut found: Vec<String> = std::fs::read_dir("/dev")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("video")))
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        return found;
+    }
+    let (format, input) = if cfg!(target_os = "macos") { ("avfoundation", "") } else { ("dshow", "dummy") };
+    let Ok(out) = crate::program::command(crate::program::Program::Ffmpeg)
+        .args(["-hide_banner", "-f", format, "-list_devices", "true", "-i", input])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    devices(&String::from_utf8_lossy(&out.stderr))
+}
+
+/// The video devices in ffmpeg's `-list_devices` log, AVFoundation's or DirectShow's.
+fn devices(log: &str) -> Vec<String> {
+    let mut video = false;
+    let mut found = Vec::new();
+    for line in log.lines() {
+        if line.contains("video devices") {
+            video = true;
+            continue;
+        }
+        if line.contains("audio devices") {
+            video = false;
+            continue;
+        }
+        // AVFoundation: "[AVFoundation indev @ 0x…] [0] FaceTime HD Camera"
+        let rest = line.split_once("] ").map_or("", |(_, rest)| rest);
+        if video && let Some((_, name)) = rest.strip_prefix('[').and_then(|rest| rest.split_once("] ")) {
+            found.push(name.trim().to_string());
+            continue;
+        }
+        // DirectShow: `[dshow @ 0x…] "Integrated Camera" (video)`, or a quoted name under the
+        // "DirectShow video devices" heading in older builds, each followed by an "Alternative name"
+        // "(audio, video)" for a capture card; "(none)" for a virtual camera that has not said what it
+        // gives yet, as OBS Virtual Camera does until OBS starts it (ffmpeg 9, Windows 11)
+        let kinds = line.rsplit_once('(').map_or("", |(_, kinds)| kinds);
+        let dshow_video = kinds.starts_with("none)") || kinds.split([',', ')']).any(|kind| kind.trim() == "video");
+        if (video || dshow_video) && !line.contains("Alternative name") {
+            let mut quoted = line.split('"');
+            if let (Some(_), Some(name), Some(_)) = (quoted.next(), quoted.next(), quoted.next()) {
+                found.push(name.to_string());
+            }
+        }
+    }
+    found
+}
+
+/// One PAM frame of RGBA from `reader`: its size and pixels, or None at the end of the stream.
+fn read_pam(reader: &mut impl BufRead) -> Option<((u32, u32), Vec<u8>)> {
+    let (mut width, mut height, mut depth) = (0, 0, 0);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let mut words = line.split_whitespace();
+        match (words.next(), words.next().and_then(|value| value.parse::<u32>().ok())) {
+            (Some("WIDTH"), Some(value)) => width = value,
+            (Some("HEIGHT"), Some(value)) => height = value,
+            (Some("DEPTH"), Some(value)) => depth = value,
+            (Some("ENDHDR"), _) => break,
+            _ => {}
+        }
+    }
+    if depth != 4 || width == 0 || height == 0 || width > crate::MAX_SIDE || height > crate::MAX_SIDE {
+        return None;
+    }
+    let mut rgba = vec![0; (width * height * 4) as usize];
+    reader.read_exact(&mut rgba).ok()?;
+    Some(((width, height), rgba))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A camera size goes in as an input option, in front of the `-i` it is for; none without one.
+    #[test]
+    fn a_camera_size_is_asked_before_the_input() {
+        let args = input(Some("Cam"), Some(720)).unwrap();
+        let at = args.iter().position(|arg| arg == "-i").unwrap();
+        assert_eq!(args[at - 2..at], ["-video_size", "1280x720"]);
+        assert!(!input(Some("Cam"), None).unwrap().contains(&"-video_size".to_string()));
+    }
+
+    #[test]
+    fn pam_frames_are_read_one_after_another() {
+        let mut stream = Vec::new();
+        for shade in [10u8, 20] {
+            stream.extend_from_slice(b"P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n");
+            stream.extend_from_slice(&[shade; 8]);
+        }
+        let mut reader = BufReader::new(&stream[..]);
+        assert_eq!(read_pam(&mut reader), Some(((2, 1), vec![10; 8])));
+        assert_eq!(read_pam(&mut reader), Some(((2, 1), vec![20; 8])));
+        assert_eq!(read_pam(&mut reader), None);
+    }
+
+    #[test]
+    fn devices_are_found_in_both_logs() {
+        let avfoundation = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n\
+            [AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n\
+            [AVFoundation indev @ 0x1] [1] Capture screen 0\n\
+            [AVFoundation indev @ 0x1] AVFoundation audio devices:\n\
+            [AVFoundation indev @ 0x1] [0] MacBook Pro Microphone\n";
+        assert_eq!(devices(avfoundation), ["FaceTime HD Camera", "Capture screen 0"]);
+        let dshow = "[dshow @ 0x1] \"Integrated Camera\" (video)\n\
+            [dshow @ 0x1]   Alternative name \"@device_pnp_x\"\n\
+            [dshow @ 0x1] \"Microphone (Realtek)\" (audio)\n\
+            [in#0 @ 0x2] \"OBS Virtual Camera\" (none)\n\
+            [in#0 @ 0x2] \"Cam Link 4K\" (audio, video)\n";
+        assert_eq!(devices(dshow), ["Integrated Camera", "OBS Virtual Camera", "Cam Link 4K"]);
+        let old = "[dshow @ 0x1] DirectShow video devices\n\
+            [dshow @ 0x1]  \"USB Capture\"\n\
+            [dshow @ 0x1]     Alternative name \"@device_x\"\n\
+            [dshow @ 0x1] DirectShow audio devices\n\
+            [dshow @ 0x1]  \"Line in\"\n";
+        assert_eq!(devices(old), ["USB Capture"]);
+    }
+}

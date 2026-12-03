@@ -1,0 +1,29 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fraktvlizer's show model and wgpu renderer"
+
+[dependencies]
+wgpu.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+# already in the lockfile through egui; draws a text clip's glyphs on the CPU
+ab_glyph = "0.2.32"
+# waits for an error scope's answer (pipelines.rs); the tests wait for the GPU with it too
+pollster.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+snap = "1.1.2"
+texture2ddecoder = "0.1.2"
+# 3D sources from files (`model.rs`): glTF 2.0 (.glb, .gltf; MIT OR Apache-2.0) and Wavefront OBJ (MIT),
+# both pure Rust. glTF's images are decoded by `image` (the `gltf` crate's own decoder left out);
+# KHR_texture_transform, as files that require it are otherwise refused.
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_texture_transform"] }
+tobj = { version = "4.0.5", default-features = false }
+# 3D text and extruded SVG (`extrude.rs`): filling outlines with holes (MIT OR Apache-2.0) and reading
+# SVG paths (Apache-2.0 OR MIT, without its text and image support), both pure Rust.
+lyon_tessellation = "1.0.23"
+usvg = { version = "0.50.0", default-features = false }

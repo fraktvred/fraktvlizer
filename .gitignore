@@ -1,0 +1,11 @@
+target/
+/output.json
+/show.json
+/mappings.json
+
+# Local working notes: plans, design snapshots, briefs, reports, screenshots (user, 2026-11-18: never tracked)
+/docs/
+/design/
+
+# Playwright MCP's browser logs and page snapshots
+/.playwright-mcp/

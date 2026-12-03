@@ -1,0 +1,190 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    920.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Ring dive",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.4779339
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.48536578
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.33783838
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.7
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.9584243
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Shader",
+   "ports": [],
+   "pos": [
+    40.0,
+    190.0
+   ],
+   "code": "// 4 colours, first to last, across the frame, for a colour input\nfn node(uv: vec2f) -> vec3f {\n    let colours = array<vec3f, 4>(\n    vec3f(0.075, 0.679, 1.000),\n    vec3f(1.000, 0.396, 0.075),\n    vec3f(0.096, 0.112, 0.120),\n    vec3f(0.075, 0.679, 1.000));\n    let f = clamp(uv.x, 0.0, 1.0) * 3.0;\n    let i = min(u32(f), 2u);\n    return mix(colours[i], colours[i + 1u], f - f32(i));\n}"
+  },
+  {
+   "id": 4,
+   "kind": "Slit-scan",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.0
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6887373
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0,
+      "modulation": {
+       "source": "Random",
+       "amount": 0.78474164,
+       "shape": "Sine",
+       "beats": 1.0,
+       "gate": 0.0
+      }
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 1.0
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "Pixelate",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.61595726
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.55748457
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5258829
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4159741
+     }
+    }
+   ],
+   "pos": [
+    744.0,
+    40.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 3,
+   "to": 2,
+   "input": 0
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 6,
+   "input": 0
+  },
+  {
+   "from": 6,
+   "to": 7,
+   "input": 0
+  },
+  {
+   "from": 7,
+   "to": 1,
+   "input": 0
+  }
+ ]
+}

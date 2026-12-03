@@ -1,0 +1,188 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    1096.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Corridor",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.86944914
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.51087606,
+      "modulation": {
+       "source": "Random",
+       "amount": -0.7818855,
+       "shape": "Sine",
+       "beats": 4.0,
+       "gate": 0.0
+      }
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0,
+      "modulation": {
+       "source": "Random",
+       "amount": 0.6680162,
+       "shape": "Sine",
+       "beats": 4.0,
+       "gate": 0.0
+      }
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.3
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Skew",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.78006864
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6499893
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.35403526
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "Zoom blur",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.62139165
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.47521052
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.44187593
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 1.0
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.49564043
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.76185393
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.5470875
+     }
+    }
+   ],
+   "pos": [
+    920.0,
+    40.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 2,
+   "to": 3,
+   "input": 0
+  },
+  {
+   "from": 3,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 7,
+   "to": 1,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 7,
+   "input": 0
+  }
+ ]
+}

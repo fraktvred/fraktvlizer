@@ -1,0 +1,268 @@
+//! From an answer to the show: the request sent, what changed, proposed clips, merging with edits
+//! made meanwhile, and applying a reply.
+
+use super::*;
+
+/// What one run of the program reads: the state, the last lines of the chat, and what is asked now.
+pub(super) fn request(state: &Snapshot, log: &[(bool, String)], asked: &str) -> String {
+    let (show, setup) = (&state.show, &state.setup);
+    let state = State {
+        show,
+        playing: show.layers.iter().map(|layer| layer.playing).collect(),
+        blackout: show.master.blackout,
+        bpm: state.bpm,
+        setup,
+        test_pattern: setup.test_pattern,
+        identify: setup.identify,
+        mappings: &state.mappings,
+    };
+    let from = log.len().saturating_sub(REMEMBERED);
+    let conversation: Vec<String> =
+        log[from..].iter().map(|(mine, line)| format!("{}: {line}", if *mine { "Person" } else { "You" })).collect();
+    format!(
+        "STATE\n{}\n\nCONVERSATION\n{}\n\nREQUEST\n{asked}",
+        serde_json::to_string(&state).expect("plain data"),
+        conversation.join("\n")
+    )
+}
+
+/// What differs from `before` to `after`: per part what changed (a layer's name, "BPM") and how,
+/// for the person to check before keeping an answer and as the record of what Keep did.
+pub fn changes(before: &Snapshot, after: &Snapshot) -> Vec<(String, String)> {
+    let (old, new) = (&before.show, &after.show);
+    let names = |effects: &[engine::Effect]| {
+        if effects.is_empty() { "none".to_string() } else { effects.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>().join(", ") }
+    };
+    let mut lines: Vec<(String, String)> = Vec::new();
+    let mut line = |what: &str, how: String| lines.push((what.to_string(), how));
+    if (old.width, old.height) != (new.width, new.height) {
+        line("Composition", format!("{}×{} → {}×{}", old.width, old.height, new.width, new.height));
+    }
+    if before.bpm != after.bpm {
+        line("BPM", format!("{:.0} → {:.0}", before.bpm, after.bpm));
+    }
+    if old.master.blackout != new.master.blackout {
+        line("Blackout", if new.master.blackout { "on" } else { "off" }.into());
+    }
+    if old.effects != new.effects {
+        line("Composition effects", names(&new.effects));
+    }
+    let columns = |show: &Show| show.layers.first().map_or(0, |layer| layer.clips.len());
+    if columns(old) != columns(new) {
+        line("Columns", format!("{} → {}", columns(old), columns(new)));
+    }
+    for index in 0..old.layers.len().max(new.layers.len()) {
+        let (Some(was), Some(is)) = (old.layers.get(index), new.layers.get(index)) else {
+            match (old.layers.get(index), new.layers.get(index)) {
+                (Some(was), None) => line(&was.name, "layer removed".into()),
+                (None, Some(is)) => line(&is.name, format!("new layer, {} clips", is.clips.iter().flatten().count())),
+                _ => {}
+            }
+            continue;
+        };
+        let mut parts = Vec::new();
+        if was.name != is.name {
+            parts.push(format!("renamed from {}", was.name));
+        }
+        if was.blend != is.blend {
+            parts.push(format!("blend {}", is.blend.name()));
+        }
+        if was.opacity != is.opacity {
+            parts.push(format!("opacity {:.0} %", is.opacity.value * 100.0));
+        }
+        if was.effects != is.effects {
+            parts.push(format!("effects {}", names(&is.effects)));
+        }
+        let (mut added, mut changed, mut removed) = (0, 0, 0);
+        for column in 0..was.clips.len().max(is.clips.len()) {
+            match (was.clips.get(column).and_then(Option::as_ref), is.clips.get(column).and_then(Option::as_ref)) {
+                (None, Some(_)) => added += 1,
+                (Some(_), None) => removed += 1,
+                (Some(a), Some(b)) if a != b => changed += 1,
+                _ => {}
+            }
+        }
+        for (count, what) in [(added, "new"), (changed, "changed"), (removed, "removed")] {
+            if count > 0 {
+                parts.push(format!("{count} {what} clip{}", if count == 1 { "" } else { "s" }));
+            }
+        }
+        if was.playing != is.playing {
+            parts.push(match is.playing.and_then(|column| Some((column, is.clips.get(column)?.as_ref()?))) {
+                Some((column, clip)) => format!("plays column {} ({})", column + 1, clip.title()),
+                None => "stops".into(),
+            });
+        }
+        if !parts.is_empty() {
+            line(&is.name, parts.join(", "));
+        }
+    }
+    if old.groups != new.groups {
+        line("Groups", new.groups.len().to_string());
+    }
+    if old.decks != new.decks {
+        line("Decks", new.decks.iter().map(|deck| deck.name.as_str()).collect::<Vec<_>>().join(", "));
+    }
+    if before.setup != after.setup {
+        let slices: usize = after.setup.screens.iter().map(|screen| screen.slices.len()).sum();
+        line("Output setup", format!("{} screens, {slices} slices", after.setup.screens.len()));
+    }
+    if before.mappings != after.mappings {
+        let own = |mappings: &[Mapping]| mappings.iter().filter(|m| m.builtin.is_none()).count();
+        line("Mappings", format!("{} → {}", own(&before.mappings), own(&after.mappings)));
+    }
+    if lines.is_empty() && (old != new || before != after) {
+        lines.push(("Show".into(), "small changes".into()));
+    }
+    lines
+}
+
+/// Clips in `after` that are new or changed against `before`, with their layer and column, for the pane's list.
+pub(super) fn proposed_clips(before: &Show, after: &Show) -> Vec<(String, Clip)> {
+    let mut clips = Vec::new();
+    for (index, layer) in after.layers.iter().enumerate() {
+        for (column, clip) in layer.clips.iter().enumerate() {
+            let Some(clip) = clip else { continue };
+            let was = before.layers.get(index).and_then(|layer| layer.clips.get(column)?.as_ref());
+            if was != Some(clip) {
+                clips.push((format!("{} › {}", layer.name, column + 1), clip.clone()));
+            }
+        }
+    }
+    clips.truncate(MAX_PROPOSED);
+    clips
+}
+
+/// Rows in the pane for an answer's clips; the rest are only counted in `changes`.
+const MAX_PROPOSED: usize = 8;
+
+/// `ours` with what `theirs` changed against `base`, part by part: show settings, each master
+/// value, each layer's settings, each clip slot, what each layer plays, the setup, the mappings,
+/// the BPM. Keep is `merge(asked on, proposal, now)` and Undo `merge(kept, before, now)`, so
+/// either takes only its own changes and the person's edits made meanwhile stay. Returns whether
+/// edits of the person's were replaced: when layers or columns were added or removed on either
+/// side, slots cannot be matched and the show is taken from `theirs` whole.
+pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Snapshot, bool) {
+    fn pick<T: PartialEq + Clone>(base: &T, theirs: &T, ours: &T) -> T {
+        if theirs != base { theirs.clone() } else { ours.clone() }
+    }
+    let (b, t, o) = (&base.show, &theirs.show, &ours.show);
+    let shape = |show: &Show| show.layers.iter().map(|layer| layer.clips.len()).collect::<Vec<_>>();
+    // layers moved on one side cannot be merged slot by slot (a rename still can)
+    let in_place = |a: &Show, b: &Show| a.match_layers(b).into_iter().enumerate().all(|(index, at)| at == Some(index));
+    let (show, lost) = if shape(b) == shape(t) && shape(b) == shape(o) && in_place(b, t) && in_place(b, o) {
+        let settings = |show: &Show| Show { layers: Vec::new(), master: engine::Master::default(), ..show.clone() };
+        let mut show = pick(&settings(b), &settings(t), &settings(o));
+        show.master = engine::Master {
+            opacity: pick(&b.master.opacity, &t.master.opacity, &o.master.opacity),
+            speed: pick(&b.master.speed, &t.master.speed, &o.master.speed),
+            blackout: pick(&b.master.blackout, &t.master.blackout, &o.master.blackout),
+            lights: pick(&b.master.lights, &t.master.lights, &o.master.lights),
+            strobe: pick(&b.master.strobe, &t.master.strobe, &o.master.strobe),
+            strobe_rate: pick(&b.master.strobe_rate, &t.master.strobe_rate, &o.master.strobe_rate),
+        };
+        // what is not saved (playing, solo, a held clip, a running fade, the video clock) is the live show's
+        let settings = |layer: &engine::Layer| engine::Layer {
+            clips: Vec::new(),
+            playing: None,
+            solo: false,
+            held: None,
+            fade: None,
+            clock: None,
+            ..layer.clone()
+        };
+        show.layers = (0..o.layers.len())
+            .map(|index| {
+                let (b, t, o) = (&b.layers[index], &t.layers[index], &o.layers[index]);
+                let mut layer = pick(&settings(b), &settings(t), &settings(o));
+                layer.clips = (0..o.clips.len()).map(|column| pick(&b.clips[column], &t.clips[column], &o.clips[column])).collect();
+                (layer.solo, layer.held, layer.fade, layer.clock) = (o.solo, o.held.clone(), o.fade.clone(), o.clock);
+                let playing = pick(&b.playing, &t.playing, &o.playing);
+                layer.playing = playing.filter(|column| layer.clips.get(*column).is_some_and(Option::is_some));
+                layer
+            })
+            .collect();
+        (show, false)
+    } else {
+        (t.clone(), o != b)
+    };
+    let merged = Snapshot {
+        show,
+        setup: pick(&base.setup, &theirs.setup, &ours.setup),
+        mappings: pick(&base.mappings, &theirs.mappings, &ours.mappings),
+        bpm: pick(&base.bpm, &theirs.bpm, &ours.bpm),
+    };
+    (merged, lost)
+}
+
+/// Put a reply into the app. Returns the line for the chat: what the agent said, then anything
+/// that could not be applied, so the agent reads it with the next request and can put it right.
+pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Vec<Mapping>, tempo: &mut Tempo) -> String {
+    let mut lines = vec![reply.say];
+    if let Some(mut new) = reply.show {
+        if !(1..=MAX_SIDE).contains(&new.width) || !(1..=MAX_SIDE).contains(&new.height) {
+            lines.push(format!("Kept the show as it was: a composition of {}×{} is not possible.", new.width, new.height));
+        } else {
+            // neither is in a show's JSON: what plays keeps playing unless the reply says otherwise
+            new.mend(); // a deck that does not exist
+            let mut new = new.with_live_from(show);
+            for (layer, column, clip) in new.layers.iter_mut().flat_map(|layer| {
+                let name = layer.name.clone();
+                layer.clips.iter_mut().enumerate().filter_map(move |(column, clip)| Some((name.clone(), column, clip.as_mut()?)))
+            }) {
+                let Some(patch) = &mut clip.patch else { continue };
+                for node in &mut patch.nodes {
+                    node.sync();
+                }
+                if let Err(e) = engine::check_patch(patch) {
+                    lines.push(format!("The patch on {layer}, column {}, does not compile: {e}", column + 1));
+                }
+            }
+            *show = new;
+        }
+    }
+    if let Some(playing) = reply.playing {
+        for (layer, column) in show.layers.iter_mut().zip(playing) {
+            layer.playing = column;
+        }
+    }
+    for layer in &mut show.layers {
+        layer.playing = layer.playing.filter(|column| layer.clips.get(*column).is_some_and(Option::is_some));
+    }
+    if let Some(blackout) = reply.blackout {
+        show.master.blackout = blackout;
+    }
+    if let Some(bpm) = reply.bpm {
+        (tempo.bpm, tempo.auto) = (bpm.clamp(20.0, 400.0), false);
+    }
+    if let Some(new) = reply.setup {
+        if new.screens.is_empty() || new.screens.len() > MAX_SCREENS {
+            lines.push(format!("Kept the output setup as it was: it needs 1 to {MAX_SCREENS} screens, not {}.", new.screens.len()));
+        } else {
+            // the rig is not in the Agent's schema (`Setup::rig`), so its answer never carries it
+            let rig = std::mem::take(&mut setup.rig);
+            let mut new = new;
+            // nor a display's name (`Screen::display_name`): kept where the screen stays on its display
+            for (index, screen) in new.screens.iter_mut().enumerate() {
+                let old = setup.screens.get(index).filter(|old| old.display == screen.display);
+                screen.display_name = old.and_then(|old| old.display_name.clone());
+                // nor a Send screen's way out (`Screen::send`): kept by name, so a screen taken out
+                // before it doesn't hand its kind to the next
+                screen.send = setup.screens.iter().find(|old| old.name == screen.name).and_then(|old| old.send.clone());
+            }
+            *setup = Setup { test_pattern: setup.test_pattern, identify: setup.identify, rig, ..new };
+            setup.mend(); // a mesh too fine to draw
+        }
+    }
+    if let Some(on) = reply.test_pattern {
+        setup.test_pattern = on;
+    }
+    if let Some(on) = reply.identify {
+        setup.identify = on;
+    }
+    if let Some(new) = reply.mappings {
+        *mappings = crate::controls::with_builtins(new);
+    }
+    lines.retain(|line| !line.trim().is_empty());
+    if lines.is_empty() { "Done.".into() } else { lines.join("\n") }
+}

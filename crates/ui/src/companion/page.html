@@ -1,0 +1,1023 @@
+<!doctype html>
+<!-- The phone companion's page (`companion.rs`; its CSS is the design board's "phone page"). Connects to the app's socket with the token from the QR code,
+     reconnects when the phone sleeps or the Wi-Fi drops, and plays Jam: the laptop's state arrives as
+     sections (`state.rs`), what the hand does goes back as the messages `said.rs` reads. One file, no
+     framework: served from the binary, fonts too, since a LAN has no internet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="icon" href="data:,">
+<title>Fraktvlizer</title>
+<style>
+  @font-face { font-family: Inter; src: url(/font/inter); font-weight: 400; }
+  @font-face { font-family: Inter; src: url(/font/medium); font-weight: 500 600; }
+  @font-face { font-family: Geist Mono; src: url(/font/mono); }
+  @font-face { font-family: Russo One; src: url(/font/russo); }
+  /* the app's tokens (`style.rs`); --on and --focus come from the laptop's Settings › Theme */
+  :root {
+    --ground: #0e1116; --panel: #14181f; --control: #1b1f27; --raised: #252a34; --well: #0a0c10; --slot: #11141a;
+    --fill-active: #3d4452; --fill-quiet: rgba(50, 57, 68, .56);
+    --fg: #f8f5f2; --dim: #c9c4be; --mute: #9a948e;
+    --line: rgba(245, 245, 236, .10); --line-strong: rgba(248, 248, 244, .28);
+    --orange: #ff9e66; --red: #ff5f52; --scrim: rgba(14, 16, 22, .5);
+    --gen: #2bb3a3; --fx: #5b8def; --out: #c9c4be;
+    --on: #470ff4; --focus: #8a6cff;
+    --default-tint: color-mix(in srgb, var(--focus) 26%, var(--control));
+    --words: Inter, system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, Menlo, monospace; --mark: "Russo One", Inter, sans-serif;
+    --gutter: 16px; --gap: 8px; --group: 10px; --touch: 48px; --big: 56px;
+    --t-chip: 10px; --t-small: 13px; --t-body: 15px; --t-value: 17px;
+    --lift: 0 12px 28px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: var(--ground); color: var(--fg); overscroll-behavior: none; overflow: hidden; }
+  body { font: var(--t-body)/1.4 var(--words); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; touch-action: manipulation; }
+  button { font: inherit; color: inherit; touch-action: manipulation; }
+  [hidden] { display: none !important; }
+  video { position: fixed; width: 1px; height: 1px; opacity: .01; pointer-events: none; }
+  .app { position: fixed; inset: 0; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+  /* top bar: wordmark, where the laptop is, the connection lamp */
+  .top-bar { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line); flex: none; }
+  .top-bar .word { font: 15px var(--mark); letter-spacing: .02em; }
+  .top-bar .where { font-size: var(--t-small); color: var(--mute); display: flex; gap: 6px; white-space: nowrap; }
+  .top-bar .where b { color: var(--fg); font-weight: 500; }
+  .top-bar .conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--dim); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gen); }
+  .dot.lost { background: var(--orange); }
+
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--group); padding: 8px var(--gutter); }
+  .stack { display: flex; flex-direction: column; gap: var(--group); min-height: 0; flex: 1 1 auto; justify-content: flex-end; }
+
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); height: var(--touch); background: var(--panel); flex: none; }
+  .seg button { all: unset; display: flex; align-items: center; justify-content: center; font: var(--t-body) var(--words); color: var(--dim); }
+  .seg button.picked { background: var(--raised); color: var(--fg); font-weight: 500; box-shadow: inset 0 -2px 0 var(--focus); }
+
+  .btn { all: unset; position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; height: var(--touch); background: var(--control);
+    color: var(--fg); font: var(--t-body) var(--words); text-align: center; box-sizing: border-box; overflow: hidden; touch-action: manipulation; }
+  .btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+  .btn.default { background: var(--default-tint); font-weight: 500; }
+  .btn.toggle { padding-left: 10px; }
+  .btn.toggle::before { content: ""; position: absolute; left: 8px; top: 50%; width: 3px; height: 16px; margin-top: -8px; background: var(--fill-active); }
+  .btn.on { background: var(--on); color: #fff; } .btn.on::before { background: #fff; }
+  .btn.pressed, .seg button.pressed, .tabs button.pressed { background: var(--panel); box-shadow: inset 0 2px 0 var(--well); }
+  .btn.blackout { color: var(--orange); box-shadow: inset 0 0 0 1.5px var(--orange); font-weight: 500; }
+  .btn.blackout .grow { position: absolute; left: 0; bottom: 0; height: 6px; width: 0; background: var(--orange); }
+  .btn.blackout span { position: relative; }
+  .btn.blackout.holding { background: var(--raised); color: var(--fg); }
+  .btn.blackout.holding .grow { width: 100%; transition: width .5s linear; }
+  .btn.blackout.on { background: var(--orange); color: var(--ground); box-shadow: none; }
+  .btn.blackout.on::before { background: var(--ground); }
+
+  /* value box: fills from its default, dragged relative (a touch never jumps it), a double tap sets the default */
+  .val { position: relative; height: 52px; background: var(--control); display: flex; align-items: center; padding: 0 12px; gap: 8px; overflow: hidden; touch-action: none; }
+  .val .fill { position: absolute; top: 0; bottom: 0; background: var(--fill-quiet); }
+  .val.held .fill { background: var(--fill-active); }
+  .val.held::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--focus); pointer-events: none; }
+  .val .n, .val .v { position: relative; white-space: nowrap; }
+  .val .n { color: var(--fg); font-size: var(--t-body); overflow: hidden; text-overflow: ellipsis; }
+  .val .v { margin-left: auto; font: 500 var(--t-value) var(--mono); color: var(--fg); }
+  .val.rest .v { color: var(--dim); }
+  .val.mod .v { color: var(--focus); }
+  .val .band { position: absolute; bottom: 0; height: 3px; background: var(--focus); }
+  .val.tight { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 0 10px; height: var(--big); }
+  .val.tight .n { font-size: var(--t-small); color: var(--dim); }
+  .val.tight .v { margin-left: 0; }
+  .val.gone { opacity: .4; }
+  .val .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
+  .bubble { position: fixed; z-index: 6; min-width: 120px; padding: 10px 14px 12px; background: var(--panel); outline: 1px solid var(--line-strong);
+    box-shadow: var(--lift); pointer-events: none; }
+  .bubble .n { font-size: var(--t-small); color: var(--dim); }
+  .bubble .v { font: 500 30px/1.1 var(--mono); color: var(--fg); }
+  .bubble i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--focus); }
+
+  /* tiles: 2 × 4, a row per kind, gentle left, bold right; the lock at each row's start */
+  .grid { display: grid; grid-template-columns: 44px 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); flex: 1 1 0; min-height: 0;
+    /* tiles grow up to 16:9 and stop there; the spare height stays at the top, in reach of nothing */
+    max-height: calc((100vw - 2 * var(--gutter) - 44px - 2 * var(--gap) - env(safe-area-inset-left) - env(safe-area-inset-right)) / 2 * 9 / 16 * 4 + 3 * var(--gap)); }
+  .lock { all: unset; position: relative; display: flex; align-items: center; justify-content: center; background: var(--control); touch-action: manipulation; }
+  .lock span { writing-mode: vertical-rl; transform: rotate(180deg); font: var(--t-small) var(--words); color: var(--fg); }
+  .lock::before { content: ""; position: absolute; left: 50%; top: 8px; width: 16px; height: 3px; margin-left: -8px; background: var(--fill-active); }
+  .lock.on { background: var(--on); } .lock.on span { color: #fff; } .lock.on::before { background: #fff; }
+  .small .lock::before { display: none; }
+  .cell { position: relative; min-height: 0; min-width: 0; overflow: hidden; background: var(--raised); display: flex; }
+  .cell .what { position: absolute; display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: var(--t-body); }
+  .cell .what svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  .cell[data-way="left"] .what { right: 14px; top: 50%; transform: translateY(-50%); }
+  .cell[data-way="right"] .what { left: 14px; top: 50%; transform: translateY(-50%); color: var(--focus); }
+  .cell[data-way="up"] .what { left: 50%; bottom: 8px; transform: translateX(-50%); color: var(--focus); }
+  .cell:not([data-way]) .what { display: none; }
+  .tile { position: absolute; inset: 0; touch-action: none; background: var(--slot); overflow: hidden; transition: transform 80ms; }
+  .tile.moving { transition: none; box-shadow: var(--lift); }
+  .tile.back { transition: transform 180ms ease-out; }
+  .tile.pressed { transform: scale(.96); }
+  .tile.pressed .pic { filter: brightness(.8); }
+  .tile .pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .chip, .kind, .lab, .marks { position: absolute; font: 500 var(--t-chip)/1 var(--mono); }
+  .chip { top: 0; left: 0; padding: 3px 5px; }
+  .kind { top: 0; right: 0; padding: 3px 5px; background: var(--ground); }
+  .lab { left: 0; bottom: 0; max-width: calc(100% - 8px); padding: 3px 6px 3px 5px; background: var(--ground); font: 500 11.5px/1.15 var(--words); color: var(--fg);
+    display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .tile.marked .lab { max-width: calc(100% - 46px); }
+  .lab i { flex: none; width: 6px; height: 6px; }
+  .lab span { overflow: hidden; text-overflow: ellipsis; }
+  .marks { right: 0; bottom: 0; display: flex; gap: 4px; padding: 3px 5px; background: var(--ground); color: var(--focus); }
+  .marks svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  .marks .star path { fill: currentColor; }
+  .tile.pending::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--focus); pointer-events: none; }
+  .tile .wait { position: absolute; right: 0; bottom: 0; height: 4px; width: 0; background: var(--focus); display: none; }
+  .tile.pending .wait { display: block; }
+  .tile.dim .pic, .tile.dim .chip { opacity: .45; }
+  .tile.new .pic { visibility: hidden; }
+  .tile.new::before { content: "drawing…"; position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--t-small); color: var(--dim); }
+  @media (prefers-reduced-motion: no-preference) { .tile .pic { transition: opacity 120ms; } }
+
+  .jamrow { display: grid; grid-template-columns: 1fr 1fr 1fr var(--big); gap: var(--gap); flex: none; }
+  .jamrow .btn { height: var(--big); }
+  .jamrow .btn svg { width: 22px; height: 22px; }
+  @media (prefers-reduced-motion: no-preference) { .spun svg { transition: transform .3s; transform: rotate(360deg); } }
+
+  /* the laptop isn't in Jam: a row, a sentence and the default answer */
+  .away { display: flex; align-items: center; gap: 12px; padding-left: var(--gutter); background: var(--panel); border-bottom: 1px solid var(--line);
+    margin: -8px calc(-1 * var(--gutter)) 0; height: 64px; flex: none; }
+  .away .t { flex: 1; font: 500 var(--t-body)/1.3 var(--words); }
+  .away .t small { display: block; font: var(--t-small) var(--words); color: var(--mute); }
+  .away .btn { padding: 0 18px; height: 64px; }
+  .dimmed { opacity: .35; pointer-events: none; }
+
+  /* the dock: masters above the tabs, on both tabs */
+  .dock { flex: none; position: relative; z-index: 1; }
+  .masters { display: grid; grid-template-columns: 1fr 1fr 64px 78px 78px; gap: var(--gap); padding: 8px var(--gutter); background: var(--panel); border-top: 1px solid var(--line); }
+  .masters .val.tight { height: var(--touch); padding: 0 8px; }
+  .masters .val.tight .v { font-size: 15px; }
+  .masters .btn { font-size: var(--t-small); }
+  .small .masters { grid-template-columns: 1fr 1fr 52px 72px 72px; gap: 6px; }
+  .tapcell { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 0 8px; touch-action: none; }
+  .tapcell .lbl { font: 11px var(--words); color: var(--dim); }
+  .tapcell .bpm { font: 500 15px var(--mono); color: var(--fg); }
+  .tapcell .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+  .tapcell .foot i { background: var(--fill-active); } .tapcell .foot i.now { background: var(--focus); }
+  .tapcell.hit { background: var(--panel); box-shadow: inset 0 0 0 2px var(--focus); }
+  .small .tapcell .lbl { display: none; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; height: var(--big); border-top: 1px solid var(--line); background: var(--ground); }
+  .tabs button { all: unset; display: flex; align-items: center; justify-content: center; gap: 8px; font: var(--t-body) var(--words); color: var(--dim); }
+  .tabs button.picked { color: var(--fg); font-weight: 500; background: var(--raised); box-shadow: inset 0 2px 0 var(--focus); }
+  .tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  .message { min-height: 40px; display: flex; align-items: center; padding: 0 var(--gutter); background: var(--panel); border-top: 1px solid var(--line);
+    font-size: var(--t-small); color: var(--dim); flex: none; }
+
+  /* the Clip tab */
+  .strip { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 var(--gutter); margin: -8px calc(-1 * var(--gutter)) 0; background: var(--panel);
+    border-bottom: 1px solid var(--line); flex: none; }
+  .caps { font: 500 11.5px var(--words); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+  .strip .name { font: 500 var(--t-body) var(--words); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .strip .right { margin-left: auto; font-size: var(--t-small); color: var(--mute); white-space: nowrap; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--gap); }
+  .scroll > * { flex: none; }
+  /* in the list a box drags sideways and a finger moving up or down scrolls (the browser then cancels the drag) */
+  .scroll .val { touch-action: pan-y; }
+  .group { display: flex; gap: 6px; align-items: baseline; font: 500 var(--t-small) var(--words); color: var(--dim); margin-top: 6px; }
+  .group .count { font: var(--t-small) var(--mono); color: var(--mute); }
+  .colour { display: grid; grid-template-columns: 96px 1fr; gap: var(--gap); }
+  .colour .swatch { background: var(--c); }
+  .colour .chans { display: flex; flex-direction: column; gap: var(--gap); }
+  .fx { display: flex; align-items: center; gap: 10px; height: 52px; padding-left: 12px; background: var(--panel); touch-action: manipulation; }
+  .fx .chev { width: 12px; height: 12px; color: var(--dim); flex: none; }
+  .fx .chev svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; display: block; }
+  .fx .nm { font: 500 var(--t-body) var(--words); color: var(--fg); }
+  .fx .count { font: var(--t-small) var(--mono); color: var(--mute); margin-right: auto; }
+  .fx .btn { height: 52px; width: 72px; }
+  .fx.off .nm { color: var(--mute); }
+  .dock.under-content { box-shadow: 0 -12px 20px -8px rgba(0, 0, 0, .7); }
+  .land #clipList { display: grid; grid-template-columns: repeat(3, 1fr); align-content: start; }
+  .land #clipList .wide { grid-column: 1 / -1; }
+  .land #clipList .colour { grid-column: span 2; grid-template-columns: 52px 1fr 1fr 1fr; }
+  .land #clipList .colour .chans { display: contents; }
+  .land .strip { margin: -8px calc(-1 * max(var(--gutter), env(safe-area-inset-left))) 0; }
+
+  /* the Tempo sheet: rises from the foot over a dimmed page; Done, a tap on the dim or a swipe down closes it */
+  .sheet-dim { position: fixed; inset: 0; background: var(--scrim); z-index: 4; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--panel); border-top: 1px solid var(--line-strong);
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, .6); display: flex; flex-direction: column; gap: var(--gap);
+    padding: 0 calc(var(--gutter) + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(var(--gutter) + env(safe-area-inset-left)); }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--fill-active); margin: 8px auto 0; }
+  .sheet .head { display: flex; align-items: center; height: 40px; touch-action: none; }
+  .sheet .head .btn { margin-left: auto; background: none; padding: 0 4px 0 16px; font-weight: 500; }
+  .sheet .row { display: grid; grid-template-columns: 1fr 112px; gap: var(--gap); }
+  .sheet .row .btn { height: 52px; }
+  .sheet .split { display: flex; flex-direction: column; gap: var(--gap); }
+  .sheet .split > div { display: flex; flex-direction: column; gap: var(--gap); }
+  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+  .halves .btn { font: 500 var(--t-value) var(--mono); }
+  .counter { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+  .counter .at { font: 500 26px var(--mono); }
+  .counter .at small { font: 13px var(--words); color: var(--mute); margin-left: 8px; }
+  .counter .big { display: flex; gap: 6px; } .counter .big i { width: 22px; height: 22px; background: var(--fill-active); } .counter .big i.now { background: var(--focus); }
+  .pad { position: relative; height: 176px; background: var(--control); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    touch-action: none; flex: none; }
+  .pad .w { font: 500 24px var(--words); }
+  .pad .h { font-size: var(--t-small); color: var(--dim); text-align: center; padding: 0 24px; }
+  .pad .taps { position: absolute; right: 12px; top: 10px; font: var(--t-small) var(--mono); color: var(--dim); }
+  .pad.hit { background: var(--panel); box-shadow: inset 0 3px 0 var(--well); }
+  .pad.hit::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--focus); }
+  .pad.syncing .w { color: var(--dim); }
+  .pad:not(.syncing) .spin { display: none; }
+  .val input { position: relative; margin-left: auto; width: 6ch; font: 500 var(--t-value) var(--mono); color: var(--fg); background: var(--well);
+    border: 1px solid var(--line-strong); padding: 4px 6px; text-align: right; }
+  .land .sheet .split { flex-direction: row; gap: 16px; }
+  .land .sheet .split .pad { flex: 1; height: 196px; }
+  .land .sheet .split > div { width: 300px; }
+  .empty { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 8px; }
+  .empty .t { font: 500 18px var(--words); } .empty p { color: var(--dim); }
+
+  /* screens over everything: start, not paired, reconnecting */
+  .start { position: fixed; inset: 0; z-index: 8; background: var(--ground); display: flex; flex-direction: column; justify-content: center; gap: 16px;
+    padding: env(safe-area-inset-top) calc(24px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(24px + env(safe-area-inset-left)); }
+  .start .word { font: 30px var(--mark); letter-spacing: .02em; }
+  .start p { color: var(--dim); font-size: 16px; line-height: 1.45; } .start p b { color: var(--fg); font-weight: 500; }
+  .start .btn { height: 60px; font-size: 17px; }
+  .start .fine { font-size: 14px; color: var(--mute); }
+  .start .title { color: var(--fg); font: 500 19px var(--words); }
+  .scrim { position: fixed; inset: 40px 0 0 0; z-index: 7; background: var(--scrim); display: flex; align-items: center; justify-content: center; }
+  .dialog { background: var(--panel); outline: 1px solid var(--line-strong); padding: 18px; width: 290px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+    display: flex; gap: 12px; align-items: center; }
+  .dialog .t { font: 500 var(--t-body) var(--words); } .dialog .x { color: var(--dim); font-size: var(--t-small); }
+  .spin { flex: none; width: 16px; height: 16px; border: 2px solid var(--line-strong); border-top-color: var(--focus); border-radius: 50%; animation: s 1s linear infinite; }
+  @keyframes s { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .tile, .tile.back, .btn.blackout.holding .grow { transition: none; } }
+
+  /* sideways: the tiles take the whole width, a column per kind, then two bands, Jam's and the dock (board P6) */
+  .land .top-bar { display: none; }
+  .land .body { padding: 8px max(var(--gutter), env(safe-area-inset-left)) 0; gap: var(--gap); }
+  .land .grid { grid-template-columns: repeat(4, 1fr); grid-template-rows: 40px minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: column; gap: 6px var(--gap); max-height: none; }
+  .land .lock { justify-content: flex-start; padding-left: 20px; height: 40px; }
+  .land .lock span { writing-mode: horizontal-tb; transform: none; }
+  .land .lock::before { left: 8px; top: 50%; width: 3px; height: 16px; margin: -8px 0 0; }
+  .land .jamband { display: grid; grid-template-columns: 4fr 1.2fr 1.2fr 1.2fr var(--touch); gap: var(--gap); flex: none; }
+  .land .jamband .val.tight, .land .jamband .btn { height: var(--touch); }
+  .land .jamband .seg button { font-size: var(--t-small); }
+  .land .dock { padding: var(--gap) max(var(--gutter), env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    display: grid; grid-template-columns: 180px 1fr 1fr 132px 100px 108px; gap: var(--gap); }
+  .land .masters { display: contents; }
+  .land .masters .val.tight, .land .masters .btn { height: var(--touch); }
+  .land .tabs { height: var(--touch); border-top: 0; background: var(--panel); grid-column: 1; grid-row: 1; }
+  .land .tapcell { flex-direction: row; align-items: center; justify-content: space-between; padding: 0 10px; }
+  .land .tapcell .lbl { font-size: var(--t-small); display: block; }
+  .land .away { margin: -8px calc(-1 * max(var(--gutter), env(safe-area-inset-left))) 0; }
+  .land .app { padding-left: 0; padding-right: 0; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<section class="start" id="start">
+  <div class="word">FRAKTVLIZER</div>
+  <p id="startText">Connecting to the laptop…</p>
+  <button class="btn default" id="startButton">Start</button>
+  <p class="fine">Share › Add to Home Screen gives the page the whole screen.</p>
+</section>
+<section class="start" id="unpaired" hidden>
+  <p class="title" id="unpairedTitle">Not paired</p>
+  <p id="unpairedText">Open Settings › Phone remote on the laptop, switch it on and scan its code with this phone's camera.</p>
+</section>
+<div class="scrim" id="lost" hidden><div class="dialog"><span class="spin"></span><div><div class="t">Reconnecting</div><div class="x">Is the phone on the laptop's Wi-Fi?</div></div></div></div>
+<script>
+"use strict";
+const SILENT = 6000; // three of the server's 2 s alive messages unheard: it's gone
+const CLOSE_BAD_TOKEN = 4001;
+const HOLD = 500; // Blackout's press and hold
+const SWIPE_DECIDES = 10, SWIPE_COUNTS = 0.4, FLICK = 0.6; // px, share of the tile, px per ms
+const KINDS = ["Source", "Effects", "Shape", "Motion"];
+const KIND_COLOURS = ["var(--gen)", "var(--fx)", "var(--out)", "var(--focus)"];
+const VIBES = ["Drop", "Build", "Chill", "Breakdown"];
+const VIBE_COLOURS = [["#ff3fa4", "var(--ground)"], ["#f5c542", "var(--ground)"], ["#5fd8c0", "var(--ground)"], ["#2f4fc8", "var(--fg)"]];
+// drawn icons, never glyphs, as the laptop's `icons.rs`
+const ICON = {
+  reroll: '<svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3"/></svg>',
+  more: '<svg viewBox="0 0 16 16"><path d="M3 10l5-5 5 5"/></svg>',
+  less: '<svg viewBox="0 0 16 16"><path d="M3 6l5 5 5-5"/></svg>',
+  star: '<svg class="star" viewBox="0 0 16 16"><path d="M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4 4.3 13.5l.8-4.2L2 6.4l4.2-.5z"/></svg>',
+  jam: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="6" height="5"/><rect x="10" y="3" width="6" height="5"/><rect x="2" y="10" width="6" height="5"/><rect x="10" y="10" width="6" height="5"/></svg>',
+  clip: '<svg viewBox="0 0 18 18"><path d="M2 4h14M2 9h14M2 14h14"/><rect x="5" y="2.5" width="3" height="3" fill="currentColor"/><rect x="11" y="7.5" width="3" height="3" fill="currentColor"/><rect x="7" y="12.5" width="3" height="3" fill="currentColor"/></svg>',
+};
+const $ = (id) => document.getElementById(id);
+const html = (text) => { const t = document.createElement("template"); t.innerHTML = text.trim(); return t.content.firstElementChild; };
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const token = new URLSearchParams(location.search).get("t");
+const phoneNow = () => performance.timeOrigin + performance.now();
+const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* no haptics */ } };
+
+// ---- the connection ----
+let socket = null, heard = 0, retry = 500, retryTimer = 0, refused = false, offset = null, connected = false, laptopName = "Connected";
+const S = { laptop: null, jam: null, clip: null, masters: null, tempo: null };
+
+function say(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function connect() {
+  clearTimeout(retryTimer);
+  if (!token || refused || (socket && socket.readyState <= WebSocket.OPEN)) return;
+  const here = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(token)}`);
+  socket = here;
+  here.binaryType = "arraybuffer";
+  here.onopen = () => { heard = Date.now(); retry = 500; };
+  here.onmessage = (event) => {
+    heard = Date.now();
+    if (typeof event.data !== "string") return pictureArrived(event.data);
+    const said = JSON.parse(event.data);
+    if (said.hello) {
+      connected = true;
+      laptopName = said.name || "the laptop";
+      sayWatching();
+      $("startText").innerHTML = `Connected to <b>${esc(laptopName)}</b>. Start keeps this screen awake while you play.`;
+    }
+    if ("alive" in said) {
+      say({ pong: { laptop: said.alive, phone: phoneNow() } });
+      const synced = offset == null && said.offset != null;
+      offset = said.offset;
+      if (synced) render();
+    }
+    if (said.set) { Object.assign(S, said.set); render(); }
+    showConnection();
+  };
+  here.onclose = (event) => {
+    if (socket !== here) return;
+    socket = null; connected = false; offset = null; watchingSaid = null;
+    if (event.code === CLOSE_BAD_TOKEN) {
+      refused = true;
+      $("unpaired").hidden = false;
+      $("unpairedTitle").textContent = "This code no longer works";
+      $("unpairedText").textContent = "The laptop made a new code. Scan the code in Settings › Phone remote again.";
+      return;
+    }
+    showConnection();
+    retryTimer = setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 5000);
+  };
+}
+
+// a socket can stay "open" on a phone long after the Wi-Fi went; silence is the only sign
+setInterval(() => {
+  if (socket && socket.readyState === WebSocket.OPEN && Date.now() - heard > SILENT) socket.close();
+}, 1000);
+
+// back from a locked screen or another app: reconnect at once, not at the next backoff
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  retry = 500;
+  if (!socket) connect();
+  if (wakeLock === "lock") keepAwake();
+});
+
+// Keeping the screen on: the Wake Lock API needs a secure context (https), which a page on the local
+// network is not; then a silent looping video of a canvas, which some phones count as playing media.
+// Start is the tap that video needs.
+let wakeLock = null;
+async function keepAwake() {
+  if (window.isSecureContext && navigator.wakeLock) {
+    try { await navigator.wakeLock.request("screen"); wakeLock = "lock"; return; } catch (e) { /* falls through to the video */ }
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 2;
+    const pen = canvas.getContext("2d");
+    let tick = 0;
+    setInterval(() => { pen.fillStyle = tick++ % 2 ? "#000" : "#010101"; pen.fillRect(0, 0, 2, 2); }, 500);
+    const video = document.createElement("video");
+    video.muted = true; video.playsInline = true; video.loop = true;
+    video.setAttribute("playsinline", "");
+    video.srcObject = canvas.captureStream(2);
+    document.body.append(video);
+    await video.play();
+    wakeLock = "video";
+  } catch (e) { wakeLock = null; }
+}
+// which way the screen is kept on, said once on the message line: a LAN page rarely gets the wake
+// lock, and whether the video holds is what a phone has to show
+const AWAKE_SAID = {
+  lock: "The screen stays on (wake lock).",
+  video: "Keeping the screen on with a silent video: check it stays on.",
+  none: "This phone can't keep the screen on from here: raise its auto-lock time.",
+};
+$("startButton").addEventListener("click", async () => {
+  $("start").hidden = true;
+  showConnection();
+  await keepAwake();
+  say_message(AWAKE_SAID[wakeLock || "none"]);
+});
+
+function showConnection() {
+  const lost = !connected && !refused && $("start").hidden;
+  $("lost").hidden = !lost;
+  const dot = $("conn");
+  if (dot) { dot.className = "dot" + (connected ? "" : " lost"); $("connText").textContent = connected ? laptopName : "Lost"; }
+  $("app").classList.toggle("dimmed", lost);
+}
+
+// ---- the clock: the laptop's beats on the phone's own clock ----
+function laptopNow() { return offset == null ? null : phoneNow() / 1000 - offset; }
+function beatNow() {
+  const now = laptopNow(), tempo = S.tempo;
+  return now == null || !tempo ? null : (now - tempo.origin) * tempo.bpm / 60;
+}
+
+// ---- the layout: built once per way up, filled by `render` ----
+let tab = "jam", layout = null;
+const sideways = () => innerWidth > innerHeight && innerHeight < 520;
+// a small phone held upright: its lock rail drops the lamp, its masters tighten
+const small = () => !sideways() && (innerWidth < 380 || innerHeight < 620);
+
+function valueBox(id, name, tight) {
+  return `<div class="val${tight ? " tight" : ""}" id="${id}"><i class="fill"></i><i class="band" hidden></i><span class="n">${name}</span><span class="v"></span></div>`;
+}
+
+function build() {
+  const land = sideways();
+  layout = land ? "land" : "port";
+  document.body.className = (land ? "land " : "") + (small() ? "small" : "");
+  const locks = KINDS.map((kind, k) => `<button class="lock" data-lock="${k}" aria-label="Lock ${kind}"><span>${kind}</span></button>`);
+  const cells = [0, 1, 2, 3, 4, 5, 6, 7].map((place) =>
+    `<div class="cell" data-place="${place}"><span class="what"></span><div class="tile" data-place="${place}">
+      <img class="pic" alt="" hidden><span class="chip"></span><span class="kind"></span><span class="lab"><i></i><span></span></span>
+      <span class="marks"></span><i class="wait"></i></div></div>`);
+  // portrait: a row per kind (lock, gentle, bold); sideways: a column per kind (lock, gentle, bold)
+  const grid = KINDS.map((_, k) => locks[k] + cells[2 * k] + cells[2 * k + 1]).join("");
+  const vibes = `<div class="seg" id="vibes">${VIBES.map((v, i) => `<button data-focus="${i}">${v}</button>`).join("")}</div>`;
+  const values = valueBox("heat", "Heat", true) + valueBox("colour", "Colour", true) + valueBox("light", "Light", true)
+    + `<button class="btn" id="reroll" aria-label="Reroll">${ICON.reroll}</button>`;
+  const away = `<div class="away" id="away" hidden><div class="t"><span id="awayText"></span><small id="awaySmall"></small></div>
+    <button class="btn default" id="goJam">Go to Jam</button></div>`;
+  const jamTab = land
+    ? `${away}<div class="stack" id="play"><div class="grid">${grid}</div><div class="jamband">${vibes}${values}</div></div>`
+    : `${away}<div class="stack" id="play">${vibes}<div class="grid">${grid}</div><div class="jamrow">${values}</div></div>`;
+  const clipTab = `<div class="strip"><span class="caps">Clip</span><span class="name" id="clipName"></span><span class="right" id="clipLayer"></span></div>
+    <div class="scroll" id="clipList"></div>`;
+  const tabs = `<div class="tabs"><button data-tab="jam">${ICON.jam}Jam</button><button data-tab="clip">${ICON.clip}Clip</button></div>`;
+  const masters = `<div class="masters">${valueBox("master", "Master", true)}${valueBox("lightsMaster", "Lights", true)}
+    <button class="btn tapcell" id="tap"><span class="lbl" id="tapName">Tap</span><span class="bpm" id="bpm">–</span><span class="foot"><i></i><i></i><i></i><i></i></span></button>
+    <button class="btn toggle" id="autopilot">Autopilot</button>
+    <button class="btn toggle blackout" id="blackout"><i class="grow"></i><span id="blackoutText">Blackout</span></button></div>`;
+  $("app").innerHTML = `<div class="top-bar"><span class="word">FRAKTVLIZER</span><span class="where" id="where"></span>
+      <span class="conn"><i class="dot" id="conn"></i><span id="connText"></span></span></div>
+    <div class="body" id="jamTab">${jamTab}</div><div class="body" id="clipTab" hidden>${clipTab}</div>
+    <div class="message" id="message" hidden></div>
+    <div class="dock">${land ? tabs + masters : masters + tabs}</div>
+    <div class="sheet-dim" id="sheetDim" hidden></div>
+    <div class="sheet" id="sheet" hidden>${tempoSheet(land)}</div>`;
+  clipBuilt = null;
+  wire();
+  render();
+  showConnection();
+}
+
+// The Tempo sheet (board P7): the pad for a run of taps, BPM, Auto, ÷2 / ×2, the bar and beat.
+// Sideways the pad takes the left, under the left thumb.
+function tempoSheet(land) {
+  const pad = `<div class="pad" id="pad"><span class="taps" id="padTaps"></span><span class="spin"></span><span class="w" id="padName">Tap</span>
+    <span class="h" id="padHint"></span></div>`;
+  const rest = `<div class="row">${valueBox("bpmBox", "BPM")}<button class="btn toggle" id="auto">Auto</button></div>
+    <div class="halves"><button class="btn" id="half">÷2</button><button class="btn" id="double">×2</button></div>
+    <div class="counter"><span class="at"><span id="barBeat">–</span><small>bar, beat</small></span><span class="big"><i></i><i></i><i></i><i></i></span></div>`;
+  const head = `<div class="grab"></div><div class="head" id="sheetHead"><span class="caps">Tempo</span><button class="btn" id="done">Done</button></div>`;
+  return land ? `${head}<div class="split">${pad}<div>${rest}</div></div>` : `${head}${rest}${pad}`;
+}
+const BPM_LOW = 20, BPM_HIGH = 400; // `Target::Bpm`'s range (`BPM_RANGE`)
+const bpmValue = (bpm) => Math.max(0, Math.min(1, (bpm - BPM_LOW) / (BPM_HIGH - BPM_LOW)));
+const sendBpm = (bpm) => Number.isFinite(bpm) && say({ value: { target: "Bpm", value: bpmValue(bpm), held: false } });
+const syncing = () => !!(S.tempo && S.tempo.auto && offset == null);
+// tile `n` is Autopilot's plan, waiting for its line
+const autoPlanned = (n) => !!(S.jam && S.jam.queued && S.jam.queued.auto && S.jam.queued.tile === n);
+function openSheet(open) {
+  $("sheet").hidden = $("sheetDim").hidden = !open;
+  if (open) buzz(10);
+  render();
+}
+
+// ---- filling it in ----
+function setValue(id, value, dflt, text, band) {
+  const box = $(id);
+  if (!box) return;
+  // under the finger the box is the hand's; the laptop's reading of it ("8", "1.24") still shows
+  if (box.classList.contains("held")) {
+    box.querySelector(".v").textContent = text;
+    if (bubbleOf === box) $("bubbleValue").textContent = text;
+    return;
+  }
+  const lo = Math.min(dflt, value), w = Math.abs(value - dflt);
+  const fill = box.querySelector(".fill");
+  fill.style.left = `${lo * 100}%`; fill.style.width = `${w * 100}%`;
+  box.querySelector(".v").textContent = text;
+  box.classList.toggle("rest", w < 1e-4);
+  box.classList.toggle("mod", !!band);
+  const bar = box.querySelector(".band");
+  bar.hidden = !band;
+  if (band) { const [a, b] = [Math.min(...band), Math.max(...band)]; bar.style.left = `${a * 100}%`; bar.style.width = `${(b - a) * 100}%`; }
+  box.dataset.value = value; box.dataset.dflt = dflt;
+}
+// as the board reads them: "+0.30", "-0.40", and the middle a plain "0.00"
+const signed = (x) => (Math.abs(x) < 0.005 ? "0.00" : (x > 0 ? "+" : "") + x.toFixed(2));
+const percent = (x) => `${Math.round(x * 100)}%`;
+
+function render() {
+  if (!layout) return;
+  const laptop = S.laptop, jam = S.jam, masters = S.masters, tempo = S.tempo;
+  if (laptop) {
+    document.documentElement.style.setProperty("--on", laptop.on);
+    document.documentElement.style.setProperty("--focus", laptop.focus);
+    const inJam = laptop.tab === "Perform" && laptop.jam;
+    $("where").innerHTML = laptop.tab === "Perform" ? `Perform <b>${laptop.jam ? "Jam" : "Classic"}</b>` : `<b>${esc(laptop.tab)}</b>`;
+    $("away").hidden = inJam;
+    $("play").classList.toggle("dimmed", !inJam);
+    $("vibes").hidden = !inJam && layout === "port";
+    $("awayText").textContent = laptop.tab === "Perform" ? "Laptop is in Classic" : `Laptop is on ${laptop.tab}`;
+    $("awaySmall").textContent = laptop.tab === "Perform" ? "Jam is off on the laptop" : "Jam plays in Perform";
+  }
+  if (jam) {
+    document.querySelectorAll("[data-focus]").forEach((b) => b.classList.toggle("picked", jam.focus === +b.dataset.focus));
+    document.querySelectorAll("[data-lock]").forEach((b) => b.classList.toggle("on", !!jam.locks[+b.dataset.lock]));
+    setValue("heat", jam.heat, 0.5, jam.heat.toFixed(2));
+    setValue("colour", (jam.colour + 1) / 2, 0.5, signed(jam.colour));
+    setValue("light", (jam.light + 1) / 2, 0.5, signed(jam.light));
+    jam.tiles.forEach((tile, place) => drawTile(place, tile, jam));
+  }
+  if (masters) {
+    setValue("master", masters.master, 1, percent(masters.master));
+    setValue("lightsMaster", masters.lights, 1, percent(masters.lights));
+    $("autopilot").classList.toggle("on", masters.autopilot);
+    if (!blackoutHeld) {
+      $("blackout").classList.toggle("on", masters.blackout);
+      $("blackoutText").textContent = "Blackout";
+    }
+  }
+  if (tempo) {
+    const name = tempo.auto ? (offset == null ? "Syncing…" : "Downbeat") : "Tap";
+    $("tapName").textContent = name;
+    $("bpm").textContent = tempo.bpm.toFixed(1);
+    setValue("bpmBox", bpmValue(tempo.bpm), bpmValue(120), tempo.bpm.toFixed(1));
+    $("auto").classList.toggle("on", tempo.auto);
+    $("pad").classList.toggle("syncing", syncing());
+    $("padName").textContent = name;
+    $("padHint").textContent = syncing() ? "Downbeat waits until the phone's clock matches the laptop's"
+      : tempo.auto ? "Tap on the 1 of a bar" : "Tap along with the kick";
+  }
+  document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("picked", b.dataset.tab === tab));
+  $("jamTab").hidden = tab !== "jam";
+  $("clipTab").hidden = tab !== "clip";
+  renderClip();
+  sayWatching();
+}
+
+function drawTile(place, tile, jam) {
+  const el = document.querySelector(`.tile[data-place="${place}"]`);
+  if (!el) return;
+  el.dataset.tile = tile.tile;
+  const [ground, ink] = VIBE_COLOURS[tile.vibe] || VIBE_COLOURS[0];
+  const chip = el.querySelector(".chip");
+  chip.textContent = (VIBES[tile.vibe] || "").toUpperCase();
+  chip.style.background = ground; chip.style.color = ink;
+  const kind = el.querySelector(".kind");
+  kind.textContent = (KINDS[tile.kind] || "").toUpperCase();
+  kind.style.color = KIND_COLOURS[tile.kind];
+  el.querySelector(".lab i").style.background = KIND_COLOURS[tile.kind];
+  el.querySelector(".lab span").textContent = tile.label;
+  el.classList.toggle("new", !!el.dataset.drawn && el.dataset.drawn !== tile.label);
+  el.querySelector(".marks").innerHTML = (tile.vote > 0 ? ICON.more : "") + (tile.star ? ICON.star : "");
+  el.querySelector(".marks").hidden = !(tile.vote > 0 || tile.star);
+  el.classList.toggle("marked", tile.vote > 0 || tile.star);
+  const waiting = jam.queued && jam.queued.tile === tile.tile;
+  el.classList.toggle("pending", !!waiting);
+  // while one tile waits for its beat the others step back, as on the laptop
+  el.classList.toggle("dim", !!jam.queued && !waiting && !jam.queued.auto);
+  el.parentElement.setAttribute("aria-label", `${KINDS[tile.kind]}, ${VIBES[tile.vibe]}: ${tile.label}`);
+}
+
+// ---- the Clip tab: the picked clip's values, colours and effect chain ----
+const CHEVRON = { open: '<svg viewBox="0 0 12 12"><path d="M2 4l4 4 4-4"/></svg>', shut: '<svg viewBox="0 0 12 12"><path d="M4 2l4 4-4 4"/></svg>' };
+let openEffect = 0, clipBuilt = null, messageTimer = 0;
+
+// HSB (0..1 each) as the laptop's `rgb_of`: a colour's channels and the colours each runs through
+function hsb(h, s, b) {
+  const f = (n) => { const k = (n + h * 6) % 6; return b - b * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return `rgb(${[f(5), f(3), f(1)].map((x) => Math.round(x * 255)).join(",")})`;
+}
+function feet(colour) {
+  const [h, s, b] = colour.hsb;
+  const hues = [0, 1, 2, 3, 4, 5, 6].map((i) => hsb(i / 6, Math.max(s, .6), Math.max(b, .6))).join(",");
+  return [`linear-gradient(90deg,${hues})`, `linear-gradient(90deg,${hsb(h, 0, b)},${hsb(h, 1, b)})`, `linear-gradient(90deg,#000,${hsb(h, s, 1)})`];
+}
+
+function colourBlock(id, colour) {
+  const names = sideways() ? ["Hue", "Sat", "Bright"] : ["Hue", "Saturation", "Brightness"];
+  return `<div class="colour"><div class="swatch" id="${id}-sw"></div><div class="chans">${
+    names.map((name, ch) => valueBox(`${id}-${ch}`, name).replace("</div>", `<i class="foot"></i></div>`)).join("")}</div></div>`;
+}
+
+function buildClip(clip) {
+  const parts = [];
+  clip.values.forEach((_, i) => parts.push(valueBox(`cv-${i}`, esc(clip.values[i].name))));
+  clip.colours.forEach((colour, i) => parts.push(`<div class="group wide">${esc(colour.name)}</div>`, colourBlock(`cc-${i}`, colour)));
+  if (clip.effects.length) parts.push(`<div class="group wide">Effects <span class="count">${clip.effects.length}</span></div>`);
+  clip.effects.forEach((effect, e) => {
+    const open = e === openEffect;
+    parts.push(`<div class="fx wide" data-fx="${e}"><span class="chev">${open ? CHEVRON.open : CHEVRON.shut}</span><span class="nm">${esc(effect.name)}</span>
+      <span class="count">${effect.values.length}</span><button class="btn toggle" data-on="${e}">On</button></div>`);
+    if (!open) return;
+    effect.values.forEach((value, p) => parts.push(valueBox(`ce-${e}-${p}`, esc(value.name))));
+    effect.colours.forEach((colour, c) => parts.push(colourBlock(`cec-${e}-${c}`, colour)));
+  });
+  $("clipList").innerHTML = parts.join("");
+  const at = (path) => () => path(S.clip);
+  clip.values.forEach((value, i) => draggable($(`cv-${i}`), at((c) => c.values[i].target), value.name));
+  clip.colours.forEach((colour, i) => colour.channels.forEach((ch, n) => draggable($(`cc-${i}-${n}`), at((c) => c.colours[i].channels[n].target), ch.name)));
+  clip.effects.forEach((effect, e) => {
+    effect.values.forEach((value, p) => $(`ce-${e}-${p}`) && draggable($(`ce-${e}-${p}`), at((c) => c.effects[e].values[p].target), value.name));
+    effect.colours.forEach((colour, ci) => colour.channels.forEach((ch, n) =>
+      $(`cec-${e}-${ci}-${n}`) && draggable($(`cec-${e}-${ci}-${n}`), at((c) => c.effects[e].colours[ci].channels[n].target), ch.name)));
+  });
+  // a fold opens on its row; the one opened last stays open (user, 2026-11-23)
+  document.querySelectorAll("[data-fx]").forEach((row) => row.addEventListener("click", (event) => {
+    if (event.target.closest("[data-on]")) return;
+    openEffect = +row.dataset.fx === openEffect ? -1 : +row.dataset.fx;
+    clipBuilt = null; render();
+  }));
+  document.querySelectorAll("[data-on]").forEach((b) => press(b, () => {
+    const effect = S.clip.effects[+b.dataset.on];
+    say({ effect: { stamp: S.clip.stamp, effect: +b.dataset.on, on: !effect.on } });
+  }));
+}
+
+function fillColour(id, colour) {
+  const swatch = $(`${id}-sw`);
+  if (!swatch) return;
+  swatch.style.setProperty("--c", colour.hex);
+  const gradients = feet(colour);
+  colour.channels.forEach((ch, n) => {
+    setValue(`${id}-${n}`, ch.value, ch.default, ch.text, ch.band);
+    $(`${id}-${n}`).querySelector(".foot").style.background = gradients[n];
+  });
+}
+
+function say_message(text) {
+  const line = $("message");
+  line.textContent = text; line.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { line.hidden = true; }, 4000);
+}
+
+function renderClip() {
+  const clip = S.clip;
+  const held = $("clipList").querySelector(".val.held");
+  const key = clip ? `${clip.stamp}/${openEffect}/${layout}` : "none";
+  // the laptop picked another clip under a finger: the drag lets go and the new clip shows at once,
+  // the box now under the finger dimmed until it lifts (board P4)
+  const letGo = key !== clipBuilt && held && held.getBoundingClientRect();
+  if (letGo) {
+    held.classList.add("gone");
+    document.querySelectorAll(".bubble").forEach((bubble) => bubble.remove());
+    bubbleOf = null;
+    if (clip) say_message(`Laptop picked ${clip.name}, so your drag let go`);
+  }
+  $("clipName").textContent = clip ? clip.name : "";
+  $("clipLayer").textContent = clip ? clip.layer || "" : "";
+  if (key !== clipBuilt) {
+    clipBuilt = key;
+    if (!clip) {
+      $("clipList").innerHTML = `<div class="empty wide"><div class="t">No clip picked</div><p>Pick a clip on the laptop, or a tile in Jam.</p></div>`;
+      return;
+    }
+    if (openEffect >= clip.effects.length) openEffect = clip.effects.length ? 0 : -1;
+    buildClip(clip);
+    const under = letGo && document.elementFromPoint(letGo.left + letGo.width / 2, letGo.top + letGo.height / 2);
+    const box = under && under.closest(".val");
+    if (box) {
+      box.classList.add("gone");
+      document.addEventListener("pointerup", () => box.classList.remove("gone"), { once: true });
+    }
+  }
+  if (!clip) return;
+  clip.values.forEach((v, i) => setValue(`cv-${i}`, v.value, v.default, v.text, v.band));
+  clip.colours.forEach((colour, i) => fillColour(`cc-${i}`, colour));
+  clip.effects.forEach((effect, e) => {
+    const row = document.querySelector(`[data-fx="${e}"]`);
+    row.classList.toggle("off", !effect.on);
+    row.querySelector("[data-on]").classList.toggle("on", effect.on);
+    effect.values.forEach((v, p) => setValue(`ce-${e}-${p}`, v.value, v.default, v.text, v.band));
+    effect.colours.forEach((colour, c) => fillColour(`cec-${e}-${c}`, colour));
+  });
+  shadeDock();
+}
+
+// while the list runs on under the dock, the dock casts a shadow up over it
+function shadeDock() {
+  const list = $("clipList");
+  const under = tab === "clip" && list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+  document.querySelector(".dock").classList.toggle("under-content", under);
+}
+
+// the beat squares, and the waiting tile's line running out at its beat: on the phone's own clock
+let lastBeat = null;
+function tick() {
+  const beat = beatNow(), tempo = S.tempo;
+  if (beat != null && tempo) {
+    const inBar = Math.floor(beat) % (tempo.per_bar || 4);
+    if (inBar !== lastBeat) {
+      lastBeat = inBar;
+      const now = (i) => i === ((inBar % 4) + 4) % 4;
+      document.querySelectorAll("#tap .foot i, .counter .big i").forEach((square, i) => square.classList.toggle("now", now(i % 4)));
+      const perBar = tempo.per_bar || 4;
+      $("barBeat").textContent = `${Math.floor(beat / perBar) + 1}.${((Math.floor(beat) % perBar) + perBar) % perBar + 1}`;
+    }
+    const jam = S.jam;
+    if (jam && jam.queued) {
+      const span = jam.launch === "beat" ? 1 : (tempo.per_bar || 4);
+      const left = Math.max(0, Math.min(1, (jam.queued.beat - beat) / span));
+      const tile = document.querySelector(`.tile[data-tile="${jam.queued.tile}"] .wait`);
+      if (tile) tile.style.width = `${left * 100}%`;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---- the hand ----
+function press(button, act) {
+  button.addEventListener("pointerdown", () => button.classList.add("pressed"));
+  for (const end of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(end, () => button.classList.remove("pressed"));
+  button.addEventListener("click", act);
+}
+
+// A value box drags relative: the whole range is about two box widths, a double tap sets the default.
+// While held its value rises above the thumb in a bubble; every move is sent `held`, and the lift
+// ends it, so the laptop makes one undo step of the drag.
+// BPM typed: the box's number becomes a field; ↵ or leaving it sends, as the laptop's box does
+function typeBpm(box) {
+  if (box.querySelector("input") || !S.tempo) return;
+  const field = html(`<input inputmode="decimal" enterkeyhint="done" value="${S.tempo.bpm.toFixed(1)}">`);
+  const shown = box.querySelector(".v");
+  shown.hidden = true;
+  box.append(field);
+  field.focus(); field.select();
+  const done = () => { sendBpm(parseFloat(field.value.replace(",", "."))); field.remove(); shown.hidden = false; };
+  field.addEventListener("keydown", (event) => { if (event.key === "Enter") field.blur(); });
+  field.addEventListener("blur", done, { once: true });
+}
+
+let bubbleOf = null;
+function draggable(box, to, name, text, opts = {}) {
+  let start = null, lastTap = 0, bubble = null;
+  // a value of the clip names the clip it was drawn from; once the laptop picks another, the drag lets go
+  const send = (value, held) => {
+    if (box.classList.contains("gone")) return;
+    say({ value: { target: to(), value, held, stamp: S.clip ? S.clip.stamp : undefined } });
+  };
+  box.addEventListener("pointerdown", (event) => {
+    if (event.target.tagName === "INPUT") return;
+    box.setPointerCapture(event.pointerId);
+    const now = Date.now();
+    if (now - lastTap < 300) { send(+box.dataset.dflt, false); lastTap = 0; start = null; return; }
+    lastTap = now;
+    start = { x: event.clientX, value: +box.dataset.value || 0, moved: false };
+  });
+  box.addEventListener("click", () => { if (opts.typed && lastTap && !box.classList.contains("held")) opts.typed(box); });
+  box.addEventListener("pointermove", (event) => {
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    if (!start.moved && Math.abs(dx) < 4) return;
+    if (!start.moved) {
+      start.moved = true; lastTap = 0;
+      box.classList.add("held");
+      bubble = html(`<div class="bubble"><div class="n">${esc(name)}</div><div class="v" id="bubbleValue"></div><i></i></div>`);
+      document.body.append(bubble);
+      bubbleOf = box;
+    }
+    // the whole range is about two box widths, or a step a pixel where the box asks (BPM)
+    const value = Math.max(0, Math.min(1, start.value + dx * (opts.perPx || 1 / (2 * box.clientWidth))));
+    const shown = text ? text(value) : box.querySelector(".v").textContent;
+    box.querySelector(".v").textContent = shown;
+    const dflt = +box.dataset.dflt, fill = box.querySelector(".fill");
+    fill.style.left = `${Math.min(dflt, value) * 100}%`; fill.style.width = `${Math.abs(value - dflt) * 100}%`;
+    const r = box.getBoundingClientRect();
+    bubble.querySelector(".v").textContent = shown;
+    bubble.style.left = `${Math.max(8, Math.min(innerWidth - 136, r.left + r.width / 2 - 60))}px`;
+    bubble.style.top = `${r.top - 76}px`;
+    box.dataset.value = value;
+    send(value, true);
+  });
+  const end = () => {
+    if (start && start.moved) send(+box.dataset.value, false);
+    start = null;
+    box.classList.remove("held", "gone");
+    if (bubble) { bubble.remove(); bubble = null; bubbleOf = null; }
+    render();
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+}
+
+// A tile: a tap picks (a tap on the waiting tile calls the pick off); a swipe left is Less, right
+// More, up Favourite. The first 10 px decide the way; past 40 % of the tile, or a flick, it counts.
+function swipeable(tile) {
+  const cell = tile.parentElement;
+  let start = null;
+  const reset = () => {
+    tile.classList.remove("moving", "pressed");
+    tile.classList.add("back");
+    tile.style.transform = "";
+    delete cell.dataset.way;
+    setTimeout(() => tile.classList.remove("back"), 200);
+  };
+  tile.addEventListener("pointerdown", (event) => {
+    tile.setPointerCapture(event.pointerId);
+    start = { x: event.clientX, y: event.clientY, t: performance.now(), way: null, over: false };
+    tile.classList.add("pressed");
+  });
+  tile.addEventListener("pointermove", (event) => {
+    if (!start) return;
+    const dx = event.clientX - start.x, dy = event.clientY - start.y;
+    if (!start.way) {
+      if (Math.hypot(dx, dy) < SWIPE_DECIDES) return;
+      start.way = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+      tile.classList.remove("pressed");
+      if (start.way === "down") return;
+      tile.classList.add("moving");
+      cell.dataset.way = start.way;
+      const less = autoPlanned(+tile.dataset.tile) ? "Skip" : "Less";
+      cell.querySelector(".what").innerHTML = { left: `${ICON.less}${less}`, right: `${ICON.more}More`, up: `${ICON.star}Favourite` }[start.way];
+    }
+    if (start.way === "down") return;
+    const along = start.way === "up" ? Math.min(0, dy) : start.way === "left" ? Math.min(0, dx) : Math.max(0, dx);
+    tile.style.transform = start.way === "up" ? `translateY(${along}px)` : `translateX(${along}px)`;
+    const size = start.way === "up" ? tile.clientHeight : tile.clientWidth;
+    const over = Math.abs(along) > size * SWIPE_COUNTS;
+    if (over && !start.over) buzz(8);
+    start.over = over;
+  });
+  tile.addEventListener("pointerup", (event) => {
+    if (!start) return;
+    const n = +tile.dataset.tile;
+    const way = start.way, dt = performance.now() - start.t;
+    const dist = way === "up" ? start.y - event.clientY : Math.abs(event.clientX - start.x);
+    const counts = start.over || (dist / Math.max(dt, 1)) > FLICK;
+    if (!way) {
+      tile.classList.remove("pressed");
+      const waiting = S.jam && S.jam.queued && S.jam.queued.tile === n && !S.jam.queued.auto;
+      say({ press: { target: { Jam: waiting ? "Unpick" : { Pick: n } } } });
+      buzz(10);
+    } else if (way === "left" && counts && autoPlanned(n)) {
+      // Less on Autopilot's coming tile skips it: Autopilot plans another and the profile learns the Skip
+      say({ press: { target: { Autopilot: "Skip" } } });
+    } else if (way !== "down" && counts && !Number.isNaN(n)) {
+      say({ press: { target: { Jam: { [{ left: "Less", right: "More", up: "Star" }[way]]: n } } } });
+    }
+    start = null;
+    reset();
+  });
+  tile.addEventListener("pointercancel", () => { start = null; reset(); });
+}
+
+// Blackout: a press and hold of HOLD turns it on, the bar growing under the finger; let go early and
+// nothing happens. On, a tap turns it off at once.
+let blackoutHeld = false;
+function blackout(button) {
+  let timer = 0;
+  button.addEventListener("pointerdown", (event) => {
+    button.setPointerCapture(event.pointerId);
+    if (S.masters && S.masters.blackout) return;
+    blackoutHeld = true;
+    button.classList.add("holding");
+    $("blackoutText").textContent = "Hold…";
+    timer = setTimeout(() => {
+      timer = 0;
+      say({ set: { target: "BlackoutToggle", on: true } });
+      buzz(40);
+      button.classList.remove("holding");
+      button.classList.add("on");
+      $("blackoutText").textContent = "Blackout";
+    }, HOLD);
+  });
+  const end = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    button.classList.remove("holding");
+    $("blackoutText").textContent = "Blackout";
+    if (!blackoutHeld && S.masters && S.masters.blackout) {
+      say({ set: { target: "BlackoutToggle", on: false } });
+      button.classList.remove("on");
+    }
+    blackoutHeld = false;
+  };
+  button.addEventListener("pointerup", end);
+  button.addEventListener("pointercancel", () => { blackoutHeld = true; end(); blackoutHeld = false; });
+}
+
+function wire() {
+  document.querySelectorAll(".tile").forEach(swipeable);
+  document.querySelectorAll("[data-lock]").forEach((b) =>
+    press(b, () => S.jam && say({ set: { target: { Jam: { Lock: +b.dataset.lock } }, on: !S.jam.locks[+b.dataset.lock] } })));
+  document.querySelectorAll("[data-focus]").forEach((b) => press(b, () => say({ press: { target: { Jam: { Focus: +b.dataset.focus } } } })));
+  document.querySelectorAll("[data-tab]").forEach((b) => press(b, () => { tab = b.dataset.tab; render(); }));
+  press($("reroll"), () => {
+    say({ press: { target: { Jam: "Reroll" } } });
+    const r = $("reroll"); r.classList.remove("spun"); void r.offsetWidth; r.classList.add("spun");
+  });
+  press($("goJam"), () => say("go_jam"));
+  press($("autopilot"), () => S.masters && say({ set: { target: { Autopilot: "Toggle" }, on: !S.masters.autopilot } }));
+  blackout($("blackout"));
+  // The Tap cell: a tap taps, a press and hold opens the Tempo sheet. The tap is stamped where the
+  // finger lands and lit at once, but sent on the lift, so a hold never taps; its time is the stamp.
+  const tap = $("tap");
+  let tapStamp = null, holdTimer = 0;
+  tap.addEventListener("pointerdown", (event) => {
+    tap.setPointerCapture(event.pointerId);
+    tapStamp = phoneNow();
+    tap.classList.add("hit");
+    holdTimer = setTimeout(() => { tapStamp = null; holdTimer = 0; tap.classList.remove("hit"); openSheet(true); }, HOLD);
+  });
+  tap.addEventListener("pointerup", () => {
+    clearTimeout(holdTimer);
+    tap.classList.remove("hit");
+    if (tapStamp != null && !syncing()) { say({ tap: { phone: tapStamp } }); buzz(10); }
+    tapStamp = null;
+  });
+  tap.addEventListener("pointercancel", () => { clearTimeout(holdTimer); tapStamp = null; tap.classList.remove("hit"); });
+  // the pad taps on the finger's landing, at once: a run of 4 to 8 taps, counted while Auto is off
+  const pad = $("pad");
+  let taps = 0, lastPadTap = 0;
+  pad.addEventListener("pointerdown", () => {
+    if (syncing()) return;
+    const now = phoneNow();
+    say({ tap: { phone: now } });
+    buzz(10);
+    taps = now - lastPadTap > 2000 ? 1 : taps + 1;
+    lastPadTap = now;
+    $("padTaps").textContent = S.tempo && !S.tempo.auto && taps > 1 ? `${taps} taps` : "";
+    pad.classList.add("hit");
+    setTimeout(() => pad.classList.remove("hit"), 90);
+  });
+  // BPM drags a tenth a pixel, and a tap types it, as the laptop's box
+  draggable($("bpmBox"), () => "Bpm", "BPM", (v) => (BPM_LOW + v * (BPM_HIGH - BPM_LOW)).toFixed(1),
+    { perPx: 0.1 / (BPM_HIGH - BPM_LOW), typed: typeBpm });
+  press($("auto"), () => S.tempo && say({ set: { target: "AutoTempo", on: !S.tempo.auto } }));
+  press($("half"), () => S.tempo && sendBpm(Math.max(BPM_LOW, S.tempo.bpm / 2)));
+  press($("double"), () => S.tempo && sendBpm(Math.min(BPM_HIGH, S.tempo.bpm * 2)));
+  press($("done"), () => openSheet(false));
+  $("sheetDim").addEventListener("click", () => openSheet(false));
+  let pulled = null;
+  $("sheetHead").addEventListener("pointerdown", (event) => { pulled = event.clientY; });
+  $("sheetHead").addEventListener("pointerup", (event) => { if (pulled != null && event.clientY - pulled > 40) openSheet(false); pulled = null; });
+  $("clipList").addEventListener("scroll", shadeDock, { passive: true });
+  draggable($("heat"), () => S.jam.targets.heat, "Heat", (v) => v.toFixed(2));
+  draggable($("colour"), () => S.jam.targets.colour, "Colour", (v) => signed(v * 2 - 1));
+  draggable($("light"), () => S.jam.targets.light, "Light", (v) => signed(v * 2 - 1));
+  draggable($("master"), () => S.masters.targets.master, "Master", percent);
+  draggable($("lightsMaster"), () => S.masters.targets.lights, "Lights", percent);
+}
+
+addEventListener("resize", () => { if ((sideways() ? "land" : "port") !== layout) build(); });
+document.addEventListener("dblclick", (event) => event.preventDefault());
+document.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// Live tiles (M3): a binary message is a tile's Jam index, then its JPEG. Each tile shows the newest;
+// a new label without its picture yet reads "drawing…" (a swipe left's redraw), as on the laptop.
+const pictureUrls = {};
+function pictureArrived(data) {
+  const bytes = new Uint8Array(data);
+  if (bytes.length < 2) return;
+  const tile = bytes[0];
+  const url = URL.createObjectURL(new Blob([bytes.subarray(1)], { type: "image/jpeg" }));
+  const el = document.querySelector(`.tile[data-tile="${tile}"]`);
+  if (!el) return URL.revokeObjectURL(url);
+  const img = el.querySelector(".pic");
+  const old = pictureUrls[tile];
+  img.onload = () => { if (old) URL.revokeObjectURL(old); };
+  img.src = url;
+  img.hidden = false;
+  pictureUrls[tile] = url;
+  el.classList.remove("new");
+  el.dataset.drawn = el.querySelector(".lab span").textContent;
+}
+
+// The laptop reads the tiles back only while some phone shows them: the Jam tab, the page in view.
+let watchingSaid = null;
+function sayWatching() {
+  const watching = connected && tab === "jam" && document.visibilityState === "visible";
+  if (watching !== watchingSaid) { say({ watch: { tiles: watching } }); watchingSaid = watching; }
+}
+document.addEventListener("visibilitychange", sayWatching);
+
+build();
+requestAnimationFrame(tick);
+if (!token) {
+  $("start").hidden = true;
+  $("unpaired").hidden = false;
+} else {
+  connect();
+}
+</script>
+</body>
+</html>

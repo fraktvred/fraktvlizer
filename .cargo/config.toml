@@ -1,0 +1,21 @@
+[env]
+# Game overlays' Vulkan layers (Overwolf, Steam, Epic, GOG) stay out of everything cargo runs, so
+# the GPU tests and benchmarks open the GPU as the app does (`engine::Gpu`). The app's `main` sets
+# the same for a start outside cargo. A value already in the environment wins.
+VK_LOADER_LAYERS_DISABLE = "*overlay*"
+
+# macOS dev builds default to unpacked debug info, which leaves 256 new object files in
+# target/debug/deps on every rebuild of the app and never removes them (77 GB by 2026-11-18).
+# `off` keeps rebuilds as fast and stops the pile-up; dev backtraces lose frame line numbers
+# (the panic's own file:line stays). Release builds lose nothing: an unpacked macOS release only
+# found its lines in the build machine's object files, which never shipped (user, 2026-11-18).
+[target.'cfg(target_os = "macos")']
+rustflags = ["-Csplit-debuginfo=off"]
+
+[alias]
+# Shortcuts for checking a change (see `.claude/skills/check-a-change`).
+# `cargo lint`: clippy over everything, warnings as errors, as a commit needs it.
+lint = "clippy --workspace --all-targets --all-features -- -D warnings"
+# `cargo shot out.png [--patch | --3d | --output | --lights | --capture | --control | --agent | --keys | --settings | --settings-show] [show.json]`:
+# opens the app, saves one frame of the control window as PNG and quits by itself.
+shot = "run -p fraktvlizer -- --screenshot"

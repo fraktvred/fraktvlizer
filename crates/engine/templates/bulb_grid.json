@@ -1,0 +1,248 @@
+{
+ "nodes": [
+  {
+   "id": 1,
+   "kind": "Output",
+   "ports": [],
+   "pos": [
+    920.0,
+    40.0
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "Strudel",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.70064056
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6219406
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.8236699
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.45769334
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.24163847
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.48010555
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6187944
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4253222
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.68948287
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.7649392
+     }
+    }
+   ],
+   "pos": [
+    40.0,
+    40.0
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "Cube tiles",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.944104
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.22637838,
+      "modulation": {
+       "source": "Hats",
+       "amount": 0.5729885,
+       "shape": "Decay",
+       "beats": 1.0,
+       "gate": 0.0
+      }
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.15366283,
+      "modulation": {
+       "source": "Lfo",
+       "amount": 0.34200436,
+       "shape": "Sine",
+       "beats": 16.0,
+       "gate": 0.0
+      }
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.15508866
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.12021514
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0
+     }
+    }
+   ],
+   "pos": [
+    216.0,
+    40.0
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "Exposure",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.9618401
+     }
+    }
+   ],
+   "pos": [
+    392.0,
+    40.0
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "Venetian",
+   "ports": [
+    {
+     "exposed": true,
+     "param": {
+      "value": 0.3843876
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.12900439
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.14209755
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.0
+     }
+    }
+   ],
+   "pos": [
+    568.0,
+    40.0
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "Bloom",
+   "ports": [
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.6
+     }
+    },
+    {
+     "exposed": false,
+     "param": {
+      "value": 0.4
+     }
+    }
+   ],
+   "pos": [
+    744.0,
+    40.0
+   ]
+  }
+ ],
+ "wires": [
+  {
+   "from": 2,
+   "to": 3,
+   "input": 0
+  },
+  {
+   "from": 3,
+   "to": 4,
+   "input": 0
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "input": 0
+  },
+  {
+   "from": 5,
+   "to": 6,
+   "input": 0
+  },
+  {
+   "from": 6,
+   "to": 1,
+   "input": 0
+  }
+ ]
+}

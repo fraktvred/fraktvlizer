@@ -1,0 +1,464 @@
+//! Video (ffmpeg and HAP), transport, text, camera and image clips.
+
+use super::*;
+
+/// Plays a real file through ffmpeg, so it is skipped on a machine without it.
+#[test]
+fn a_video_clip_plays_its_file() {
+    if !engine::program::available(engine::program::Program::Ffmpeg) {
+        return eprintln!("skipped: ffmpeg is not installed");
+    }
+    let path = std::env::temp_dir().join("fraktvlizer-test-white.mp4");
+    let made = engine::program::command(engine::program::Program::Ffmpeg)
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x36:r=30:d=1", "-pix_fmt", "yuv420p"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let clip = Clip::video(&path);
+    assert_eq!((clip.generator.as_str(), clip.video.is_some()), ("fraktvlizer-test-white.mp4", true));
+    let mut e = engine();
+    let mut playing = layer("Video", Blend::Normal, 0.5);
+    playing.clips[0] = Some(clip);
+    // black until the first frame arrives, then white at the layer's half opacity
+    let mut seen = 0;
+    for _ in 0..300 {
+        seen = centre(&mut e, vec![playing.clone()]);
+        if seen > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    near(seen, 128);
+    near(centre(&mut e, vec![]), 0); // no clip plays it any more: the player stops
+    // a file that is not there draws nothing and does not stall the frame
+    playing.clips[0] = Some(Clip::video(std::path::Path::new("/no/such/file.mp4")));
+    near(centre(&mut e, vec![playing]), 0);
+}
+
+/// Video frames arrive at the file's own size as 4:2:0 and the shader converts and fits them by the
+/// file's matrix and range: a green-blue portrait file (chroma rows 9 wide, so they straddle the
+/// texture's rows) on a landscape composition keeps its colour in the middle and is black at the
+/// sides. Three files: untagged (BT.601 by its height, as ffmpeg wrote it), tagged BT.709 although
+/// it is small, and full range.
+#[test]
+fn a_video_keeps_its_colours_and_its_shape() {
+    if !engine::program::available(engine::program::Program::Ffmpeg) {
+        return eprintln!("skipped: ffmpeg is not installed");
+    }
+    let cases: [(&str, &[&str]); 3] = [
+        ("601", &["-pix_fmt", "yuv420p"]),
+        ("709", &["-vf", "scale=out_color_matrix=bt709", "-colorspace", "bt709", "-pix_fmt", "yuv420p"]),
+        ("full", &["-pix_fmt", "yuvj420p"]),
+    ];
+    for (name, args) in cases {
+        let path = std::env::temp_dir().join(format!("fraktvlizer-test-colour-{name}.mkv"));
+        let made = engine::program::command(engine::program::Program::Ffmpeg)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x40c080:s=18x36:r=30:d=1,format=rgb24"])
+            .args(args)
+            .args(["-c:v", "libx264", "-qp", "0"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut e = engine();
+        let mut playing = layer("Video", Blend::Normal, 1.0);
+        playing.clips[0] = Some(Clip::video(&path));
+        let s = show(vec![playing]);
+        let at = |pixels: &[u8], x: u32| {
+            let i = ((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + x) * 4) as usize;
+            [pixels[i] as i32, pixels[i + 1] as i32, pixels[i + 2] as i32]
+        };
+        let mut pixels = Vec::new();
+        for _ in 0..300 {
+            e.render(&s, 0.0, &Signals::default());
+            pixels = e.read_preview();
+            if at(&pixels, PREVIEW_SIZE.0 / 2)[1] > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let [r, g, b] = at(&pixels, PREVIEW_SIZE.0 / 2);
+        assert!((r - 0x40).abs() <= 3 && (g - 0xc0).abs() <= 3 && (b - 0x80).abs() <= 3, "{name}: {r} {g} {b}");
+        assert_eq!(at(&pixels, PREVIEW_SIZE.0 / 8), [0, 0, 0], "{name}");
+    }
+}
+
+/// The transport picks the frame: a 4 s file whose brightness grows with time (about 60 a second)
+/// shows the time a clock and its transport ask for: a jump to 2 s, a cue at 3 s, reverse play
+/// from the end stepping back.
+#[test]
+fn video_transport_seeks_jumps_and_plays_backwards() {
+    use engine::{Clock, Direction, Transport};
+    if !engine::program::available(engine::program::Program::Ffmpeg) {
+        return eprintln!("skipped: ffmpeg is not installed");
+    }
+    let path = std::env::temp_dir().join("fraktvlizer-test-ramp.mp4");
+    let made = engine::program::command(engine::program::Program::Ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x36:r=30:d=4,format=gray,geq=lum='T*60'",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert!(engine::probe(&path.to_string_lossy()).is_some_and(|d| (d - 4.0).abs() < 0.1));
+    let mut e = engine();
+    let at = |seconds| Signals { seconds, ..Signals::default() };
+    // red at the centre once the frame for that time has come, within the codec's error
+    let mut shows = |layer: &Layer, signals: Signals, want: i32| {
+        let mut seen = 0;
+        for _ in 0..300 {
+            seen = centre_of(&mut e, &show(vec![layer.clone()]), &signals);
+            if (seen - want).abs() <= 12 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("got {seen}, want about {want}");
+    };
+    let mut video = Layer { clips: vec![Some(Clip::video(&path))], playing: Some(0), ..Layer::new("Video", 1) };
+    video.clock = Some(Clock::from(&at(0.0), 2.0));
+    shows(&video, at(0.0), 120);
+    video.clock = Some(Clock::from(&at(10.0), 3.0)); // a cue jump
+    shows(&video, at(10.0), 180);
+    video.clips[0].as_mut().unwrap().transport = Transport { direction: Direction::Reverse, ..Transport::default() };
+    video.clock = Some(Clock::new(&at(20.0)));
+    shows(&video, at(20.0), 238);
+    shows(&video, at(21.0), 180); // a second later, a second earlier in the file
+    shows(&video, at(22.5), 90);
+}
+
+/// A HAP file of `frames` frames of `size` at 10 a second, each all one colour, made here (no
+/// ffmpeg): its textures from `textures(frame)`.
+fn hap_file(name: &str, fourcc: &[u8; 4], size: (u32, u32), frames: u32, textures: impl Fn(u32) -> Vec<(Format, [u8; 4])>) -> String {
+    let (width, height) = engine::hap::padded(size);
+    let blocks = (width / 4 * height / 4) as usize;
+    let frames: Vec<Vec<u8>> = (0..frames)
+        .map(|frame| {
+            let textures: Vec<(Format, Vec<u8>)> = textures(frame)
+                .into_iter()
+                .map(|(format, colour)| (format, engine::hap::solid_block(format, colour).repeat(blocks)))
+                .collect();
+            engine::hap::pack(&textures.iter().map(|(format, blocks)| (*format, blocks.as_slice())).collect::<Vec<_>>()).unwrap()
+        })
+        .collect();
+    let path = std::env::temp_dir().join(format!("fraktvlizer-test-{name}.mov"));
+    engine::hap::write(&path, size, 10, fourcc, &frames).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// Waits up to 6 s (a video's first frame comes from its thread) for `layers` drawn to show about
+/// `want` (red, green, blue) at `x` on the middle row.
+fn shows_at(e: &mut Engine, layers: Vec<Layer>, x: u32, want: [i32; 3], what: &str) {
+    let s = show(layers);
+    let mut got = [0; 3];
+    for _ in 0..300 {
+        e.render(&s, 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let i = ((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + x) * 4) as usize;
+        got = [pixels[i] as i32, pixels[i + 1] as i32, pixels[i + 2] as i32];
+        if got.iter().zip(want).all(|(got, want)| (got - want).abs() <= 8) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("{what}: got {got:?}, want {want:?}");
+}
+
+fn video_layer(path: &str) -> Layer {
+    Layer { clips: vec![Some(Clip::video(std::path::Path::new(path)))], ..layer("Video", Blend::Normal, 1.0) }
+}
+
+/// HAP files are read in-process, every kind: HAP R and HAP Q Alpha (which ffmpeg cannot write, nor
+/// read HAP R) from files made here; HAP, HAP Alpha and HAP Q, whole and in chunks, from ffmpeg's
+/// own when it is installed. A file with alpha shows the layer below through it, and through its
+/// bars; an opaque one has black bars. A still of HAP R comes from the CPU.
+#[test]
+fn hap_files_play_in_process_in_every_kind() {
+    let white = || layer("Solid", Blend::Normal, 1.0);
+    let mut e = engine();
+    // HAP R: its colour, then half see-through over white
+    let hap_r = hap_file("hap-r", b"Hap7", (64, 36), 1, |_| vec![(Format::Bc7, [200, 100, 40, 254])]);
+    shows_at(&mut e, vec![video_layer(&hap_r)], PREVIEW_SIZE.0 / 2, [200, 100, 40], "HAP R");
+    let half = hap_file("hap-r-half", b"Hap7", (64, 36), 1, |_| vec![(Format::Bc7, [0, 0, 0, 128])]);
+    shows_at(&mut e, vec![white(), video_layer(&half)], PREVIEW_SIZE.0 / 2, [127, 127, 127], "HAP R at half alpha");
+    // HAP Q Alpha: YCoCg and a second texture's alpha
+    let q_alpha = hap_file("hap-q-alpha", b"HapM", (64, 36), 1, |_| {
+        vec![(Format::YCoCg, engine::hap::ycocg([200, 100, 40])), (Format::Bc4, [255, 0, 0, 0])]
+    });
+    shows_at(&mut e, vec![video_layer(&q_alpha)], PREVIEW_SIZE.0 / 2, [200, 100, 40], "HAP Q Alpha");
+    // portrait files (18 wide, so their textures are padded to 20): alpha alone is white with see-through
+    // bars over a dark layer; opaque HAP has black bars (each checked once its middle shows the file)
+    let portrait = hap_file("hap-alpha-only", b"HapA", (18, 36), 1, |_| vec![(Format::Bc4, [128, 0, 0, 0])]);
+    let grey = Layer { opacity: engine::Param::new(0.25), ..white() };
+    shows_at(&mut e, vec![grey.clone(), video_layer(&portrait)], PREVIEW_SIZE.0 / 2, [159, 159, 159], "alpha alone");
+    shows_at(&mut e, vec![grey, video_layer(&portrait)], PREVIEW_SIZE.0 / 8, [64, 64, 64], "see-through bars");
+    let opaque = hap_file("hap-portrait", b"Hap1", (18, 36), 1, |_| vec![(Format::Bc1, [248, 252, 248, 255])]);
+    shows_at(&mut e, vec![white(), video_layer(&opaque)], PREVIEW_SIZE.0 / 2, [248, 252, 248], "opaque");
+    shows_at(&mut e, vec![white(), video_layer(&opaque)], PREVIEW_SIZE.0 / 8, [0, 0, 0], "black bars");
+    // a still of HAP R, made on the CPU at another size, with its bars
+    let still = engine::still(&hap_r, (32, 32)).unwrap();
+    assert_eq!((&still[16 * 32 * 4 + 16 * 4..][..4], &still[..4]), (&[200, 100, 40, 254][..], &[0, 0, 0, 255][..]));
+
+    if !engine::program::available(engine::program::Program::Ffmpeg) {
+        return eprintln!("skipped ffmpeg's HAP files: ffmpeg is not installed");
+    }
+    // Homebrew's ffmpeg (macOS) and many Linux distributions' are built without snappy, so without HAP
+    let encoders = engine::program::command(engine::program::Program::Ffmpeg).args(["-hide_banner", "-encoders"]).output().unwrap();
+    if !String::from_utf8_lossy(&encoders.stdout).lines().any(|line| line.split_whitespace().nth(1) == Some("hap")) {
+        return eprintln!("skipped ffmpeg's HAP files: this ffmpeg cannot write HAP");
+    }
+    for (format, chunks) in [("hap", "1"), ("hap_alpha", "1"), ("hap_q", "1"), ("hap", "4"), ("hap_q", "4")] {
+        let path = std::env::temp_dir().join(format!("fraktvlizer-test-ffmpeg-{format}-{chunks}.mov"));
+        let made = engine::program::command(engine::program::Program::Ffmpeg)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x40c080:s=64x36:r=30:d=1,format=rgba"])
+            .args(["-c:v", "hap", "-format", format, "-chunks", chunks])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(engine::hap::Movie::open(&path.to_string_lossy()).is_some(), "{format} in {chunks} is read here");
+        let mut e = engine();
+        shows_at(&mut e, vec![video_layer(&path.to_string_lossy())], PREVIEW_SIZE.0 / 2, [0x40, 0xc0, 0x80], format);
+    }
+}
+
+/// A HAP file shows its own frame for the time the transport asks: a 3 s file at 10 frames a
+/// second, frame n red n × 8 (n × 255 / 31 once BC1 keeps it in 5 bits), jumped into, cued and
+/// played backwards.
+#[test]
+fn hap_transport_picks_the_files_own_frames() {
+    use engine::{Clock, Direction, Transport};
+    let path = hap_file("hap-ramp", b"Hap1", (64, 36), 30, |frame| vec![(Format::Bc1, [frame as u8 * 8, 0, 0, 255])]);
+    assert_eq!(engine::probe(&path), Some(3.0));
+    let mut e = engine();
+    let at = |seconds| Signals { seconds, ..Signals::default() };
+    let mut shows = |layer: &Layer, signals: Signals, want: i32| {
+        let mut seen = 0;
+        for _ in 0..300 {
+            seen = centre_of(&mut e, &show(vec![layer.clone()]), &signals);
+            if (seen - want).abs() <= 2 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("got {seen}, want about {want}");
+    };
+    let mut video = Layer { clips: vec![Some(Clip::video(std::path::Path::new(&path)))], playing: Some(0), ..Layer::new("Video", 1) };
+    video.clock = Some(Clock::from(&at(0.0), 2.05));
+    shows(&video, at(0.0), 165);
+    video.clock = Some(Clock::from(&at(10.0), 1.55)); // a cue jump, mid-frame as each of these
+    shows(&video, at(10.0), 123);
+    video.clips[0].as_mut().unwrap().transport = Transport { direction: Direction::Reverse, ..Transport::default() };
+    video.clock = Some(Clock::new(&at(20.0)));
+    shows(&video, at(20.0), 239);
+    shows(&video, at(20.95), 165); // 0.95 s later, 0.95 s earlier in the file
+    shows(&video, at(22.45), 41);
+}
+
+/// A patch's Video node plays its file as the clip it is in plays (G5a): from the clip's launch, again from the
+/// start on a retrigger. A HAP file made here (red stepping up by frame, 10 a second), so no ffmpeg is needed.
+#[test]
+fn a_video_node_plays_as_its_clip_plays() {
+    use engine::Clock;
+    let path = hap_file("hap-node-ramp", b"Hap1", (64, 36), 30, |frame| vec![(Format::Bc1, [frame as u8 * 8, 0, 0, 255])]);
+    let mut patch = Patch { nodes: vec![Node::new(1, OUTPUT, [0.0; 2])], ..Patch::default() };
+    let video = patch.add(engine::VIDEO_NODE, [0.0; 2]);
+    patch.nodes.iter_mut().find(|n| n.id == video).unwrap().path = Some(path);
+    patch.connect(video, 1, 0);
+    let mut layer = patched(&patch);
+    let mut e = engine();
+    let at = |seconds| Signals { seconds, ..Signals::default() };
+    let mut shows = |layer: &Layer, signals: Signals, want: i32| {
+        let mut seen = 0;
+        for _ in 0..300 {
+            seen = centre_of(&mut e, &show(vec![layer.clone()]), &signals);
+            if (seen - want).abs() <= 4 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("got {seen}, want about {want}");
+    };
+    layer.clock = Some(Clock::new(&at(0.0)));
+    shows(&layer, at(1.05), 80); // a second after the launch: frame 10
+    layer.clock = Some(Clock::new(&at(5.0))); // a retrigger
+    shows(&layer, at(5.55), 40); // half a second after it: frame 5
+}
+
+/// A text clip draws its letters where its X and Y put them, at its size; a flash fades it between
+/// beats; a scroll starts outside the picture; empty text draws nothing.
+/// The text cache starts over between renders, never under one: a still text below one that
+/// changes more often than the cache holds lost its entry mid-frame, and the render thread died.
+#[test]
+fn a_changing_text_never_drops_a_still_one_from_the_cache() {
+    let mut e = engine();
+    let text = |lines: String| {
+        let mut clip = Clip::text();
+        clip.text = Some(engine::Text { lines, ..engine::Text::default() });
+        Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Text", 1) }
+    };
+    for step in 0..40 {
+        centre(&mut e, vec![text("STILL".into()), text(format!("{step}"))]);
+    }
+}
+
+#[test]
+fn text_clips_draw_place_flash_and_scroll() {
+    use engine::{Flash, Motion, Text};
+    let mut e = engine();
+    // a big block letter in the middle covers the centre pixel
+    let mut clip = Clip::text();
+    clip.text = Some(Text { lines: "█".into(), font: engine::Font::GeistMono, colour: [1.0; 3].into(), ..Text::default() });
+    clip.params[0] = Param::new(1.0);
+    let text = |clip: &Clip| Layer { clips: vec![Some(clip.clone())], playing: Some(0), ..Layer::new("Text", 1) };
+    near(centre(&mut e, vec![text(&clip)]), 255);
+    // moved to the left edge, the centre is dark
+    clip.params[2] = Param::new(0.05);
+    near(centre(&mut e, vec![text(&clip)]), 0);
+    clip.params[2] = Param::new(0.5);
+    let flashing = Clip { text: Some(Text { flash: Flash::Beat, ..clip.text.clone().unwrap() }), ..clip.clone() };
+    near(centre_of(&mut e, &show(vec![text(&flashing)]), &Signals { beat: 2.5, ..Signals::default() }), 128);
+    let scrolling = Clip { text: Some(Text { motion: Motion::ScrollLeft, ..clip.text.clone().unwrap() }), ..clip.clone() };
+    near(centre_of(&mut e, &show(vec![text(&scrolling)]), &Signals { beat: 0.0, ..Signals::default() }), 0);
+    let empty = Clip { text: Some(Text { lines: String::new(), ..clip.text.clone().unwrap() }), ..clip };
+    near(centre(&mut e, vec![text(&empty)]), 0);
+}
+
+/// A camera clip and a patch's Camera node draw the camera's frame: Fill crops it to the
+/// composition's shape, Fit leaves bars, Mirror flips it. The frame is put in by hand, so no
+/// camera turns on.
+#[test]
+fn the_camera_fills_fits_and_mirrors() {
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    // twice as wide as high, a little wider than the 16:9 composition: left half red, right half blue
+    engine::put_test_frame((4, 2), [red, red, blue, blue, red, red, blue, blue].concat());
+    let mut e = engine();
+    // red channel at (x, y) of the preview, 0..1 across it
+    let mut red_at = |clip: Clip, x: f32, y: f32| {
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Camera", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let (px, py) = ((x * (PREVIEW_SIZE.0 - 1) as f32) as u32, (y * (PREVIEW_SIZE.1 - 1) as f32) as u32);
+        pixels[((py * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    let camera = |fill: f32, mirror: f32| {
+        let mut clip = Clip::camera();
+        clip.params = vec![Param::new(fill), Param::new(mirror)];
+        clip
+    };
+    near(red_at(camera(1.0, 0.0), 0.2, 0.5), 255);
+    near(red_at(camera(1.0, 0.0), 0.8, 0.5), 0);
+    near(red_at(camera(1.0, 1.0), 0.2, 0.5), 0);
+    // fitted, the wider camera leaves a bar at the top
+    near(red_at(camera(0.0, 0.0), 0.2, 0.0), 0);
+    near(red_at(camera(0.0, 0.0), 0.2, 0.5), 255);
+    // the Camera node, mirrored by default
+    let mut patch = Patch::starter();
+    patch.nodes.retain(|node| node.kind == OUTPUT);
+    let node = patch.add(engine::CAMERA_NODE, [0.0; 2]);
+    let output = patch.nodes[0].id;
+    patch.connect(node, output, 0);
+    check_patch(&patch).expect("a Camera node compiles");
+    let patched = Clip { patch: Some(patch), ..Clip::patch() };
+    near(red_at(patched.clone(), 0.2, 0.5), 0);
+    near(red_at(patched, 0.8, 0.5), 255);
+}
+
+/// Key effects make their layer see-through where they key, so the layer below shows; effects
+/// after a key pass its see-through parts on. The other camera effects on a flat picture.
+#[test]
+fn keys_let_the_layer_below_show_and_camera_effects_draw() {
+    let mut e = engine();
+    let effect = |kind: &str, values: &[f32]| {
+        let mut effect = Effect::new(kind).unwrap();
+        for (param, value) in effect.params.iter_mut().zip(values) {
+            *param = Param::new(*value);
+        }
+        effect
+    };
+    // a Solid of `hue`, `saturation`, `level` with clip effects
+    let solid = |values: [f32; 3], effects: Vec<Effect>| {
+        let mut clip = Clip::new("Solid");
+        clip.params = values.iter().map(|value| Param::new(*value)).collect();
+        clip.effects = effects;
+        Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+    };
+    let white = || solid([0.0, 0.0, 1.0], vec![]);
+    let green = [0.3333, 1.0, 1.0];
+    // green over white: red is a quarter without the key, the white below with it
+    near(centre(&mut e, vec![white(), solid(green, vec![])]), 64);
+    near(centre(&mut e, vec![white(), solid(green, vec![effect("Chroma key", &[])])]), 255);
+    // an effect after the key keeps the hole
+    near(centre(&mut e, vec![white(), solid(green, vec![effect("Chroma key", &[]), effect("Invert", &[])])]), 255);
+    // grey is never keyed
+    near(centre(&mut e, vec![white(), solid([0.3333, 0.0, 0.5], vec![effect("Chroma key", &[])])]), 128);
+    // a dark layer keyed by brightness, and a bright one with Invert
+    near(centre(&mut e, vec![white(), solid([0.0, 0.0, 0.0], vec![effect("Brightness key", &[])])]), 255);
+    near(centre(&mut e, vec![solid([0.0, 0.0, 1.0], vec![effect("Brightness key", &[0.15, 0.2, 1.0])])]), 0);
+    // half the layer's opacity and a key both count
+    let mut half = solid(green, vec![effect("Chroma key", &[])]);
+    half.opacity = Param::new(0.5);
+    near(centre(&mut e, vec![white(), half]), 255);
+    // the others on a flat picture: no edges, no movement, a level either side of the threshold, the thermal top
+    near(centre(&mut e, vec![solid([0.0, 0.0, 1.0], vec![effect("Edges", &[])])]), 0);
+    near(centre(&mut e, vec![solid([0.0, 0.0, 1.0], vec![effect("Movement", &[])])]), 0);
+    near(centre(&mut e, vec![solid([0.0, 0.0, 0.7], vec![effect("Threshold", &[])])]), 255);
+    near(centre(&mut e, vec![solid([0.0, 0.0, 0.3], vec![effect("Threshold", &[])])]), 0);
+    near(centre(&mut e, vec![solid([0.0, 0.0, 1.0], vec![effect("Thermal", &[])])]), 255);
+}
+
+/// An image clip draws its picture fitted into the composition, see-through parts black, once its
+/// file has decoded; Size scales it about X and Y; a folder shows its pictures by name, the next
+/// one every Every beats.
+#[test]
+fn image_clips_fit_their_picture_and_folders_step_on_the_beat() {
+    let dir = std::env::temp_dir().join(format!("fraktvlizer-image-clip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 4 × 2, a little wider than the 16:9 composition: it fills the width. Left half red, right half see-through red.
+    let mut picture = image::RgbaImage::new(4, 2);
+    for (x, _, pixel) in picture.enumerate_pixels_mut() {
+        *pixel = image::Rgba([255, 0, 0, if x < 2 { 255 } else { 0 }]);
+    }
+    picture.save(dir.join("a.png")).unwrap();
+    image::RgbaImage::from_pixel(4, 2, image::Rgba([255, 255, 255, 255])).save(dir.join("b.png")).unwrap();
+    let red_at = |e: &mut Engine, clip: &Clip, beat: f32, x: f32| {
+        let layers = vec![Layer { clips: vec![Some(clip.clone())], playing: Some(0), ..Layer::new("Image", 1) }];
+        let signals = Signals { beat, ..Signals::default() };
+        // the file decodes on a thread of its own: nothing is drawn until it is in
+        for _ in 0..200 {
+            e.render(&show(layers.clone()), 0.0, &signals);
+            let pixels = e.read_preview();
+            let at = |x: f32| pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * PREVIEW_SIZE.0 as f32) as u32) * 4) as usize] as i32;
+            if at(0.25) > 0 {
+                return at(x);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the picture never decoded");
+    };
+    let mut e = engine();
+    let file = Clip::video(&dir.join("a.png"));
+    assert_eq!(file.params.len(), engine::IMAGE_PARAMS.len());
+    near(red_at(&mut e, &file, 0.0, 0.25), 255);
+    near(red_at(&mut e, &file, 0.0, 0.75), 0);
+    let mut small = file.clone();
+    small.params[0].value = 0.25; // half the fitted size, about the centre
+    near(red_at(&mut e, &small, 0.0, 0.1), 0);
+    near(red_at(&mut e, &small, 0.0, 0.4), 255);
+    let folder = Clip::video(&dir);
+    near(red_at(&mut e, &folder, 0.0, 0.25), 255);
+    // the second picture, white all over, from beat 4
+    near(red_at(&mut e, &folder, 4.0, 0.75), 255);
+    near(red_at(&mut e, &folder, 8.0, 0.75), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

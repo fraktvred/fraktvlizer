@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/fraktvred/fraktvlizer"
+
+[workspace.dependencies]
+wgpu = "30"
+winit = "0.30"
+pollster = "1"
+
+# `cargo run -p fraktvlizer` for quick iteration: our crates build fast (incremental, ~6 s after a
+# UI edit against ~11 s for --release), dependencies (wgpu, egui, naga) run optimised, so the app
+# is usable at speed. Release builds are unchanged.
+# line numbers in a release build's crash log backtraces (engine::trail); costs size, not speed
+[profile.release]
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3

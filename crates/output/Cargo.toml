@@ -1,0 +1,37 @@
+[package]
+name = "output"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fraktvlizer's output windows, projection mapping and DMX lights"
+
+[dependencies]
+engine = { path = "../engine" }
+wgpu.workspace = true
+winit.workspace = true
+pollster.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+# loads the NDI runtime the user installed, at run time (`send/ndi.rs`); already in the lockfile through wgpu
+libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+# the Spout sender (`send/spout.rs`): a D3D11 shared texture and Spout's named shared memory;
+# already in the lockfile through wgpu
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# raises a filling output window above the menu bar (`fill`); already in the lockfile through winit
+objc2 = "0.5"

@@ -1,0 +1,426 @@
+//! The output windows on the main thread: made, moved, filled and closed as the setup's screens
+//! come and go (`Output::sync`), and their events.
+
+use super::*;
+
+/// What the window loop tells the render thread, in order. The render thread
+/// keeps its surfaces in the order of the windows, so an index means the same
+/// screen on both sides.
+pub(super) enum Change {
+    Open(wgpu::Surface<'static>, (u32, u32)),
+    /// The last window closed.
+    Close,
+    Resized(usize, (u32, u32)),
+}
+
+pub struct Output {
+    setup: SharedSetup,
+    gpu: Gpu,
+    /// One per screen of the setup, in its order, with the display it was last put on.
+    windows: Vec<(Arc<Window>, Shown)>,
+    /// Windows of removed screens, kept until the render thread has let go of
+    /// their surface, so a window is always dropped on the main thread.
+    closing: Vec<Arc<Window>>,
+    /// When the last output window `sync` tried to open could not be made: warned once, tried again after `REOPEN`.
+    opening_failed: Option<Instant>,
+    changes: Sender<Change>,
+    /// Handed to the render thread when it starts (`start`).
+    threaded: Option<(Receiver<Change>, SharedShow, Preview, PreviewReady, SignalSource, SharedEditing)>,
+    monitors: Vec<MonitorHandle>,
+    displays: Vec<String>,
+    /// Each display's own name (`display_names`), in the order of `monitors`.
+    names: Vec<String>,
+    listed: Instant,
+    /// Whether the output windows should draw in HDR (`set_hdr`); the render thread reads it each frame.
+    hdr: Arc<AtomicBool>,
+    /// Whether the pointer hides over the output windows (`set_cursor_hidden`), and what `sync` last applied.
+    hide_cursor: AtomicBool,
+    cursor_hidden: bool,
+    /// Each output window's size as a window before it last went fullscreen, and when it came back
+    /// from fullscreen (`RESTORING`), to put that size back (see `window_event`).
+    windowed: HashMap<WindowId, (winit::dpi::LogicalSize<f64>, Option<Instant>)>,
+    /// What Capture wants grabbed from the composition (`capture`).
+    capture: SharedCapture,
+    /// The way from the render thread to the DMX sender, once started (`start_lights`).
+    lights: crate::SharedLights,
+}
+
+/// How long after leaving fullscreen a window's scale change is taken as part of coming back.
+const RESTORING: Duration = Duration::from_secs(2);
+
+/// How long `sync` waits before it tries again to open an output window that could not be made.
+const REOPEN: Duration = Duration::from_secs(5);
+
+impl Output {
+    pub fn new(
+        gpu: Gpu,
+        show: SharedShow,
+        setup: SharedSetup,
+        editing: SharedEditing,
+        preview: Preview,
+        preview_ready: PreviewReady,
+        signals: SignalSource,
+    ) -> Output {
+        let (changes, receiver) = channel();
+        Output {
+            setup,
+            gpu,
+            windows: Vec::new(),
+            closing: Vec::new(),
+            opening_failed: None,
+            changes,
+            threaded: Some((receiver, show, preview, preview_ready, signals, editing)),
+            monitors: Vec::new(),
+            displays: Vec::new(),
+            names: Vec::new(),
+            listed: Instant::now(),
+            hdr: Arc::new(AtomicBool::new(false)),
+            hide_cursor: AtomicBool::new(false),
+            cursor_hidden: false,
+            windowed: HashMap::new(),
+            capture: Default::default(),
+            lights: Default::default(),
+        }
+    }
+
+    /// Start sending the rig's lights through `sink` (the "dmx" thread). Until then the render thread
+    /// samples nothing.
+    pub fn start_lights(
+        &self,
+        sink: crate::Sink,
+        show: SharedShow,
+        live: crate::SharedLightsLive,
+        sent: crate::SharedSent,
+        held: crate::SharedHeld,
+        pads: crate::SharedPadsLive,
+    ) {
+        crate::dmx::start(&self.lights, crate::dmx::Newest { setup: self.setup.clone(), show, live, sent, held, pads }, sink);
+    }
+
+    /// What Capture asks the render thread to grab: frames for a take or the replay buffer, stills.
+    pub fn capture(&self) -> SharedCapture {
+        self.capture.clone()
+    }
+
+    /// Draw the output windows in HDR where their display can (`Previews::hdr` says whether one
+    /// does), so a picture brighter than white (HDR boost) shows brighter; else as before.
+    pub fn set_hdr(&self, on: bool) {
+        self.hdr.store(on, Ordering::Relaxed);
+    }
+
+    /// Hide the pointer while it is over an output window, so it never shows on a projector.
+    pub fn set_cursor_hidden(&self, hide: bool) {
+        self.hide_cursor.store(hide, Ordering::Relaxed);
+    }
+
+    /// Bring the windows in line with the setup: one per screen, each on the
+    /// display its screen names. Cheap when nothing changed, so the window
+    /// loop calls it on every turn.
+    pub fn sync(&mut self, event_loop: &ActiveEventLoop) {
+        // a display can be plugged in at any time
+        let relisted = self.windows.is_empty() || self.listed.elapsed() > Duration::from_secs(1);
+        if relisted {
+            self.listed = Instant::now();
+            self.monitors = event_loop.available_monitors().collect();
+            self.names = self.monitors.iter().map(|monitor| monitor.name().unwrap_or_default()).collect();
+            self.displays = self
+                .monitors
+                .iter()
+                .zip(&self.names)
+                .enumerate()
+                .map(|(i, (monitor, name))| {
+                    let size = monitor.size();
+                    format!("Display {}: {name} {}×{}", i + 1, size.width, size.height)
+                })
+                .collect();
+        }
+        let wanted: Vec<(Option<usize>, bool, bool)> =
+            // a Send screen's window stays hidden like an off one's (`Screen::windowless`)
+            engine::lock(&self.setup).screens.iter().map(|screen| (screen.display_in(&self.names), screen.windowless(), screen.on_top)).collect();
+        let count = wanted.len().max(1); // the render thread needs a window to start
+        let hide_cursor = self.hide_cursor.load(Ordering::Relaxed);
+        while self.windows.len() > count {
+            if let Some((window, _)) = self.windows.last() {
+                self.windowed.remove(&window.id());
+            }
+            self.closing.extend(self.windows.pop().map(|(window, _)| window));
+            let _ = self.changes.send(Change::Close);
+        }
+        self.closing.retain(|window| Arc::strong_count(window) > 1);
+        // a window made and dropped every turn would flash: a failed one is tried again after a while
+        let retry = self.opening_failed.is_none_or(|failed| failed.elapsed() > REOPEN);
+        while retry && self.windows.len() < count {
+            // made hidden when its screen is off, so it never flashes up
+            let off = wanted.get(self.windows.len()).is_some_and(|(_, off, _)| *off);
+            let attributes = Window::default_attributes()
+                .with_title(format!("Fraktvlizer output {}", self.windows.len() + 1))
+                .with_inner_size(winit::dpi::LogicalSize::new(960, 540))
+                .with_visible(!off)
+                // never takes the keys from the control window
+                .with_active(false);
+            // one that can't be made is tried again at the next sync, and the screens after it wait,
+            // since window i shows screen i; warned once, the windows there play on
+            let made = event_loop.create_window(attributes).map_err(|error| error.to_string()).and_then(|window| {
+                let window = Arc::new(window);
+                let surface = self.gpu.instance.create_surface(window.clone()).map_err(|error| error.to_string())?;
+                Ok((window, surface))
+            });
+            let (window, surface) = match made {
+                Ok(made) => made,
+                Err(error) => {
+                    if self.opening_failed.is_none() {
+                        engine::trail::warn(format!("output window {} could not be opened: {error}", self.windows.len() + 1));
+                    }
+                    self.opening_failed = Some(Instant::now());
+                    break;
+                }
+            };
+            self.opening_failed = None;
+            window.set_cursor_visible(!hide_cursor);
+            let size = window.inner_size();
+            let _ = self.changes.send(Change::Open(surface, (size.width, size.height)));
+            self.windows.push((window, (None, off, false, false)));
+        }
+        if self.cursor_hidden != hide_cursor {
+            self.cursor_hidden = hide_cursor;
+            self.windows.iter().for_each(|(window, _)| window.set_cursor_visible(!hide_cursor));
+        }
+        let primary = event_loop.primary_monitor();
+        for (index, ((window, shown), (display, off, on_top))) in self.windows.iter_mut().zip(wanted).enumerate() {
+            let (display, on_top) = placed(display, self.monitors.len(), off, on_top);
+            let monitor = display.map(|display| &self.monitors[display]);
+            if let Some(strayed) = sending(shown, display, relisted, monitor.is_some_and(|monitor| on(window, monitor))) {
+                // back to the normal level first: on macOS `fill` then sets its own, elsewhere on top goes with the window
+                if shown.2 {
+                    window.set_window_level(WindowLevel::Normal);
+                    shown.2 = false;
+                }
+                if shown.0.is_none() {
+                    self.windowed.insert(window.id(), (window.inner_size().to_logical(window.scale_factor()), None));
+                }
+                if !strayed {
+                    engine::trail::note(match display {
+                        Some(display) => format!("output window {} goes full screen on display {}", index + 1, display + 1),
+                        None => format!("output window {} goes back to a window", index + 1),
+                    });
+                }
+                if landed(shown, display, fill(window, monitor, primary.as_ref())) {
+                    engine::trail::warn(format!(
+                        "output window {} did not reach display {}: it stays a window and is sent again each second",
+                        index + 1,
+                        display.map_or(0, |display| display + 1)
+                    ));
+                }
+                if display.is_none()
+                    && let Some((size, restored)) = self.windowed.get_mut(&window.id())
+                {
+                    *restored = Some(Instant::now());
+                    let _ = window.request_inner_size(*size);
+                }
+            }
+            if shown.1 != off {
+                window.set_visible(!off);
+                shown.1 = off;
+            }
+            if shown.2 != on_top {
+                window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
+                shown.2 = on_top;
+            }
+        }
+    }
+}
+
+/// Where a screen's window goes: the display it names (one of `displays`) unless it is off or
+/// that display is gone, and whether it stays on top, which only a plain window does (`fill` sets
+/// the level of one that fills a display).
+pub(crate) fn placed(display: Option<usize>, displays: usize, off: bool, on_top: bool) -> (Option<usize>, bool) {
+    let display = display.filter(|display| *display < displays && !off);
+    (display, on_top && display.is_none())
+}
+
+/// Whether `sync` sends a window (`shown`) to `display` this turn: Some(false) when it is to go
+/// somewhere new, Some(true) when it strayed from where it should be. A display that blinks out and
+/// back (a loose HDMI cable) moves a filling window to another one, and a move can fall short: once
+/// a second (`relisted`) a window not `on_its_display` is sent again. A missed window is sent again
+/// even once it is there (macOS may name its display a turn late).
+pub(crate) fn sending(shown: &Shown, display: Option<usize>, relisted: bool, on_its_display: bool) -> Option<bool> {
+    let strayed = relisted && shown.0 == display && display.is_some() && (shown.3 || !on_its_display);
+    (shown.0 != display || strayed).then_some(strayed)
+}
+
+/// After a window was sent to `display`, whether it `landed` there; true when it is a new miss,
+/// warned about once while it keeps missing.
+pub(crate) fn landed(shown: &mut Shown, display: Option<usize>, landed: bool) -> bool {
+    let new_miss = !landed && !shown.3;
+    (shown.0, shown.3) = (display, !landed);
+    new_miss
+}
+
+/// Whether a display (left, top, width, height in pixels at its `display_scale`) holds the point
+/// `at` (pixels at `scale`, the scale of the window it belongs to). `in_points`: the desktop is laid
+/// out in points (macOS), where each side's pixels are its points times its own scale.
+pub(crate) fn holds(display: (f64, f64, f64, f64), display_scale: f64, at: (f64, f64), scale: f64, in_points: bool) -> bool {
+    let (display_scale, scale) = if in_points { (display_scale, scale) } else { (1.0, 1.0) };
+    let (left, top, width, height) =
+        (display.0 / display_scale, display.1 / display_scale, display.2 / display_scale, display.3 / display_scale);
+    let (x, y) = (at.0 / scale, at.1 / scale);
+    (left..left + width).contains(&x) && (top..top + height).contains(&y)
+}
+
+/// Whether `window` is on `monitor`; a platform that cannot tell (Wayland) counts as yes.
+fn on(window: &Window, monitor: &MonitorHandle) -> bool {
+    window.current_monitor().is_none_or(|current| current == *monitor)
+}
+
+/// Make `window` fill `monitor`, or go back to a plain window with `None`. False when the window
+/// did not reach `monitor`: it is then left a window rather than fill the display it is on, which
+/// may be the control window's (2026-11-22: an output meant for the projector covered the laptop
+/// above the menu bar, and only quitting got the control window back).
+#[cfg(target_os = "macos")]
+fn fill(window: &Window, monitor: Option<&MonitorHandle>, primary: Option<&MonitorHandle>) -> bool {
+    // Native fullscreen opens its own Space, which blanks the other displays when "Displays have
+    // separate Spaces" is off and takes the control window out of sight; simple fullscreen covers
+    // the display in place. It fills the window's current display, so move the window there first.
+    use winit::platform::macos::WindowExtMacOS;
+    window.set_simple_fullscreen(false);
+    if let Some(monitor) = monitor {
+        // In points, by the display's own scale: winit turns a physical position into points by the
+        // window's scale, so from a 2× laptop the 1× projector's origin landed half way, on the laptop.
+        window.set_outer_position(monitor.position().to_logical::<f64>(monitor.scale_factor()));
+    }
+    let landed = monitor.is_none_or(|monitor| on(window, monitor));
+    let filled = landed && monitor.is_some();
+    // Simple fullscreen only drops the title bar; the remaining window style keeps the rounded
+    // corners and the light 1 px window rim (seen as a white line top and right), and the shadow
+    // can spill onto a neighbouring display. A borderless, shadowless window covers it exactly.
+    window.set_decorations(!filled);
+    window.set_has_shadow(!filled);
+    if filled {
+        window.set_simple_fullscreen(true);
+    }
+    // Simple fullscreen hides the menu bar only while this app is active; with another app in
+    // front, each display's menu bar draws over a normal-level window. Above it (NSMainMenuWindowLevel
+    // 24 + 1) it stays covered. Not on the main display: there it would bury the control window.
+    set_level(window, if filled && window.current_monitor().as_ref() != primary { 25 } else { 0 });
+    landed
+}
+
+#[cfg(target_os = "macos")]
+fn set_level(window: &Window, level: isize) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    // SAFETY: winit's AppKit handle is a live NSView on the main thread (`sync` runs there).
+    unsafe {
+        let view: &objc2::runtime::AnyObject = handle.ns_view.cast().as_ref();
+        let ns_window: *mut objc2::runtime::AnyObject = objc2::msg_send![view, window];
+        if !ns_window.is_null() {
+            let _: () = objc2::msg_send![ns_window, setLevel: level];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn fill(window: &Window, monitor: Option<&MonitorHandle>, _primary: Option<&MonitorHandle>) -> bool {
+    // borderless fullscreen names its display, so it always lands; `on` repairs a later stray
+    window.set_fullscreen(monitor.map(|monitor| Fullscreen::Borderless(Some(monitor.clone()))));
+    true
+}
+
+impl Output {
+    /// Start the render thread, once. Call it after the control window has opened: a surface's
+    /// first configure fails while another thread submits (`surface_race`), and wgpu 30 then
+    /// panics at that surface's first frame instead of reporting it. The render thread retries
+    /// its own surfaces (`Target::configure`); eframe's first configure of the control window is
+    /// out of reach, so nothing may submit from another thread until it is done.
+    pub fn start(&mut self) {
+        if let Some((receiver, show, preview, preview_ready, signals, editing)) = self.threaded.take() {
+            let (gpu, setup, hdr, capture, lights) =
+                (self.gpu.clone(), self.setup.clone(), self.hdr.clone(), self.capture.clone(), self.lights.clone());
+            // both threads tell the window; a mutex because the callback need not be `Sync`
+            let preview_ready = Arc::new(Mutex::new(preview_ready));
+            let (previews, ready) = (preview.clone(), preview_ready.clone());
+            // run once: `render_loop` takes what it is handed, and a stopped worker never runs it again
+            let mut once =
+                Some(move || render_loop(gpu, receiver, show, (setup, editing, hdr, capture, lights), preview, preview_ready, signals));
+            engine::worker::named(RENDER, engine::worker::After::Stop)
+                .stuck_after(STUCK)
+                .on_stop(move |_| {
+                    // the panic hook has written it down and the status bar lists it (`worker::stopped`); tell
+                    // the window, which would otherwise show the last fps for ever
+                    let mut previews = engine::lock(&previews);
+                    (previews.fps, previews.rendered) = (Vec::new(), 0.0);
+                    drop(previews);
+                    (engine::lock(&ready))();
+                })
+                .spawn(move || {
+                    if let Some(run) = once.take() {
+                        run();
+                    }
+                })
+                .expect("the render thread did not start");
+        }
+    }
+
+    /// The screen whose output window `id` is, if it is one; its events belong in `window_event`.
+    pub fn screen_of(&self, id: WindowId) -> Option<usize> {
+        self.windows.iter().position(|(window, _)| window.id() == id)
+    }
+
+    pub fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
+        // closing an output window is ignored: the show must not go dark by accident
+        if let WindowEvent::Resized(size) = event
+            && let Some(index) = self.windows.iter().position(|(window, _)| window.id() == id)
+        {
+            let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
+        }
+        // Leaving fullscreen on a display of another scale, winit on Windows scales the size it
+        // restores once more as the window lands, so it grew 1.5 times per round trip between a 100 %
+        // and a 150 % display: 11057 wide after five, past the GPU's limit (a crash, 2026-11-15).
+        // Its own size from before fullscreen, at the new scale, is put back instead.
+        if let WindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } = event
+            && let Some((size, Some(restored))) = self.windowed.get(&id)
+            && restored.elapsed() < RESTORING
+        {
+            let _ = inner_size_writer.clone().request_inner_size(size.to_physical(*scale_factor));
+        }
+    }
+
+    /// The screen whose window fills the display under `at`, the control window's middle in pixels
+    /// at its `scale`: that output buries the control window, and Esc anywhere makes it a window.
+    pub fn covering(&self, at: (f64, f64), scale: f64) -> Option<usize> {
+        self.windows.iter().position(|(window, shown)| {
+            shown.0.is_some()
+                && !shown.1
+                && window.current_monitor().is_some_and(|monitor| {
+                    let (position, size) = (monitor.position(), monitor.size());
+                    let display = (position.x as f64, position.y as f64, size.width as f64, size.height as f64);
+                    holds(display, monitor.scale_factor(), at, scale, cfg!(target_os = "macos"))
+                })
+        })
+    }
+
+    /// The connected displays, named for a list; a screen's `display` is an index into it.
+    pub fn displays(&self) -> &[String] {
+        &self.displays
+    }
+
+    /// The connected displays' own names, in the same order: what `Screen::display_in` and
+    /// `Screen::send_to` take.
+    pub fn display_names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Width and height in pixels of the window of screen `index`.
+    pub fn size(&self, index: usize) -> Option<[f32; 2]> {
+        let size = self.windows.get(index)?.0.inner_size();
+        (size.width > 0 && size.height > 0).then_some([size.width as f32, size.height as f32])
+    }
+}
+
+/// A window's surface on the render thread.
+/// How a window presents: the first waits for its display (Fifo) and so paces the loop, unless
+/// `unsynced`; the others never wait, or every extra display would slow all of them down.
+pub(super) fn present_mode(paces: bool, unsynced: bool) -> wgpu::PresentMode {
+    if paces && !unsynced { wgpu::PresentMode::Fifo } else { wgpu::PresentMode::AutoNoVsync }
+}
