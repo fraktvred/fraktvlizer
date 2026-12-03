@@ -135,15 +135,25 @@ pub struct Take {
 /// Make a GIF beside the saved `video` (same name, .gif), one palette for the whole clip.
 /// Sierra dither, not Bayer: on two real takes (2026-11-24) it lifted SSIM against the
 /// scaled video from 0.80 to 0.87 and lost Bayer's crosshatch on glows, for 0–25 % more bytes.
+/// Two runs, the palette first: in one, `split` held every scaled frame until `palettegen` had
+/// seen the last (1.2 GB for a Large GIF of a 30 s take, 2026-12-03), mid-show. The GIF is the
+/// same byte for byte; at 4K the second decode adds a few seconds.
 fn make_gif(video: &Path, (side, fps): (u32, u32)) -> Result<PathBuf, String> {
-    let gif = video.with_extension("gif");
-    let filter = format!(
-        "fps={fps},scale={side}:{side}:force_original_aspect_ratio=decrease:flags=lanczos,split[a][b];\
-         [a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle"
-    );
-    let mut command = program::command(Program::Ffmpeg);
-    command.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(video).args(["-an", "-filter_complex", &filter, "-loop", "0"]);
-    run_to_end(command.arg(&gif)).inspect_err(|_| {
+    let (gif, palette) = (video.with_extension("gif"), video.with_extension("palette.png"));
+    let scaled = format!("fps={fps},scale={side}:{side}:force_original_aspect_ratio=decrease:flags=lanczos");
+    let ffmpeg = || {
+        let mut command = program::command(Program::Ffmpeg);
+        command.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(video);
+        command
+    };
+    let mut first = ffmpeg();
+    first.args(["-an", "-vf", &format!("{scaled},palettegen=stats_mode=diff"), "-update", "1"]).arg(&palette);
+    let mut second = ffmpeg();
+    let filter = format!("[0:v]{scaled}[x];[x][1:v]paletteuse=dither=sierra2_4a:diff_mode=rectangle");
+    second.arg("-i").arg(&palette).args(["-an", "-filter_complex", &filter, "-loop", "0"]).arg(&gif);
+    let made = run_to_end(&mut first).and_then(|()| run_to_end(&mut second));
+    let _ = std::fs::remove_file(&palette);
+    made.inspect_err(|_| {
         let _ = std::fs::remove_file(&gif);
     })?;
     Ok(gif)
@@ -1053,7 +1063,7 @@ mod tests {
             recorder.frames().send(output::Grab { at: now + Duration::from_millis(40 * i), ..grab(i as u32) }).unwrap();
         }
         let said = said_when_done(&recorder);
-        assert!(said.iter().any(|said| said.as_ref().is_ok_and(|said| said.ends_with("· 0:02"))), "{said:?}");
+        assert!(said.iter().any(|said| said.as_ref().is_ok_and(|said| said.ends_with(", 0:02"))), "{said:?}");
         let recorder = Recorder::default();
         recorder.buffer(Some(30));
         std::thread::sleep(Duration::from_millis(250));
