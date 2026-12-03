@@ -15,6 +15,8 @@ impl App {
             Target::BlackoutToggle => show.master.blackout,
             Target::StrobeToggle => show.master.strobe,
             Target::FrameRate(fps) => super::target::frame_rate_on(show, fps),
+            Target::SpeedDouble => super::target::speed_at(show, 2.0),
+            Target::SpeedHalf => super::target::speed_at(show, 0.5),
             Target::Bypass(layer) => show.layers.get(layer)?.bypass,
             Target::Solo(layer) => show.layers.get(layer)?.solo,
             Target::GroupBypass(group) => show.groups.get(group)?.bypass,
@@ -93,6 +95,8 @@ impl App {
                         | Target::BlackoutToggle
                         | Target::StrobeToggle
                         | Target::FrameRate(_)
+                        | Target::SpeedDouble
+                        | Target::SpeedHalf
                         | Target::AutoTempo
                         | Target::AutoGain
                         | Target::GroupSolo(_)

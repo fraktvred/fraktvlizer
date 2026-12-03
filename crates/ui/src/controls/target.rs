@@ -135,6 +135,21 @@ pub enum Target {
     /// A press caps the show's frame rate at n and lets go of Freeze; n 0 turns Freeze on or off
     /// (`Master::freeze`), as the fps readout's menu does.
     FrameRate(u32),
+    /// A press sets Composition speed to 2×, or back to 1× when it is there, as the ×2 button does.
+    SpeedDouble,
+    /// The same for ½×.
+    SpeedHalf,
+}
+
+/// Whether Speed reads `at` as its box shows it (two places): the ×2 / ×½ toggles are lit by the
+/// value alone, so moving Speed away unlights them.
+pub(crate) fn speed_at(show: &Show, at: f32) -> bool {
+    (show.master.speed - at).abs() < 0.005
+}
+
+/// What a press of the ×2 / ×½ toggle does: to `at`, or back to 1× from it.
+pub(crate) fn toggle_speed(show: &mut Show, at: f32) {
+    show.master.speed = if speed_at(show, at) { 1.0 } else { at };
 }
 
 /// Whether `Target::FrameRate(fps)` is what plays: Freeze for 0, else that cap and not frozen.
@@ -448,6 +463,8 @@ impl Target {
         let mut all = vec![
             Target::MasterOpacity,
             Target::MasterSpeed,
+            Target::SpeedDouble,
+            Target::SpeedHalf,
             Target::Crossfader,
             Target::BlackoutToggle,
             Target::Blackout,
@@ -648,6 +665,8 @@ impl Target {
             Target::Gate(gate) => format!("Envelope › gate {}", gate + 1),
             Target::FrameRate(0) => "Composition › freeze".into(),
             Target::FrameRate(fps) => format!("Composition › frame rate › {fps}"),
+            Target::SpeedDouble => "Composition › speed ×2".into(),
+            Target::SpeedHalf => "Composition › speed ×½".into(),
             Target::BlackoutToggle | Target::StrobeToggle | Target::StopAll => self.short(),
         }
     }
@@ -699,6 +718,8 @@ impl Target {
             Target::Gate(gate) => format!("Gate {}", gate + 1),
             Target::FrameRate(0) => "Freeze".into(),
             Target::FrameRate(fps) => format!("{fps} fps"),
+            Target::SpeedDouble => "Speed ×2".into(),
+            Target::SpeedHalf => "Speed ×½".into(),
             _ => "Parameter".into(),
         }
     }
@@ -861,6 +882,8 @@ impl Target {
             Target::Blackout | Target::BlackoutToggle => on(show.master.blackout),
             Target::StrobeToggle => on(show.master.strobe),
             Target::FrameRate(fps) => on(frame_rate_on(show, fps)),
+            Target::SpeedDouble => on(speed_at(show, 2.0)),
+            Target::SpeedHalf => on(speed_at(show, 0.5)),
             Target::Bypass(layer) => on(show.layers.get(layer)?.bypass),
             Target::Solo(layer) => on(show.layers.get(layer)?.solo),
             Target::GroupBypass(group) => on(show.groups.get(group)?.bypass),
@@ -945,6 +968,8 @@ impl Target {
             Target::StrobeRate => show.master.strobe_rate = value,
             Target::FrameRate(0) if pressed => show.master.freeze = !show.master.freeze,
             Target::FrameRate(fps) if pressed => (show.fps, show.master.freeze) = (fps.clamp(1, 240), false),
+            Target::SpeedDouble if pressed => toggle_speed(show, 2.0),
+            Target::SpeedHalf if pressed => toggle_speed(show, 0.5),
             Target::StopAll => {
                 if pressed {
                     show.layers.iter_mut().for_each(engine::Layer::stop);

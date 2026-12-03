@@ -45,7 +45,8 @@ pub(crate) fn composition_panel(
             // the ×2 / ×½ toggles share the row too, each SPEED_TOGGLE wide after a 5 px gap
             let third = (ui.available_width() - 10.0 - 2.0 * (SPEED_TOGGLE + 5.0)) / 3.0;
             let strobe_reading = engine::EFFECTS.iter().find(|def| def.name == "Strobe").map(|def| def.reading(0));
-            let (opacity, speed, strobe_rate) = ui
+            let (double_lit, half_lit) = (crate::controls::speed_at(show, 2.0), crate::controls::speed_at(show, 0.5));
+            let (opacity, (speed, double, half), strobe_rate) = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     let rate = Value::new("Strobe", &mut show.master.strobe_rate, 0.0..=1.0).default(0.5);
@@ -59,16 +60,15 @@ pub(crate) fn composition_panel(
                             .percent()
                             .show(ui, third)
                             .hint(ui, "master"),
-                        {
-                            let speed = Value::new("Speed", &mut show.master.speed, 0.0..=2.0)
+                        (
+                            Value::new("Speed", &mut show.master.speed, 0.0..=2.0)
                                 .default(1.0)
                                 .suffix("×")
                                 .show(ui, third)
-                                .hint(ui, "speed");
-                            speed_toggle(ui, &mut show.master.speed, "×2", 2.0, "speed-double");
-                            speed_toggle(ui, &mut show.master.speed, "×½", 0.5, "speed-half");
-                            speed
-                        },
+                                .hint(ui, "speed"),
+                            Button::new("×2").toggle(double_lit).width(SPEED_TOGGLE).show(ui).hint(ui, "speed-double"),
+                            Button::new("×½").toggle(half_lit).width(SPEED_TOGGLE).show(ui).hint(ui, "speed-half"),
+                        ),
                         rate.show(ui, third).hint(ui, "strobe-rate"),
                     )
                 })
@@ -133,9 +133,17 @@ pub(crate) fn composition_panel(
             if blackout.clicked() && !map_mode {
                 show.master.blackout = !show.master.blackout;
             }
+            if double.clicked() && !map_mode {
+                crate::controls::toggle_speed(show, 2.0);
+            }
+            if half.clicked() && !map_mode {
+                crate::controls::toggle_speed(show, 0.5);
+            }
             let mut spots = vec![
                 (opacity.rect, Target::MasterOpacity),
                 (speed.rect, Target::MasterSpeed),
+                (double.rect, Target::SpeedDouble),
+                (half.rect, Target::SpeedHalf),
                 (strobe_rate.rect, Target::StrobeRate),
                 (fader, Target::Crossfader),
                 (strobe.rect, Target::StrobeToggle),
@@ -473,12 +481,3 @@ fn composition_in(rect: Rect, show: &Show) -> Rect {
 }
 
 const SPEED_TOGGLE: f32 = 40.0;
-
-/// A Speed shortcut lit while Speed reads `at` (as the box shows it, to two places), so moving the
-/// box away unlights it with no state of its own. Clicked off, Speed goes back to 1×.
-fn speed_toggle(ui: &mut Ui, speed: &mut f32, label: &str, at: f32, hint: &str) {
-    let lit = (*speed - at).abs() < 0.005;
-    if Button::new(label).toggle(lit).width(SPEED_TOGGLE).show(ui).hint(ui, hint).clicked() {
-        *speed = if lit { 1.0 } else { at };
-    }
-}

@@ -29,7 +29,7 @@ mod tests;
 
 use target::*;
 pub use target::{AutopilotControl, DeskControl, JamControl, LightsControl, MAX_GAIN, Target};
-pub(crate) use target::{clip_param_name, param_name};
+pub(crate) use target::{clip_param_name, param_name, speed_at, toggle_speed};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Mapping {

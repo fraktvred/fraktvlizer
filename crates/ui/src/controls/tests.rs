@@ -241,6 +241,22 @@ fn a_controller_is_told_switches_and_sliders_but_not_buttons() {
     assert_eq!(Target::Bypass(999).shown(&mut show), None, "a layer the show lacks");
 }
 
+/// A mapped ×2 press goes to 2× from anywhere and back to 1× from 2×; the light follows the value alone.
+#[test]
+fn speed_double_and_half_switch_by_the_value() {
+    let mut show = Show::demo();
+    let mut tempo = Tempo::default();
+    show.master.speed = 1.75;
+    Target::SpeedDouble.apply(1.0, &mut show, &mut tempo, 0.0);
+    assert_eq!(show.master.speed, 2.0);
+    assert_eq!(Target::SpeedDouble.shown(&mut show), Some(1.0));
+    assert_eq!(Target::SpeedHalf.shown(&mut show), Some(0.0));
+    Target::SpeedDouble.apply(1.0, &mut show, &mut tempo, 0.0);
+    assert_eq!(show.master.speed, 1.0);
+    show.master.speed = 0.5;
+    assert_eq!(Target::SpeedHalf.shown(&mut show), Some(1.0), "a slider at ½× lights ×½");
+}
+
 /// A colour's channels map wherever the colour is: the background, a clip's own colours, a text's colour.
 #[test]
 fn a_mapped_colour_channel_moves_that_colour() {
