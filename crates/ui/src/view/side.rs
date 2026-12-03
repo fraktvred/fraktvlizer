@@ -287,14 +287,16 @@ impl App {
         }
     }
 
-    /// The monitor of what the audience sees, the newest preview of the composition.
+    /// The monitor of what the output shows, the newest preview of the composition.
     pub fn program(&mut self, ui: &mut Ui, width: f32) -> egui::Response {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), Sense::hover());
         // with its 2 px edge
         self.monitors.push(rect.expand(2.0));
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+        // the texture is the composition squeezed to 16:9; drawn at the composition's shape it is right again
+        let picture = composition_in(rect, &engine::lock(&self.show));
         if let Some(monitor) = self.monitor() {
-            ui.painter().image(monitor, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            ui.painter().image(monitor, picture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
         ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, focus()), StrokeKind::Outside);
         response
@@ -306,9 +308,10 @@ impl App {
         self.monitors.push(rect.expand(1.0));
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
         // while Autopilot has a plan, Preview shows it; the cue comes back once it lands
-        let auto = self.autopilot_preview(ui, show, rect);
+        let picture = composition_in(rect, show);
+        let auto = self.autopilot_preview(ui, show, picture);
         if let Some(cue) = self.cue.filter(|_| auto.is_none()) {
-            thumbnail(ui, rect, self.picture(ui, cue, rect), Color32::WHITE);
+            thumbnail(ui, picture, self.picture(ui, cue, picture), Color32::WHITE);
         }
         self.preview_caption = auto;
         ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, LINE_STRONG), StrokeKind::Outside);
@@ -406,4 +409,15 @@ impl App {
                 .show(ui, |ui| self.inspector(ui, show, selected));
         });
     }
+}
+
+/// The largest rect of the composition's shape centred in `rect`, for a monitor of another shape.
+fn composition_in(rect: Rect, show: &Show) -> Rect {
+    let aspect = show.width.max(1) as f32 / show.height.max(1) as f32;
+    let size = if aspect >= rect.aspect_ratio() {
+        Vec2::new(rect.width(), rect.width() / aspect)
+    } else {
+        Vec2::new(rect.height() * aspect, rect.height())
+    };
+    Rect::from_center_size(rect.center(), size)
 }

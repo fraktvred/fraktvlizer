@@ -59,7 +59,12 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(4.0);
         let recording = self.capture.recorder.recording();
-        for (index, preset) in PRESETS.iter().enumerate() {
+        let composition = {
+            let show = engine::lock(&self.show);
+            self.prefs.capture.turn.turned((show.width, show.height))
+        };
+        for index in LIST_ORDER {
+            let preset = &PRESETS[index];
             let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
             let picked = index == self.prefs.capture.frame;
             let painter = ui.painter();
@@ -68,7 +73,11 @@ impl App {
             } else if response.hovered() {
                 painter.rect_filled(rect, 0.0, CONTROL);
             }
-            let size = if index == CUSTOM && picked { self.prefs.capture.size } else { preset.size };
+            let size = match index {
+                CUSTOM if picked => self.prefs.capture.size,
+                COMPOSITION => composition,
+                _ => preset.size,
+            };
             let aspect = size.0 as f32 / size.1.max(1) as f32;
             let shape = if aspect >= 1.0 { Vec2::new(14.0, (14.0 / aspect).max(5.0)) } else { Vec2::new((14.0 * aspect).max(5.0), 14.0) };
             let icon = Rect::from_center_size(Pos2::new(rect.left() + 17.0, rect.center().y), shape);
@@ -98,8 +107,11 @@ impl App {
                     let prefs = &mut self.prefs.capture;
                     (prefs.frame, prefs.pan) = (index, 0.5);
                     // another aspect at the resolution picked
-                    if index != CUSTOM {
-                        prefs.size = sized(preset.size, short_side(prefs.size));
+                    match index {
+                        CUSTOM => {}
+                        // the composition's own pixels, which "same as the source" means
+                        COMPOSITION => prefs.size = sized(composition, short_side(composition)),
+                        _ => prefs.size = sized(preset.size, short_side(prefs.size)),
                     }
                     self.save_settings();
                 }

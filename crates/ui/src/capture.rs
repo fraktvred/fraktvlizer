@@ -31,8 +31,9 @@ pub struct Preset {
     pub size: (u32, u32),
 }
 
-/// The frames, in the list's order; the last is Custom, which takes the typed size.
-pub const PRESETS: [Preset; 8] = [
+/// The frames; Custom takes the typed size, Composition the composition's shape. Appended after
+/// Custom since `Prefs::frame` is saved by index; the list shows Composition first (`LIST_ORDER`).
+pub const PRESETS: [Preset; 9] = [
     Preset { name: "Reel / Story", about: "Instagram Reels and Stories, TikTok, YouTube Shorts.", size: (1080, 1920) },
     Preset { name: "Post", about: "An Instagram feed post, the tallest the feed shows.", size: (1080, 1350) },
     Preset { name: "Square", about: "A square post.", size: (1080, 1080) },
@@ -41,10 +42,18 @@ pub const PRESETS: [Preset; 8] = [
     Preset { name: "Landscape", about: "A 4:3 crop, for older projectors and screens.", size: (1440, 1080) },
     Preset { name: "Cinema", about: "Ultrawide 21:9, wider than the composition, so the frame moves up and down.", size: (2560, 1080) },
     Preset { name: "Custom", about: "Any width and height: type them under Video. The frame takes their aspect.", size: (1920, 960) },
+    // its size is the composition's, set by `Prefs::follow_composition`
+    Preset { name: "Composition", about: "The whole composition in its own shape, nothing cut off.", size: (1920, 1080) },
 ];
 
 /// The index of Custom in `PRESETS`.
-const CUSTOM: usize = PRESETS.len() - 1;
+const CUSTOM: usize = 7;
+
+/// The index of Composition in `PRESETS`.
+const COMPOSITION: usize = 8;
+
+/// The frames list's order of `PRESETS`.
+const LIST_ORDER: [usize; 9] = [COMPOSITION, 0, 1, 2, 3, 4, 5, 6, CUSTOM];
 
 /// The Resolution picker's sizes, by the file's shorter side.
 const RESOLUTIONS: [(&str, u32); 4] = [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)];
@@ -140,7 +149,9 @@ impl Prefs {
     pub fn mend(&mut self) {
         let side = |value: u32| (value.clamp(16, 8192) / 2) * 2;
         self.size = (side(self.size.0), side(self.size.1));
-        self.frame = self.frame.min(CUSTOM);
+        if self.frame >= PRESETS.len() {
+            self.frame = CUSTOM;
+        }
         self.quality = self.quality.min(self.format.qualities().len() - 1);
         self.gif_size = self.gif_size.min(GIF_SIZES.len() - 1);
         self.fps = if self.fps <= 30 { 30 } else { 60 };
@@ -154,6 +165,14 @@ impl Prefs {
     pub fn gif_made(&self) -> Option<(u32, u32)> {
         let (_, side, fps) = GIF_SIZES[self.gif_size.min(GIF_SIZES.len() - 1)];
         self.gif.then_some((side, fps))
+    }
+
+    /// With the Composition frame, the file takes the (turned) composition's shape at the
+    /// resolution picked, so a resized composition or a turn still records it whole.
+    pub fn follow_composition(&mut self, composition: (u32, u32)) {
+        if self.frame == COMPOSITION {
+            self.size = sized(self.turn.turned(composition), short_side(self.size));
+        }
     }
 
     pub fn framing(&self, whole: bool) -> Framing {
@@ -285,6 +304,9 @@ impl App {
             self.capture.buffer_told = Some(buffer);
         }
         let recording = self.capture.recorder.recording();
+        if !recording {
+            self.prefs.capture.follow_composition((show.width, show.height));
+        }
         if let Some(wants) = &self.capture.wants {
             let mut wants = engine::lock(wants);
             wants.frames = (recording || buffer.is_some()).then(|| (self.prefs.capture.framing(false), self.capture.recorder.frames()));
@@ -520,5 +542,21 @@ mod tests {
         let mut prefs = Prefs { size: (1081, 3), quality: 9, fps: 50, pan: f32::NAN, frame: 99, ..Prefs::default() };
         prefs.mend();
         assert_eq!((prefs.size, prefs.quality, prefs.fps, prefs.pan, prefs.frame), ((1080, 16), 2, 60, 0.5, CUSTOM));
+    }
+
+    #[test]
+    fn the_composition_frame_follows_the_composition_s_shape() {
+        let mut prefs = Prefs { frame: COMPOSITION, size: (1080, 1350), ..Prefs::default() };
+        prefs.follow_composition((1080, 1350));
+        assert_eq!(prefs.size, (1080, 1350));
+        prefs.follow_composition((1920, 1080));
+        assert_eq!(prefs.size, (1920, 1080), "a resized composition keeps the resolution picked");
+        prefs.turn = Turn::Left;
+        prefs.follow_composition((1920, 1080));
+        assert_eq!(prefs.size, (1080, 1920));
+        assert_eq!(prefs.framing(false).frame((1920, 1080)), [0.0, 0.0, 1080.0, 1920.0], "nothing cut off");
+        let mut other = Prefs::default();
+        other.follow_composition((1920, 1080));
+        assert_eq!(other.size, PRESETS[0].size, "other frames keep their own shape");
     }
 }
