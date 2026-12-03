@@ -102,14 +102,14 @@ impl Engine {
         (view, bind)
     }
 
-    /// Track `effect` from the layer in `scratch[1 - into]` to `scratch[into]`, with the effect's values at
-    /// `offset`, timed in `slot` when passes are timed.
+    /// Track `effect` from the picture at `from` into `into`, with the effect's values at `offset`, timed in
+    /// `slot` when passes are timed.
     pub(crate) fn encode_track(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         effect: usize,
         offset: &[u32],
-        into: usize,
+        (from, into): (Place, Place),
         slot: Option<u32>,
     ) {
         if self.track.is_none() {
@@ -126,7 +126,7 @@ impl Engine {
             ),
             None => (None, None),
         };
-        let layer = &self.scratch[1 - into].1;
+        let layer = self.bind_at(from);
         {
             let mut pass = begin_with(encoder, trackers, Some(wgpu::Color::TRANSPARENT), start);
             pass.set_pipeline(find);
@@ -134,7 +134,7 @@ impl Engine {
             pass.set_bind_group(1, layer, &[]);
             pass.draw(0..3, 0..1);
         }
-        let mut pass = begin_with(encoder, &self.scratch[into].0, Some(wgpu::Color::TRANSPARENT), end);
+        let mut pass = begin_with(encoder, self.view_at(into), Some(wgpu::Color::TRANSPARENT), end);
         pass.set_pipeline(draw);
         pass.set_bind_group(0, &self.uniform.1, offset);
         pass.set_bind_group(1, layer, &[]);

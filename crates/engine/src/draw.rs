@@ -75,6 +75,7 @@ impl Engine {
             self.pipelines.drop_patches(good);
             self.patch_split.retain(|graph, _| good(*graph));
             self.patch_memory.retain(|graph, _| good(*graph));
+            self.patch_ways.retain(|graph, _| good(*graph));
             self.patch_media.retain(|graph, _| good(*graph));
             self.patch_whole.clear();
         }
@@ -422,32 +423,26 @@ impl Engine {
                 Step::IntoMedia(source, _) => source.as_ref(),
                 step => step,
             };
-            // chains of passes of their own, from the layer in one scratch texture into the other
-            if let (Step::Effect(effect, None), Place::Scratch(into)) = (step, pass.into) {
-                if bloom::is_bloom(*effect) {
-                    self.encode_bloom(encoder, &offset, into, slot);
-                    continue;
-                }
-                if blur::is_blur(*effect) {
-                    self.encode_blur(encoder, &offset, into, slot);
-                    continue;
-                }
-                if star::is_star(*effect) {
-                    self.encode_star(encoder, &offset, into, slot);
-                    continue;
-                }
-                if neon::is_neon(*effect) {
-                    self.encode_neon(encoder, &offset, into, slot);
-                    continue;
-                }
-                if fm::is_fm(*effect) {
-                    self.encode_fm(encoder, &offset, into, slot);
-                    continue;
-                }
-                if track::is_track(*effect) {
-                    self.encode_track(encoder, *effect, &offset, into, slot);
-                    continue;
-                }
+            // chains of passes of their own: on the layer, from one scratch texture into the other; in a patch, from
+            // the node's input into its pass
+            if let Step::Effect(effect, None) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }) = step
+                && is_chain(*effect)
+            {
+                let from = pass.from.expect("a chain reads the picture so far");
+                self.encode_chain(encoder, *effect, &offset, (from, pass.into), slot);
+                continue;
+            }
+            // a patch's heavy generator node, drawn smaller with the group 3 of the pass it stands for (`lay_out`)
+            if let Step::IntoPass(graph, index, patch::Way::Smaller { .. }) = step {
+                let Some(Place::PatchPass(size, _)) = pass.from else { unreachable!("lay_out names the pass it stands for") };
+                let mut drawing = begin_over(encoder, self.view_at(pass.into), writes);
+                drawing.set_pipeline(self.pipelines.get(Key::PatchPass(*graph, *index)));
+                drawing.set_bind_group(0, &self.uniform.1, &offset);
+                drawing.set_bind_group(1, &self.camera.2, &[]);
+                drawing.set_bind_group(2, &self.glyphs, &[]);
+                drawing.set_bind_group(3, &self.patch_targets[&size].reads[*index], &[]);
+                drawing.draw(0..3, 0..1);
+                continue;
             }
             if let (Step::Effect(effect, Some(key)), Place::Scratch(into)) = (step, pass.into)
                 && trace::is_trace(*effect)
@@ -482,6 +477,7 @@ impl Engine {
                 Step::Dim(_) => &self.dim_pipeline,
                 Step::Clear(_) => unreachable!("drawn above"),
                 Step::IntoMedia(..) => unreachable!("drawn as its source"),
+                Step::IntoPass(..) => unreachable!("drawn above"),
             };
             // group 1: a source's own picture, or the layer so far
             let source = match step {
@@ -558,7 +554,7 @@ impl Engine {
     }
 
     /// The texture at `place`, for a pass to draw into.
-    fn view_at(&self, place: Place) -> &wgpu::TextureView {
+    pub(crate) fn view_at(&self, place: Place) -> &wgpu::TextureView {
         match place {
             Place::Scratch(index) => &self.scratch[index].0,
             Place::Reduced(size, index) => &self.reduced[&size][index].0,
@@ -571,7 +567,7 @@ impl Engine {
     }
 
     /// The binding of the texture at `place`, for a pass to read it.
-    fn bind_at(&self, place: Place) -> &wgpu::BindGroup {
+    pub(crate) fn bind_at(&self, place: Place) -> &wgpu::BindGroup {
         match place {
             Place::Scratch(index) => &self.scratch[index].1,
             Place::Reduced(size, index) => &self.reduced[&size][index].1,
@@ -721,7 +717,9 @@ impl Engine {
     /// a picture's are not lowered. Nor Bloom, Star flare, Neon, FM or the Track effects, chains of their own at their own sizes.
     pub(crate) fn step_scale(&self, step: &Step, layer: Option<usize>) -> f32 {
         let heavy: f32 = match step {
-            Step::Generator(generator, None) if self.heavy_at_half && GENERATORS[*generator].half_size() => {
+            Step::Generator(generator, None) | Step::IntoPass(_, _, patch::Way::Smaller { generator })
+                if self.heavy_at_half && GENERATORS[*generator].half_size() =>
+            {
                 GENERATORS[*generator].heavy_scale()
             }
             Step::Effect(effect, None) if self.heavy_at_half && EFFECTS[*effect].half_size() => 0.5,
@@ -731,14 +729,42 @@ impl Engine {
             Step::Generator(_, None) | Step::Fused(..) => true,
             // a patch whose nodes keep frames is not, as a clip effect keeping them is not
             Step::Patch(_, remembers) => remembers.is_empty(),
-            Step::Effect(effect, None) => {
-                ![bloom::NAME, blur::NAME, star::NAME, neon::NAME, fm::NAME].contains(&EFFECTS[*effect].name) && !track::is_track(*effect)
-            }
+            Step::Effect(effect, None) => !is_chain(*effect),
             _ => false,
         };
         let lowered = layer.filter(|_| lowers).map_or(1.0, |layer| self.lowering.scale(layer));
         heavy.min(lowered)
     }
+
+    /// The chain of passes of `effect` (`is_chain`) from the picture at `from` into `into`.
+    fn encode_chain(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        effect: usize,
+        offset: &[u32],
+        places: (Place, Place),
+        slot: Option<u32>,
+    ) {
+        match effect {
+            effect if bloom::is_bloom(effect) => self.encode_bloom(encoder, offset, places, slot),
+            effect if blur::is_blur(effect) => self.encode_blur(encoder, offset, places, slot),
+            effect if star::is_star(effect) => self.encode_star(encoder, offset, places, slot),
+            effect if neon::is_neon(effect) => self.encode_neon(encoder, offset, places, slot),
+            effect if fm::is_fm(effect) => self.encode_fm(encoder, offset, places, slot),
+            effect => self.encode_track(encoder, effect, offset, places, slot),
+        }
+    }
+}
+
+/// Whether the main render draws `effect` as a chain of passes of its own (`Engine::encode_chain`), on a layer and as
+/// a patch node; pictures run its one pass. Never lowered, never fused.
+pub(crate) fn is_chain(effect: usize) -> bool {
+    bloom::is_bloom(effect)
+        || blur::is_blur(effect)
+        || star::is_star(effect)
+        || neon::is_neon(effect)
+        || fm::is_fm(effect)
+        || track::is_track(effect)
 }
 
 /// `size` times `scale` each way, rounded up, at least 1: `half_of` at 0.5.

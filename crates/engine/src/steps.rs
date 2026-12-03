@@ -15,6 +15,9 @@ pub(crate) enum Step {
     /// A source step (an image, a clear for nothing to show) drawn into a layer of the next patch's media
     /// (`Patch::media_layers`) instead of the layer so far.
     IntoMedia(Box<Step>, usize),
+    /// Pass `.1` of the next patch's graph `.0` drawn its own way (`patch::Way`) instead of with its shader at the
+    /// patch's size. Its values are a chain effect's own, or the patch's for a generator drawn smaller.
+    IntoPass(u64, usize, patch::Way),
     Video(VideoKey),
     /// A still picture, by its file's path (`Engine::stills`).
     Image(String),
@@ -54,6 +57,8 @@ impl Step {
             Step::Generator(index, _) => GENERATORS[*index].name.to_string(),
             Step::Patch(..) => "Patch".into(),
             Step::IntoMedia(_, layer) => format!("Patch media {}", layer + 1),
+            // "Patch…", so the editor's patch GPU time counts it
+            Step::IntoPass(_, pass, _) => format!("Patch pass {}", pass + 1),
             Step::Video((layer, _, _, _)) => format!("Video, layer {}", layer + 1),
             Step::Image(_) => "Image".into(),
             Step::Text(_) => "Text".into(),
@@ -256,6 +261,10 @@ impl Engine {
             }
             let values = self.frame.q(&patch.values(signals));
             let (values, remembers) = if remember { self.patch_frames(graph, slot, values) } else { (values, Vec::new()) };
+            // pictures draw every pass with its own shader
+            if remember {
+                self.patch_way_steps(graph, patch, values, signals);
+            }
             self.step(Step::Patch(graph, remembers), values);
         } else {
             // a show file can name a generator or effect this build does not have: draw nothing for it
@@ -470,6 +479,35 @@ impl Engine {
             });
             let (step, values) = drawn.unwrap_or((Step::Clear(Base::Comp), self.frame));
             self.step(Step::IntoMedia(Box::new(step), layer), values);
+        }
+    }
+
+    /// A `Step::IntoPass` for each pass of `graph` (while it draws in passes) the main render draws its own way
+    /// (`Patch::own_ways`), values from the node of that id in `patch` as it is now; a node gone or changed since
+    /// `graph` compiled leaves its pass to its shader. A chain effect gets its own values, as a clip effect's but
+    /// without glides (patch nodes never glide); a generator drawn smaller the patch's `values`, which its pass
+    /// shader reads. Only with Settings › Heavy looks, as a generator clip.
+    fn patch_way_steps(&mut self, graph: u64, patch: &Patch, values: Values, signals: &Signals) {
+        if !self.patch_split.contains_key(&graph) {
+            return;
+        }
+        for way in self.patch_ways.get(&graph).cloned().unwrap_or_default() {
+            let Some(node) = patch.node(way.node) else { continue };
+            let values = match way.way {
+                patch::Way::Chain { effect, .. } if node.kind == EFFECTS[effect].name => {
+                    let mut all = [0.0; 12];
+                    for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[effect].params) {
+                        *slot = *default;
+                    }
+                    for (slot, port) in all.iter_mut().zip(&node.ports) {
+                        *slot = port.param.at(signals);
+                    }
+                    self.frame.params(&all).own(&[], signals)
+                }
+                patch::Way::Smaller { generator } if self.heavy_at_half && node.kind == GENERATORS[generator].name => values,
+                _ => continue,
+            };
+            self.step(Step::IntoPass(graph, way.pass, way.way), values);
         }
     }
 

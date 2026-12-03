@@ -90,9 +90,15 @@ pub(crate) struct Chain {
 }
 
 impl Engine {
-    /// Neon from the layer in `scratch[1 - into]` to `scratch[into]`, with the effect's values at `offset`,
-    /// timed in `slot` when passes are timed.
-    pub(crate) fn encode_neon(&mut self, encoder: &mut wgpu::CommandEncoder, offset: &[u32], into: usize, slot: Option<u32>) {
+    /// Neon from the picture at `from` into `into`, with the effect's values at `offset`, timed in `slot`
+    /// when passes are timed.
+    pub(crate) fn encode_neon(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        offset: &[u32],
+        (from, into): (Place, Place),
+        slot: Option<u32>,
+    ) {
         if self.neon.is_none() {
             let mut sizes = vec![half_of(self.size)];
             for _ in 1..levels(self.size.1) {
@@ -127,7 +133,7 @@ impl Engine {
             }
             pass.draw(0..3, 0..1);
         };
-        let layer = &self.scratch[1 - into].1;
+        let layer = self.bind_at(from);
         pass(&chain.edges.0, &pipelines.edges, layer, None, false);
         for level in 0..chain.down.len() {
             let above = if level == 0 { &chain.edges } else { &chain.down[level - 1] };
@@ -138,7 +144,7 @@ impl Engine {
         for level in (0..smallest).rev() {
             pass(&chain.up[level].0, &pipelines.up, &chain.down[level].1, Some(&chain.up[level + 1].1), false);
         }
-        pass(&self.scratch[into].0, &pipelines.combine, layer, Some(&chain.up[0].1), true);
+        pass(self.view_at(into), &pipelines.combine, layer, Some(&chain.up[0].1), true);
     }
 }
 

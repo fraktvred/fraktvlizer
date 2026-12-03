@@ -33,6 +33,28 @@ pub(crate) enum Drawn {
     Media(usize),
 }
 
+/// A pass the main render draws its own way instead of with its own shader at the patch's size (`Patch::own_ways`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PassWay {
+    pub(crate) pass: usize,
+    pub(crate) node: u32,
+    pub(crate) way: Way,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Way {
+    /// An effect drawn as its chain of passes (`crate::draw::is_chain`), from its input's texture into its pass's:
+    /// as one pass its wide reads cost 20 to 120 ms at 4K (Neon, Bloom), the chain 1.5 to 4.
+    Chain { effect: usize, input: Drawn },
+    /// A `GeneratorDef::half_size` generator drawn smaller and scaled up into its pass's texture, as on a layer.
+    Smaller { generator: usize },
+}
+
+/// Whether `node` is an effect the main render draws as a chain of passes, so it always gets a pass of its own.
+fn chained(node: &Node) -> bool {
+    !node.bypass && EFFECTS.iter().position(|def| def.name == node.kind).is_some_and(crate::draw::is_chain)
+}
+
 /// Whether `node` shows media, drawn into a layer of the patch's media (`Patch::media_layers`).
 pub(crate) fn shows_media(node: &Node) -> bool {
     [TEXTURE_NODE, VIDEO_NODE, OBJECT_NODE].contains(&node.kind.as_str())
@@ -185,9 +207,33 @@ impl Patch {
             .filter(|id| !self.node(*id).is_some_and(shows_media))
             .filter(|id| {
                 let readers = readers(*id);
-                keeps(*id) || readers.len() >= 2 || readers.iter().any(|(reader, input)| samples(reader, *input))
+                let chain = self.node(*id).is_some_and(chained);
+                keeps(*id) || chain || readers.len() >= 2 || readers.iter().any(|(reader, input)| samples(reader, *input))
             })
             .collect()
+    }
+
+    /// The nodes of `passes` the main render draws its own way (`Way`): a chain effect whose input is a pass or a
+    /// media layer, and a heavy generator. Pictures draw every pass with its shader. Worked out once per graph
+    /// (`want_patch_split`), from the passes it compiled with.
+    pub(crate) fn own_ways(&self, passes: &[u32]) -> Vec<PassWay> {
+        let media = self.media_layers();
+        let drawn = |id: u32| {
+            let pass = passes.iter().position(|had| *had == id).map(Drawn::Pass);
+            pass.or_else(|| media.iter().find(|(node, _)| *node == id).map(|(_, layer)| Drawn::Media(*layer)))
+        };
+        let way = |node: &Node| {
+            if node.bypass {
+                return None;
+            }
+            if let Some(effect) = EFFECTS.iter().position(|def| def.name == node.kind).filter(|effect| crate::draw::is_chain(*effect)) {
+                let input = drawn(self.source(node.id, 0)?.id)?;
+                return Some(Way::Chain { effect, input });
+            }
+            let generator = GENERATORS.iter().position(|def| def.name == node.kind && def.half_size())?;
+            Some(Way::Smaller { generator })
+        };
+        (passes.iter().enumerate()).filter_map(|(pass, id)| Some(PassWay { pass, node: *id, way: way(self.node(*id)?)? })).collect()
     }
 
     /// The nodes of `passes` that keep frames: every one keeping its own last output, the first

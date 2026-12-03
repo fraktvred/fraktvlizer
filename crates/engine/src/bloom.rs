@@ -115,9 +115,15 @@ pub(crate) struct Chain {
 }
 
 impl Engine {
-    /// Bloom from the layer in `scratch[1 - into]` to `scratch[into]`, with the effect's values at `offset`,
-    /// timed in `slot` when passes are timed.
-    pub(crate) fn encode_bloom(&mut self, encoder: &mut wgpu::CommandEncoder, offset: &[u32], into: usize, slot: Option<u32>) {
+    /// Bloom from the picture at `from` into `into`, with the effect's values at `offset`, timed in `slot`
+    /// when passes are timed.
+    pub(crate) fn encode_bloom(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        offset: &[u32],
+        (from, into): (Place, Place),
+        slot: Option<u32>,
+    ) {
         if self.bloom.is_none() {
             let mut sizes = vec![half_of(self.size)];
             for _ in 1..levels(self.size.1) {
@@ -152,7 +158,7 @@ impl Engine {
             }
             pass.draw(0..3, 0..1);
         };
-        pass(&chain.down[0].0, &pipelines.down_first, &self.scratch[1 - into].1, None, false);
+        pass(&chain.down[0].0, &pipelines.down_first, self.bind_at(from), None, false);
         for level in 1..chain.down.len() {
             pass(&chain.down[level].0, &pipelines.down, &chain.down[level - 1].1, None, false);
         }
@@ -161,7 +167,7 @@ impl Engine {
             pass(&chain.up[level].0, &pipelines.up, &chain.down[level].1, Some(&below.1), false);
         }
         let glow = chain.up.first().unwrap_or(&chain.down[0]);
-        pass(&self.scratch[into].0, &pipelines.combine, &self.scratch[1 - into].1, Some(&glow.1), true);
+        pass(self.view_at(into), &pipelines.combine, self.bind_at(from), Some(&glow.1), true);
     }
 }
 

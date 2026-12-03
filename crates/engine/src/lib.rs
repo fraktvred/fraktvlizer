@@ -289,6 +289,8 @@ pub struct Engine {
     /// The nodes of each graph in `patch_split` that keep frames (`Patch::remembering`), from the passes its
     /// pipelines were compiled with.
     patch_memory: HashMap<u64, Vec<patch::Remembering>>,
+    /// The passes of each graph in `patch_split` the main render draws its own way (`Patch::own_ways`).
+    patch_ways: HashMap<u64, Vec<patch::PassWay>>,
     /// The media nodes of each graph as it compiled, with their layers (`Patch::media_layers`), so a last good
     /// graph playing while an edit builds draws the layers its shader reads (`Engine::patch_media_steps`).
     patch_media: HashMap<u64, Vec<(u32, usize)>>,
@@ -555,6 +557,7 @@ impl Engine {
             patch_last_good: HashMap::new(),
             patch_split: HashMap::new(),
             patch_memory: HashMap::new(),
+            patch_ways: HashMap::new(),
             patch_drawn: HashMap::new(),
             patch_media: HashMap::new(),
             split_patches: true,

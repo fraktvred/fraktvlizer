@@ -151,6 +151,7 @@ impl Engine {
             self.patch_split.insert(graph, passes.len());
             // from the passes it was compiled with, so a ring's pass is the one its shader reads
             self.patch_memory.insert(graph, patch.remembering(&passes));
+            self.patch_ways.insert(graph, patch.own_ways(&passes));
         }
     }
 
@@ -248,6 +249,42 @@ mod tests {
             engine
         });
         (show, engines)
+    }
+
+    /// On the output a chain effect node draws as its chain and a heavy generator node at its heavy size, as on a
+    /// clip, so a patch of them draws the clip's picture. Rings into each chain effect, and Clouds alone (a pass of
+    /// its own only when something samples it, so through Bloom, at 0 Amount and both ways).
+    #[test]
+    fn a_patch_s_chain_effects_and_heavy_generators_draw_as_on_a_clip() {
+        let Gpu { device, queue, .. } = Gpu::open();
+        let signals = Signals { beat: 1.3, seconds: 1.7, ..Signals::default() };
+        let picture = |clip: Clip| {
+            let mut engine = Engine::new(device.clone(), queue.clone(), 320, 180);
+            let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("A", 1) };
+            let show = Show { width: 320, height: 180, layers: vec![layer], ..Show::new() };
+            engine.render(&show, 1.7, &signals);
+            engine.render(&show, 1.7, &signals);
+            engine.read_preview()
+        };
+        let mean_off = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f32).sum::<f32>() / a.len() as f32;
+        let names = EFFECTS.iter().enumerate().filter(|(effect, _)| crate::draw::is_chain(*effect)).map(|(_, def)| def.name);
+        for name in names {
+            let on_clip = picture(Clip { effects: vec![Effect::new(name).unwrap()], ..Clip::new("Rings") });
+            let in_patch = picture(Clip { patch: Some(chain(&["Rings", name])), ..Clip::new("Patch") });
+            // the same passes on the same pictures: exact on the M3, a hair of room for other GPUs
+            let mean = mean_off(&on_clip, &in_patch);
+            assert!(mean < 0.05, "{name}: mean {mean} off the clip's chain");
+            assert!(in_patch.iter().any(|value| *value > 16), "{name} drew a picture");
+        }
+        let mut clouds = Clip { effects: vec![Effect::new("Bloom").unwrap()], ..Clip::new("Clouds") };
+        clouds.effects[0].params[0].value = 0.0;
+        let on_clip = picture(clouds);
+        let mut patch = chain(&["Clouds", "Bloom"]);
+        patch.nodes.iter_mut().find(|node| node.kind == "Bloom").unwrap().ports[0].param.value = 0.0;
+        let in_patch = picture(Clip { patch: Some(patch), ..Clip::new("Patch") });
+        // drawn at full size it would be sharper than the clip's
+        let mean = mean_off(&on_clip, &in_patch);
+        assert!(mean < 0.05, "Clouds: mean {mean} off the clip's");
     }
 
     /// The nodes a sampling node reads, and one read through two wires, get passes; a chain of

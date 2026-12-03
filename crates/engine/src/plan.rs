@@ -73,12 +73,15 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn gpu_passes(&self, height: u32) -> usize {
         let chain = |pass: &Pass| match (&pass.what, &self.steps.get(pass.step)) {
-            (What::Step, Some((Step::Effect(effect, None), _))) if bloom::is_bloom(*effect) => bloom::passes(height),
-            (What::Step, Some((Step::Effect(effect, None), _))) if blur::is_blur(*effect) => blur::passes(height),
-            (What::Step, Some((Step::Effect(effect, None), _))) if star::is_star(*effect) => star::PASSES,
-            (What::Step, Some((Step::Effect(effect, None), _))) if neon::is_neon(*effect) => neon::passes(height),
-            (What::Step, Some((Step::Effect(effect, None), _))) if fm::is_fm(*effect) => fm::PASSES,
-            (What::Step, Some((Step::Effect(effect, None), _))) if track::is_track(*effect) => track::PASSES,
+            (What::Step, Some((Step::Effect(effect, None) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }), _))) => match *effect {
+                effect if bloom::is_bloom(effect) => bloom::passes(height),
+                effect if blur::is_blur(effect) => blur::passes(height),
+                effect if star::is_star(effect) => star::PASSES,
+                effect if neon::is_neon(effect) => neon::passes(height),
+                effect if fm::is_fm(effect) => fm::PASSES,
+                effect if track::is_track(effect) => track::PASSES,
+                _ => 1,
+            },
             (What::Step, Some((Step::Effect(effect, Some(_)), _))) if trace::is_trace(*effect) => trace::PASSES,
             _ => 1,
         };
@@ -109,6 +112,7 @@ pub(crate) fn lay_out(
         step => matches!(step, Step::Dim(Base::Comp)),
     });
     let mut passes = Vec::new();
+    let scale_of = &scale;
     if clearing.is_none() {
         // the background even when nothing plays
         let into = Place::Base(Base::Comp);
@@ -120,6 +124,10 @@ pub(crate) fn lay_out(
     let mut low: Option<((u32, u32), usize, Option<usize>)> = None;
     for (index, (step, layer)) in steps.iter().enumerate() {
         let layer = *layer;
+        // laid out with the patch after it, in place of its pass
+        if let Step::IntoPass(..) = step {
+            continue;
+        }
         // a patch's media are drawn at the size of the patch they are drawn for, whose passes read them at theirs
         let fed = matches!(step, Step::IntoMedia(..))
             .then(|| steps[index..].iter().find(|(step, _)| matches!(step, Step::Patch(..))).map(|(step, layer)| scale(step, *layer)))
@@ -145,11 +153,46 @@ pub(crate) fn lay_out(
                 let (into, from) = (Frames(remember.key, remember.layer), Some(from));
                 Pass { what: What::PatchRemember(at), step: index, layer, size, into, from, clears: false }
             };
+            // the `IntoPass` steps just before it (among its media's)
+            let ways = steps[..index]
+                .iter()
+                .enumerate()
+                .rev()
+                .take_while(|(_, (step, _))| matches!(step, Step::IntoMedia(..) | Step::IntoPass(..)));
+            let ways: Vec<_> = ways
+                .filter_map(|(at, (step, _))| if let Step::IntoPass(_, pass, way) = step { Some((at, *pass, *way)) } else { None })
+                .collect();
             for pass in 0..count {
                 let of_pass = || remembers.iter().enumerate().filter(move |(_, remember)| remember.pass == pass);
                 passes.extend(of_pass().filter(|(_, remember)| remember.before).map(|(at, remember)| copy(at, remember)));
                 let into = Place::PatchPass(size, pass);
-                passes.push(Pass { what: What::PatchPass(pass), step: index, layer, size, into, from: None, clears: false });
+                let way = ways.iter().find(|(_, of, _)| *of == pass);
+                match way {
+                    Some(&(at, _, patch::Way::Chain { input, .. })) => {
+                        let from = match input {
+                            patch::Drawn::Pass(input) => Place::PatchPass(size, input),
+                            patch::Drawn::Media(input) => Place::PatchMedia(size, input),
+                        };
+                        passes.push(Pass { what: What::Step, step: at, layer, size, into, from: Some(from), clears: false });
+                    }
+                    // drawn into the first reduced texture of its size (the layer's are free: a patch is its source),
+                    // `from` naming the pass it stands for, whose group 3 it binds; then scaled up into that pass
+                    Some(&(at, _, patch::Way::Smaller { .. })) if scaled(full, scale_of(&steps[at].0, layer)).1 < size.1 => {
+                        let small = scaled(full, scale_of(&steps[at].0, layer));
+                        let reduced = Reduced(small, 0);
+                        passes.push(Pass {
+                            what: What::Step,
+                            step: at,
+                            layer,
+                            size: small,
+                            into: reduced,
+                            from: Some(into),
+                            clears: false,
+                        });
+                        passes.push(Pass { what: What::ScaleUp, step: at, layer, size, into, from: Some(reduced), clears: false });
+                    }
+                    _ => passes.push(Pass { what: What::PatchPass(pass), step: index, layer, size, into, from: None, clears: false }),
+                }
                 passes.extend(of_pass().filter(|(_, remember)| !remember.before).map(|(at, remember)| copy(at, remember)));
             }
         }
@@ -178,6 +221,7 @@ pub(crate) fn lay_out(
                 (Scratch(current), Some(Scratch(1 - current)))
             }
             Step::Remember(key, layer) => (Frames(*key, *layer), Some(Scratch(current))),
+            Step::IntoPass(..) => unreachable!("laid out with its patch"),
             Step::IntoMedia(_, at) => {
                 let size = fed.filter(|scale| *scale < 1.0).map_or(full, |scale| scaled(full, scale));
                 passes.push(Pass {
@@ -216,7 +260,11 @@ mod tests {
 
     fn laid(steps: &[(Step, Option<usize>)], halved: &[usize], split: Option<usize>) -> Vec<Pass> {
         let scale = |step: &Step, _: Option<usize>| match step {
-            Step::Generator(index, _) | Step::Effect(index, _) if halved.contains(index) => 0.5,
+            Step::Generator(index, _) | Step::Effect(index, _) | Step::IntoPass(_, _, patch::Way::Smaller { generator: index })
+                if halved.contains(index) =>
+            {
+                0.5
+            }
             _ => 1.0,
         };
         lay_out(steps, FULL, scale, |_| split)
@@ -263,6 +311,38 @@ mod tests {
         // the blend draws into the scratch texture the layer is not in
         assert_eq!((passes[4].into, passes[4].from), (Place::Scratch(1), Some(Place::Scratch(0))));
         assert!(!passes[4].clears);
+    }
+
+    /// No GPU: a patch's passes drawn their own way take the place of their passes: a heavy generator into the
+    /// half-size texture, then scaled up into its pass (the scale up the patch's layer's cost); a chain effect from
+    /// its input's pass into its own; the rest with their shaders.
+    #[test]
+    fn a_patch_s_passes_drawn_their_own_way_take_their_places() {
+        use Place::{PatchPass, Reduced};
+        let layer = Some(0);
+        let steps = [
+            (Step::IntoPass(1, 0, patch::Way::Smaller { generator: 7 }), layer),
+            (Step::IntoPass(1, 1, patch::Way::Chain { effect: 3, input: patch::Drawn::Pass(0) }), layer),
+            (Step::Patch(1, Vec::new()), layer),
+            (Step::Composite(Blend::Normal, Base::Comp), layer),
+        ];
+        let passes = laid(&steps, &[7], Some(3));
+        let seen: Vec<_> = passes.iter().map(|pass| (pass.what, pass.step, pass.size, pass.into, pass.from)).collect();
+        assert_eq!(
+            seen,
+            [
+                (What::Step, 0, HALF, Reduced(HALF, 0), Some(PatchPass(FULL, 0))),
+                (What::ScaleUp, 0, FULL, PatchPass(FULL, 0), Some(Reduced(HALF, 0))),
+                (What::Step, 1, FULL, PatchPass(FULL, 1), Some(PatchPass(FULL, 0))),
+                (What::PatchPass(2), 2, FULL, PatchPass(FULL, 2), None),
+                (What::Step, 2, FULL, Place::Scratch(0), None),
+                (What::Step, 3, FULL, Place::Base(Base::Comp), Some(Place::Scratch(0))),
+            ]
+        );
+        assert!(passes.iter().all(|pass| pass.layer == layer));
+        // a patch already drawn at the generator's scale or smaller (lowered) leaves it to its shader
+        let lowered = lay_out(&steps, FULL, |step, _| if matches!(step, Step::Composite(..)) { 1.0 } else { 0.5 }, |_| Some(3));
+        assert_eq!(lowered.iter().filter(|pass| pass.what == What::PatchPass(0)).count(), 1);
     }
 
     /// What a clip costs, read from the plan: a run of point-wise effects is one pass, a Bloom its

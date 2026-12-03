@@ -29,7 +29,7 @@ mod templates;
 use define::*;
 
 use compile::colours_through_vivid;
-pub(crate) use compile::{Drawn, Remembering};
+pub(crate) use compile::{Drawn, PassWay, Remembering, Way};
 pub use compile::{MOST_MEDIA, MOST_PASSES, MOST_PAST_RINGS};
 pub(crate) use define::{replace, words};
 pub use fork::generator_as_shader;

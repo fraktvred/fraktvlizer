@@ -159,9 +159,15 @@ impl Engine {
         (view, bind)
     }
 
-    /// FM from the layer in `scratch[1 - into]` to `scratch[into]`, with the effect's values at `offset`,
-    /// timed in `slot` when passes are timed.
-    pub(crate) fn encode_fm(&mut self, encoder: &mut wgpu::CommandEncoder, offset: &[u32], into: usize, slot: Option<u32>) {
+    /// FM from the picture at `from` into `into`, with the effect's values at `offset`, timed in `slot`
+    /// when passes are timed.
+    pub(crate) fn encode_fm(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        offset: &[u32],
+        (from, into): (Place, Place),
+        slot: Option<u32>,
+    ) {
         if self.fm.is_none() {
             self.fm = Some(Chain { sums: [self.fm_sums(), self.fm_sums()], received: self.bound_target_of((SAMPLES, LINES)) });
         }
@@ -192,13 +198,13 @@ impl Engine {
             }
             pass.draw(0..3, 0..1);
         };
-        let layer = &self.scratch[1 - into].1;
+        let layer = self.bind_at(from);
         pass(&chain.sums[0].0, &pipelines.along, 1, layer, None, false);
         for doubling in 0..DOUBLINGS {
             pass(&chain.sums[1 - doubling % 2].0, &pipelines.double, 2, &chain.sums[doubling % 2].1, None, false);
         }
         pass(&chain.received.0, &pipelines.receive, 2, &chain.sums[DOUBLINGS % 2].1, None, false);
-        pass(&self.scratch[into].0, &pipelines.combine, 1, layer, Some(&chain.received.1), true);
+        pass(self.view_at(into), &pipelines.combine, 1, layer, Some(&chain.received.1), true);
     }
 }
 

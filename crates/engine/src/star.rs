@@ -117,9 +117,15 @@ pub(crate) struct Chain {
 }
 
 impl Engine {
-    /// Star flare from the layer in `scratch[1 - into]` to `scratch[into]`, with the effect's values at
-    /// `offset`, timed in `slot` when passes are timed.
-    pub(crate) fn encode_star(&mut self, encoder: &mut wgpu::CommandEncoder, offset: &[u32], into: usize, slot: Option<u32>) {
+    /// Star flare from the picture at `from` into `into`, with the effect's values at `offset`, timed in
+    /// `slot` when passes are timed.
+    pub(crate) fn encode_star(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        offset: &[u32],
+        (from, into): (Place, Place),
+        slot: Option<u32>,
+    ) {
         if self.star.is_none() {
             let quarter = half_of(half_of(self.size));
             self.star = Some(Chain {
@@ -153,13 +159,13 @@ impl Engine {
             }
             pass.draw(0..3, 0..1);
         };
-        pass(&chain.half.0, &pipelines.down_first, &self.scratch[1 - into].1, None, false);
+        pass(&chain.half.0, &pipelines.down_first, self.bind_at(from), None, false);
         pass(&chain.quarter.0, &pipelines.down, &chain.half.1, None, false);
         // line k adds itself to the sum line k - 1 left in the other texture (line 0 ignores it)
         for (line, streak) in pipelines.streaks.iter().enumerate() {
             pass(&chain.sums[line % 2].0, streak, &chain.quarter.1, Some(&chain.sums[1 - line % 2].1), false);
         }
         let sum = &chain.sums[(LINES - 1) % 2];
-        pass(&self.scratch[into].0, &pipelines.combine, &self.scratch[1 - into].1, Some(&sum.1), true);
+        pass(self.view_at(into), &pipelines.combine, self.bind_at(from), Some(&sum.1), true);
     }
 }

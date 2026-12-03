@@ -132,6 +132,35 @@ fn signal_greys_channel_and_overlay_need_no_pass() {
     assert_eq!(patch.passes(), Vec::<u32>::new());
 }
 
+/// A chain effect is a pass even where nothing samples it, so the main render can draw it as its chain from its
+/// input's pass; a heavy generator that is a pass draws smaller; a bypassed chain effect is neither.
+#[test]
+fn chain_effects_and_heavy_generators_are_drawn_their_own_way() {
+    let mut patch = Patch { nodes: vec![Node::new(1, OUTPUT, [0.0; 2])], ..Patch::default() };
+    let heavy = patch.add("Clouds", [0.0; 2]);
+    let neon = patch.add("Neon", [0.0; 2]);
+    let bloom = patch.add("Bloom", [0.0; 2]);
+    patch.connect(heavy, neon, 0);
+    patch.connect(neon, bloom, 0);
+    patch.connect(bloom, 1, 0);
+    let effect = |name: &str| EFFECTS.iter().position(|def| def.name == name).unwrap();
+    let passes = patch.passes();
+    assert_eq!(passes, [heavy, neon, bloom]);
+    let generator = GENERATORS.iter().position(|def| def.name == "Clouds").unwrap();
+    assert_eq!(
+        patch.own_ways(&passes),
+        [
+            PassWay { pass: 0, node: heavy, way: Way::Smaller { generator } },
+            PassWay { pass: 1, node: neon, way: Way::Chain { effect: effect("Neon"), input: Drawn::Pass(0) } },
+            PassWay { pass: 2, node: bloom, way: Way::Chain { effect: effect("Bloom"), input: Drawn::Pass(1) } },
+        ]
+    );
+    patch.nodes.iter_mut().find(|node| node.id == bloom).unwrap().bypass = true;
+    let passes = patch.passes();
+    assert_eq!(passes, [heavy, neon]);
+    assert_eq!(patch.own_ways(&passes).len(), 2);
+}
+
 /// Nodes wanting a pass past `MOST_PASSES` are named for the editor, the rest are the passes.
 #[test]
 fn passes_past_the_room_are_named() {
