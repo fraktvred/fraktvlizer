@@ -890,7 +890,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "control"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cpal",
  "midir",
@@ -1405,7 +1405,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ab_glyph",
  "gltf",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "fraktvlizer"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "control",
  "cpu-time",
@@ -3338,7 +3338,7 @@ dependencies = [
 
 [[package]]
 name = "output"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "engine",
  "libloading 0.8.9",
