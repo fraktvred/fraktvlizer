@@ -373,6 +373,20 @@ impl Mesh {
 }
 
 impl Slice {
+    /// Corners for the largest rect of its input's shape (`composition`'s pixels, after its quarter
+    /// turns) centred on a screen of `screen` pixels, so the picture keeps its shape: bars, never a stretch.
+    pub fn fitted_corners(&self, composition: (u32, u32), screen: [f32; 2]) -> [[f32; 2]; 4] {
+        let [_, _, w, h] = self.input;
+        let mut aspect = composition.0.max(1) as f32 * w.max(1e-3) / (composition.1.max(1) as f32 * h.max(1e-3));
+        if self.rotate % 2 == 1 {
+            aspect = 1.0 / aspect;
+        }
+        let screen_aspect = screen[0].max(1.0) / screen[1].max(1.0);
+        let (fw, fh) = if aspect < screen_aspect { (aspect / screen_aspect, 1.0) } else { (1.0, screen_aspect / aspect) };
+        let (l, t) = ((1.0 - fw) / 2.0, (1.0 - fh) / 2.0);
+        [[l, t], [l + fw, t], [l + fw, t + fh], [l, t + fh]]
+    }
+
     /// Where the point `(s, t)` of the slice (0..1 across and down) lands on the screen.
     pub fn place(&self, s: f32, t: f32) -> [f32; 2] {
         let [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = self.corners;
@@ -470,6 +484,23 @@ mod tests {
 
     fn near(got: [f32; 2], want: [f32; 2]) {
         assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4, "got {got:?}, want {want:?}");
+    }
+
+    #[test]
+    fn a_fitted_slice_keeps_the_composition_s_shape() {
+        let mut slice = Slice::default();
+        let (portrait, wide) = ((1080, 1350), [1920.0, 1080.0]);
+        let fitted = slice.fitted_corners(portrait, wide);
+        // 0.8 wide on a 16:9 screen is 0.8 / 1.778 = 0.45 of its width, centred
+        near(fitted[0], [0.275, 0.0]);
+        near(fitted[2], [0.725, 1.0]);
+        assert_eq!(slice.fitted_corners((1920, 1080), wide), Slice::default().corners, "same shape fills the screen");
+        slice.rotate = 1;
+        near(slice.fitted_corners((1920, 1080), [1080.0, 1920.0])[2], [1.0, 1.0]);
+        slice.input = [0.0, 0.0, 0.5, 1.0];
+        slice.rotate = 0;
+        // the left half of 16:9 is 8:9 on a square screen
+        near(slice.fitted_corners((1920, 1080), [1080.0, 1080.0])[0], [0.5 / 9.0, 0.0]);
     }
 
     #[test]

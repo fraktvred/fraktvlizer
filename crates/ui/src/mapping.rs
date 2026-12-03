@@ -344,6 +344,8 @@ pub struct OutputEditor {
     drawing: Option<Vec<[f32; 2]>>,
     /// What a slice can show, named from the show (Output reads the show only through this).
     slice_sources: Vec<(output::SliceSource, String)>,
+    /// The composition's size, for slices that keep its shape (`fitted`).
+    composition: (u32, u32),
     /// The output canvas's point handles this frame, each to carry its point's menu.
     handles: Vec<(PointAt, egui::Response)>,
     /// A copied warp, renames in place, folded groups, a drag of the selection or of a selection
@@ -395,6 +397,7 @@ impl Default for OutputEditor {
             typing_point: None,
             drawing: None,
             slice_sources: Vec::new(),
+            composition: (1920, 1080),
             handles: Vec::new(),
             warp_clipboard: None,
             screen_renaming: None,
@@ -442,6 +445,13 @@ impl OutputEditor {
         self.output.as_ref().and_then(|output| output.borrow().size(index))
     }
 
+    /// Corners for `slice` on screen `index` that keep the composition's shape (user, 2026-12-03:
+    /// new and reset slices fit, never stretch). shortcut: a screen with no window yet is taken as
+    /// 16:9, as the canvas does; a display of another shape needs Fit composition once it is open.
+    pub(crate) fn fitted(&self, slice: &Slice, screen: &Screen, index: usize) -> [[f32; 2]; 4] {
+        slice.fitted_corners(self.composition, self.screen_size(screen, index).unwrap_or([1920.0, 1080.0]))
+    }
+
     /// For the status bar; the app shows it after the frame.
     fn say(&mut self, status: Result<String, String>) {
         self.said = Some(status);
@@ -452,6 +462,7 @@ impl OutputEditor {
         // the undo steps are recorded in `frame_ui`, so an Agent answer or a top-bar chip is one too
         self.screen = self.screen.min(setup.screens.len().saturating_sub(1));
         self.slice_sources = slice_sources(show);
+        self.composition = (show.width, show.height);
         self.mapping_keys(ui, setup);
         self.slices_picked.retain(|i| setup.screens.get(self.screen).is_some_and(|screen| *i < screen.slices.len()));
         crate::shell::columns(

@@ -187,6 +187,12 @@ pub const TEXTS: &[Text] = &[
         &[("⌥⌘C", "Copy warp"), ("⌥⌘V", "Paste warp")],
     ),
     (
+        "out-slicefit",
+        "Fit composition",
+        "Sets the corners to the largest box of the slice’s picture shape, centred. Bars at the sides, never a stretch.",
+        &[],
+    ),
+    (
         "out-shape",
         "Shape",
         "Cuts an outline within the corners.\n- *Quad* the corners\n- *Triangle* three points\n- *Ellipse* inside the corners\n- \

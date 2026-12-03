@@ -80,11 +80,21 @@ impl OutputEditor {
         let Some(screen) = setup.screens.get_mut(index) else { return };
         match self.picked {
             Picked::Slice(i) => {
-                if let Some(slice) = screen.slices.get_mut(i) {
-                    let fresh = Slice { name: slice.name.clone(), colour: slice.colour, group: slice.group.clone(), ..Slice::default() };
+                let fits =
+                    screen.slices.get(i).map(|slice| (self.fitted(&Slice::default(), screen, index), self.fitted(slice, screen, index)));
+                if let Some(slice) = screen.slices.get_mut(i)
+                    && let Some((fit_default, fit)) = fits
+                {
+                    let fresh = Slice {
+                        name: slice.name.clone(),
+                        colour: slice.colour,
+                        group: slice.group.clone(),
+                        corners: fit_default,
+                        ..Slice::default()
+                    };
                     let mut changed = slice.clone();
                     let top = ui.cursor().top();
-                    self.slice_properties(ui, &mut changed, &fresh, i, &screen.name);
+                    self.slice_properties(ui, &mut changed, &fresh, fit, i, &screen.name);
                     // the slice's label colour down the edge of everything that is the slice's, as its outline on the canvas
                     let left = ui.max_rect().left();
                     let rail = Rect::from_min_max(Pos2::new(left, top), Pos2::new(left + 3.0, ui.cursor().top()));
@@ -340,8 +350,17 @@ impl OutputEditor {
     }
 
     /// The picked slice: who it is (name, colour, lock, where it sits), then its sections in the
-    /// order its picture travels: Source, Shape and warp, Edge blend, Colour.
-    pub(crate) fn slice_properties(&mut self, ui: &mut Ui, slice: &mut Slice, fresh: &Slice, index: usize, screen: &str) {
+    /// order its picture travels: Source, Shape and warp, Edge blend, Colour. `fit` is its corners
+    /// keeping the composition's shape (`OutputEditor::fitted`).
+    pub(crate) fn slice_properties(
+        &mut self,
+        ui: &mut Ui,
+        slice: &mut Slice,
+        fresh: &Slice,
+        fit: [[f32; 2]; 4],
+        index: usize,
+        screen: &str,
+    ) {
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -468,6 +487,10 @@ impl OutputEditor {
                     && Button::new("Add point").enabled(points.len() < output::MASK_POINTS).show(ui).hint(ui, "out-addpoint").clicked()
                 {
                     output::add_point(points, curved);
+                }
+                let fit_button = Button::new("Fit composition").enabled(slice.corners != fit).width(ui.available_width()).show(ui);
+                if fit_button.hint(ui, "out-slicefit").clicked() {
+                    slice.corners = fit;
                 }
                 let (mut columns, mut rows) = (slice.mesh.columns as f32, slice.mesh.rows as f32);
                 let half = (ui.available_width() - 4.0) / 2.0;

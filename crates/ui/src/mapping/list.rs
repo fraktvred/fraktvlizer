@@ -116,6 +116,7 @@ impl OutputEditor {
             if let Some(kind) = add_send {
                 screen.send_out(kind, SEND_SIZE);
             }
+            screen.slices[0].corners = self.fitted(&screen.slices[0], &screen, setup.screens.len());
             setup.screens.push(screen);
             (self.screen, self.picked) = (setup.screens.len() - 1, Picked::Slice(0));
         }
@@ -139,7 +140,9 @@ impl OutputEditor {
                 if self.editable(setup)
                     && let Some(screen) = setup.screens.get_mut(self.screen) =>
             {
-                screen.slices.push(Slice { name: format!("Slice {}", screen.slices.len() + 1), shape, ..Slice::default() });
+                let mut slice = Slice { name: format!("Slice {}", screen.slices.len() + 1), shape, ..Slice::default() };
+                slice.corners = self.fitted(&slice, screen, self.screen);
+                screen.slices.push(slice);
                 self.picked = Picked::Slice(screen.slices.len() - 1);
             }
             Some(None) if self.editable(setup) => {
@@ -510,6 +513,10 @@ impl OutputEditor {
         let others: Vec<(usize, String)> =
             setup.screens.iter().enumerate().filter(|(i, _)| *i != screen).map(|(i, s)| (i, s.name.clone())).collect();
         let selection = self.selection(setup);
+        let (fit, fit_default) = {
+            let on = &setup.screens[screen];
+            (self.fitted(&on.slices[index], on, screen), self.fitted(&Slice::default(), on, screen))
+        };
         menu::context(response, |ui| {
             let screen_ref = &mut setup.screens[screen];
             if menu::item(ui, "Duplicate", "⌘D", "Copies the slice, slightly offset, on this screen.")
@@ -563,6 +570,11 @@ impl OutputEditor {
                 }
                 None => menu::disabled(ui, "Paste warp", "⌥⌘V", "Copy a warp first."),
             }
+            if menu::item(ui, "Fit composition", "", "Corners to the largest box of its picture's shape, centred: bars, no stretch.")
+                && editable
+            {
+                screen_ref.slices[index].corners = fit;
+            }
             menu::submenu(
                 ui,
                 "Warp preset",
@@ -583,8 +595,15 @@ impl OutputEditor {
                     *Flatten bend* mesh flat, grid kept",
                 |ui| {
                     let slice = &mut screen_ref.slices[index];
-                    if menu::item(ui, "Whole slice", "", "Everything but its name, colour and group.") && editable {
-                        *slice = Slice { name: slice.name.clone(), colour: slice.colour, group: slice.group.clone(), ..Slice::default() };
+                    if menu::item(ui, "Whole slice", "", "Everything but its name, colour and group; it fits the composition.") && editable
+                    {
+                        *slice = Slice {
+                            name: slice.name.clone(),
+                            colour: slice.colour,
+                            group: slice.group.clone(),
+                            corners: fit_default,
+                            ..Slice::default()
+                        };
                     }
                     if menu::item(ui, "Corners", "", "Corners back to the screen's edges.") && editable {
                         slice.corners = Slice::default().corners;
