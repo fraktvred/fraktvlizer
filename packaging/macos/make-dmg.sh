@@ -59,4 +59,5 @@ codesign --verify --strict --verbose=1 "$app"
 rm -f "$out"
 "${DMGBUILD:-dmgbuild}" -s "$here/dmg-settings.py" -D app="$app" -D icon="$app/Contents/Resources/AppIcon.icns" \
   -D background="$here/background.tiff" Fraktvlizer "$out"
-[ "$identity" = - ] || codesign --force --timestamp=none --sign "$identity" "$out"
+# The DMG itself stays unsigned: Gatekeeper refuses to open a downloaded image signed by a
+# certificate it does not trust, while an unsigned one mounts and leaves the question to the app.
