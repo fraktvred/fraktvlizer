@@ -472,7 +472,7 @@ fn composition_in(rect: Rect, show: &Show) -> Rect {
     Rect::from_center_size(rect.center(), size)
 }
 
-const SPEED_TOGGLE: f32 = 30.0;
+const SPEED_TOGGLE: f32 = 40.0;
 
 /// A Speed shortcut lit while Speed reads `at` (as the box shows it, to two places), so moving the
 /// box away unlights it with no state of its own. Clicked off, Speed goes back to 1×.
