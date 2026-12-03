@@ -211,7 +211,8 @@ impl<'a> Button<'a> {
             painter.galley(Pos2::new(x, rect.center().y - galley.size().y / 2.0), galley, fade(colour));
             x += width + gap;
         }
-        if let Some(galley) = key {
+        // laid out still, so a button keeps its width when Map mode comes
+        if let Some(galley) = key.filter(|_| !key_hints_hidden(ui)) {
             x = key_look.paint(painter, galley, x, rect.center().y, fade(colour)) + gap;
         }
         if self.menu {

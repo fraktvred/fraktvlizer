@@ -682,6 +682,7 @@ impl App {
         std::mem::swap(&mut self.lit, &mut self.monitors);
         self.monitors.clear();
         self.taste_remade();
+        crate::widgets::set_map_mode(ui.ctx(), self.map_mode);
         let (program, atlas, pictures, view) = {
             let previews = engine::lock(&self.preview);
             self.fps.clone_from(&previews.fps);

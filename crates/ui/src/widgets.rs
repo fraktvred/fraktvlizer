@@ -76,6 +76,39 @@ pub enum KeyLook {
     Tint,
 }
 
+fn map_mode_id() -> egui::Id {
+    egui::Id::unique("map mode shows badges")
+}
+
+/// Set once a frame: in Map mode each control's mapping shows as a badge on its right edge, so a
+/// control's own key hint steps aside there and no key reads twice ("Blackout B [B]").
+pub fn set_map_mode(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|data| data.insert_temp(map_mode_id(), on));
+}
+
+pub fn key_hints_hidden(ui: &Ui) -> bool {
+    ui.data(|data| data.get_temp(map_mode_id())).unwrap_or(false)
+}
+
+/// A Map mode badge: the source a control is mapped to, inside its right edge, in the key hints'
+/// font and pill, filled `focus()`. Every mappable control gets it in the same place; a control
+/// too narrow for its label and the badge gets the badge over its middle.
+pub fn map_badge(painter: &egui::Painter, rect: Rect, text: &str) {
+    let galley = painter.layout_no_wrap(text.to_string(), key_font(), GROUND);
+    let size = Vec2::new(galley.size().x + 10.0, 16.0);
+    let centre = if rect.width() < size.x + 24.0 {
+        rect.center()
+    } else if rect.height() > 2.0 * ROW {
+        // a clip slot: its top right, clear of the name along its foot
+        Pos2::new(rect.right() - 4.0 - size.x / 2.0, rect.top() + 4.0 + size.y / 2.0)
+    } else {
+        Pos2::new(rect.right() - 4.0 - size.x / 2.0, rect.center().y)
+    };
+    let pill = Rect::from_center_size(centre, size);
+    painter.rect_filled(pill, 3.0, focus());
+    painter.galley(pill.center() - galley.size() / 2.0, galley, GROUND);
+}
+
 /// The keys' font: Inter, which has ⌘ ⌥ ⌃ (Geist Mono has not), a step under the 12 px label.
 pub fn key_font() -> egui::FontId {
     body(10.5)

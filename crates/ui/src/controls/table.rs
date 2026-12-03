@@ -761,17 +761,7 @@ impl App {
             painter.rect_stroke(rect, 0.0, Stroke::new(1.0, focus().gamma_multiply(0.45)), egui::StrokeKind::Inside);
         }
         if let Some(badge) = &badge {
-            let galley = painter.layout_no_wrap(badge.clone(), mono_medium(TYPE_TAG), GROUND);
-            // on a small button the badge sits on its corner, outside, so the label stays readable
-            let outside = rect.width() < 80.0 && rect.height() <= ROW;
-            let at = if outside {
-                Pos2::new(rect.right() - galley.size().x - 4.0, rect.top() - 6.0)
-            } else {
-                Pos2::new(rect.right() - galley.size().x - 10.0, rect.top() + 2.0)
-            };
-            let chip = Rect::from_min_size(at, galley.size() + Vec2::new(8.0, 0.0));
-            painter.rect_filled(chip, 0.0, focus());
-            painter.galley(chip.min + Vec2::new(4.0, 0.0), galley, GROUND);
+            crate::widgets::map_badge(painter, rect, badge.trim());
         }
         crate::widgets::reachable(ui, &response, || {
             egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Map {}", target.label(show)))

@@ -42,7 +42,9 @@ fn blackout_at_rest(ui: &mut Ui) -> egui::Response {
     let left = rect.center().x - (text.size().x + gap + look.width(&key)) / 2.0;
     let key_left = left + text.size().x + gap;
     painter.galley(Pos2::new(left, rect.center().y - text.size().y / 2.0), text, ORANGE);
-    look.paint(painter, key, key_left, rect.center().y, ORANGE);
+    if !crate::widgets::key_hints_hidden(ui) {
+        look.paint(painter, key, key_left, rect.center().y, ORANGE);
+    }
     reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, "Blackout"));
     response
 }
@@ -167,8 +169,12 @@ impl App {
             }
             if crowd < Crowd::Tap {
                 // in Auto a tap only places the bar's first beat, so the button is named for that
-                let tap =
-                    if auto { Button::new("Downbeat").show(ui).hint(ui, "tap-bar") } else { Button::new("Tap").show(ui).hint(ui, "tap") };
+                // its built-in key shown as Blackout's is; in Map mode the badge takes that room
+                let tap = if auto {
+                    Button::new("Downbeat").key("T").show(ui).hint(ui, "tap-bar")
+                } else {
+                    Button::new("Tap").key("T").show(ui).hint(ui, "tap")
+                };
                 if !self.map_spot(ui, tap.rect, crate::controls::Target::Tap, show) && tap.clicked() {
                     engine::lock(&self.tempo).tap(now);
                 }
@@ -335,7 +341,12 @@ impl App {
             (tabs.iter().map(|(name, _)| button(name) - gap).sum::<f32>() + gap, Crowd::Tabs),
             (92.0 + gap + button("Auto"), Crowd::Tempo),
             (
-                button(if auto { "Downbeat" } else { "Tap" }) + engine::beats_per_bar() as f32 * 13.0 - 3.0
+                // its key "T" as `Button` lays a Tint key out: 10 px of pill and a 6 px gap
+                button(if auto { "Downbeat" } else { "Tap" })
+                    + width("T", crate::widgets::key_font())
+                    + 16.0
+                    + engine::beats_per_bar() as f32 * 13.0
+                    - 3.0
                     + gap
                     + width("00000000", mono(11.0))
                     + gap,
