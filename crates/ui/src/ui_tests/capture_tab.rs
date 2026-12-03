@@ -112,7 +112,9 @@ fn next_records_its_seconds_and_last_asks_the_replay_buffer() {
 #[test]
 fn a_social_format_sets_the_size_the_recorder_gets() {
     let (mut harness, folder) = capture_app("format");
-    assert_eq!(harness.state().prefs.capture.size, (1080, 1920), "Reel / Story to start with");
+    let shown = &harness.state().edits.published.0;
+    let show = (shown.width, shown.height);
+    assert_eq!(harness.state().prefs.capture.size, show, "the composition's own size to start with");
     for (name, size) in [("Square", (1080, 1080)), ("YouTube", (1920, 1080)), ("Post", (1080, 1350))] {
         click_label(&mut harness, name);
         assert_eq!(harness.state().prefs.capture.size, size, "{name}");

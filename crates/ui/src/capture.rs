@@ -127,8 +127,9 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
-            frame: 0,
-            size: PRESETS[0].size,
+            // the composition as it is until a social frame is picked (user, 2026-12-03)
+            frame: COMPOSITION,
+            size: PRESETS[COMPOSITION].size,
             turn: Turn::None,
             pan: 0.5,
             format: Format::H264,
@@ -555,7 +556,7 @@ mod tests {
         prefs.follow_composition((1920, 1080));
         assert_eq!(prefs.size, (1080, 1920));
         assert_eq!(prefs.framing(false).frame((1920, 1080)), [0.0, 0.0, 1080.0, 1920.0], "nothing cut off");
-        let mut other = Prefs::default();
+        let mut other = Prefs { frame: 0, size: PRESETS[0].size, ..Prefs::default() };
         other.follow_composition((1920, 1080));
         assert_eq!(other.size, PRESETS[0].size, "other frames keep their own shape");
     }
