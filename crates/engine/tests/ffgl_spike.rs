@@ -43,6 +43,7 @@ const GL_DRAW_FRAMEBUFFER: GLenum = 0x8CA9;
 const GL_COLOR_ATTACHMENT0: GLenum = 0x8CE0;
 const GL_FRAMEBUFFER_COMPLETE: GLenum = 0x8CD5;
 const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
+const GL_FLOAT: GLenum = 0x1406;
 
 const CGL_ACCELERATED: i32 = 73;
 const CGL_OPENGL_PROFILE: i32 = 99;
@@ -105,6 +106,7 @@ unsafe extern "C" {
     fn glViewport(x: GLint, y: GLint, width: GLsizei, height: GLsizei);
     fn glFlush();
     fn glFinish();
+    fn glReadPixels(x: GLint, y: GLint, width: GLsizei, height: GLsizei, format: GLenum, kind: GLenum, pixels: *mut c_void);
 }
 
 // --- FFGL 2's host side, as `FFGL.h` declares it ---
@@ -583,7 +585,9 @@ fn summary(name: &str, times: &mut [Duration]) -> String {
 #[ignore]
 fn an_ffgl_effect_runs_on_wgpu_frames() {
     let bundle = std::env::var_os("FRAKTVLIZER_FFGL").expect("FRAKTVLIZER_FFGL names an FFGL effect's .bundle (AddSubtract)");
-    let (width, height) = (3840, 2160);
+    // `FRAKTVLIZER_FFGL_SIZE=1280x720` shows how the cost follows the pixels
+    let size = std::env::var("FRAKTVLIZER_FFGL_SIZE").unwrap_or_else(|_| "3840x2160".into());
+    let (width, height) = size.split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).expect("a size as 1280x720");
     let gpu = engine::Gpu::open();
     println!("GPU {}", gpu.adapter.get_info().name);
     let context = gl_context();
@@ -604,6 +608,19 @@ fn an_ffgl_effect_runs_on_wgpu_frames() {
             frame(&gpu, &plugin, &sources[k], &shared_in, &shared_out, plugin_in, plugin_out, &result, finish);
             gl_ok("a frame");
             check(&read(&gpu, &result), width, height, k, how);
+            // the plugin sees the picture upright: OpenGL's row 0 is the bottom
+            let mut bottom_left = [0f32; 4];
+            // SAFETY: the context is current; one RGBA float pixel fits
+            unsafe {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, plugin_in.1);
+                glReadPixels(0, 0, 1, 1, GL_RGBA, GL_FLOAT, bottom_left.as_mut_ptr().cast());
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            }
+            let want = colours(k)[1];
+            assert!(
+                bottom_left.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01),
+                "plugin's row 0 is {bottom_left:?}, not the bottom {want:?}"
+            );
         }
         let mut times: [Vec<Duration>; 4] = Default::default();
         for i in 0..300 {
@@ -612,6 +629,10 @@ fn an_ffgl_effect_runs_on_wgpu_frames() {
             times[0].push(start.elapsed());
             for (into, part) in times[1..].iter_mut().zip(parts) {
                 into.push(part);
+            }
+            // checked outside the timed span, so flushing alone is checked under load too
+            if i % 25 == 0 {
+                check(&read(&gpu, &result), width, height, i % PICTURES, how);
             }
         }
         println!("{how} at {width}×{height}, 300 frames:");
