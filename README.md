@@ -98,6 +98,99 @@ sudo apt-get install pkg-config libasound2-dev libudev-dev libwayland-dev libxkb
 
 Built with AI agents, steered and tried by hand. See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 
+## ❓ FAQ
+
+<details>
+<summary><b>Is it free?</b></summary>
+
+Yes. Fraktvlizer is open source under the GPL-3.0-or-later, with no paid tier, no watermark and no account.
+</details>
+
+<details>
+<summary><b>What GPU do I need?</b></summary>
+
+Any GPU with Metal, Vulkan or DirectX 12. Some generators are heavy; Settings › Benchmark measures every generator and effect on your machine, and Jam and Autopilot then leave out the ones that would drop frames.
+</details>
+
+<details>
+<summary><b>Which video formats can I play?</b></summary>
+
+Anything ffmpeg plays. HAP (including HAP Q Alpha and HAP R) is read natively and decoded on the GPU, so it's the format of choice for many clips at once.
+</details>
+
+<details>
+<summary><b>How does Jam work?</b></summary>
+
+Jam sits beside Classic at the right of Perform's deck strip. It shows eight tiles, each the look you're jamming on with one thing changed: its **source**, its **effects**, its **shape** or its **motion**, two tiles for each vibe (Drop, Build, Chill, Breakdown). Click a tile and it comes in through the layer's transition, and the next eight are built from it.
+
+**What you jam on.** When you switch from Classic to Jam:
+1. the clip you picked in Classic, if it's a generator clip;
+2. if Jam can't vary the picked clip (a video, an effect clip), that clip keeps playing and Jam takes the nearest layer below it that plays a generator;
+3. otherwise the generator clip the selected layer plays;
+4. otherwise the deck's newest Jam clip;
+5. otherwise a new Jam clip.
+
+**On an empty layer** the tiles start from the last look you jammed on that layer, else your newest favourite, else the source armed in the browser.
+
+**Your deck stays safe.** A pick never overwrites a clip you prepared: it lands in the layer's first empty slot as a clip named "Jam", and later picks replace that one. Press **Keep** to freeze it; the next pick starts "Jam 2".
+
+**Steering it.** Reroll for eight new tiles, Back (⌘Z) for the last eight, right-click a tile to hold it, vote a tile up or down (down swaps it for a new one), turn up Heat for bolder changes, lock what must stay, or press a vibe to get all eight in that vibe.
+
+**How it learns your taste.** Everything you do in Jam is remembered: what you picked, what you passed over and rerolled, your votes, your favourites and how long a pick kept playing. After about 20 choices it starts to steer: of two possible tiles for each place, it leans towards the one you're likelier to pick, while still showing some surprises. Settings › Jam lists what it has learnt in words and lets you unlearn any of it. All of it stays on your computer.
+</details>
+
+<details>
+<summary><b>I built a 3D scene. How do I get it on screen?</b></summary>
+
+A 3D source lives in the show, not on a layer, so it plays once a clip plays it. Either:
+- in **Perform**, open the **3D** folder in the browser and drag the source onto a slot, then fire that clip like any other; or
+- in the **3D** tab, use **Add to layer** (in the source's menu or the View strip) to put it on a layer straight away.
+
+A model file dropped onto a slot is imported and plays there in one go. Several clips can play the same source: edit it in the 3D tab and every clip follows. **In composition** in the 3D tab shows it as the output does, and a 3D clip's inspector has **Edit in 3D** to jump back.
+</details>
+
+<details>
+<summary><b>Does my MIDI controller work?</b></summary>
+
+Any MIDI or OSC controller works: press Learn, move a knob, done. Values are sent back so motorised faders and LEDs follow. The lights desk has ready layouts for Launchpad and APC, and a lighting desk can drive it over DMX.
+</details>
+
+<details>
+<summary><b>Can I send the picture to Resolume, OBS or TouchDesigner?</b></summary>
+
+Yes: every screen can go out over NDI®, Syphon (macOS) or Spout (Windows). Taking those in as a source is not built yet.
+</details>
+
+<details>
+<summary><b>Does it sync to the DJ?</b></summary>
+
+It listens: auto tempo, kick and hats detection and audio bands come from any audio input, and Autopilot changes looks on the music's phrases. Tap tempo is always there. Ableton Link is not supported yet.
+</details>
+
+<details>
+<summary><b>Does the phone remote need an app or internet?</b></summary>
+
+Neither. Scan the QR code in the app and the remote opens in your phone's browser over the local network.
+</details>
+
+<details>
+<summary><b>Do I need an API key for the Agent?</b></summary>
+
+No. The Agent goes through the Claude Code program signed in on your machine. It's optional; everything else works without it.
+</details>
+
+<details>
+<summary><b>macOS says the app is damaged. What now?</b></summary>
+
+The builds aren't signed yet. Run `xattr -dr com.apple.quarantine .` in the unpacked folder once, then start it again.
+</details>
+
+<details>
+<summary><b>It crashed. Where's the log?</b></summary>
+
+`crash.log` in the settings folder: `~/Library/Application Support/fraktvlizer` (macOS), `%APPDATA%\fraktvlizer` (Windows), `~/.config/fraktvlizer` (Linux). Attach it to a [bug report](https://github.com/fraktvred/fraktvlizer/issues/new/choose).
+</details>
+
 ## 📄 Licence
 
 [GPL-3.0-or-later](LICENSE).
