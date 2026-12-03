@@ -42,7 +42,8 @@ pub(crate) fn composition_panel(
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             // the strobe's speed sits here, not in a row of its own: the dock has room for no more rows
-            let third = (ui.available_width() - 10.0) / 3.0;
+            // the ×2 / ×½ toggles share the row too, each SPEED_TOGGLE wide after a 5 px gap
+            let third = (ui.available_width() - 10.0 - 2.0 * (SPEED_TOGGLE + 5.0)) / 3.0;
             let strobe_reading = engine::EFFECTS.iter().find(|def| def.name == "Strobe").map(|def| def.reading(0));
             let (opacity, speed, strobe_rate) = ui
                 .horizontal(|ui| {
@@ -58,7 +59,16 @@ pub(crate) fn composition_panel(
                             .percent()
                             .show(ui, third)
                             .hint(ui, "master"),
-                        Value::new("Speed", &mut show.master.speed, 0.0..=2.0).default(1.0).suffix("×").show(ui, third).hint(ui, "speed"),
+                        {
+                            let speed = Value::new("Speed", &mut show.master.speed, 0.0..=2.0)
+                                .default(1.0)
+                                .suffix("×")
+                                .show(ui, third)
+                                .hint(ui, "speed");
+                            speed_toggle(ui, &mut show.master.speed, "×2", 2.0, "speed-double");
+                            speed_toggle(ui, &mut show.master.speed, "×½", 0.5, "speed-half");
+                            speed
+                        },
                         rate.show(ui, third).hint(ui, "strobe-rate"),
                     )
                 })
@@ -460,4 +470,15 @@ fn composition_in(rect: Rect, show: &Show) -> Rect {
         Vec2::new(rect.height() * aspect, rect.height())
     };
     Rect::from_center_size(rect.center(), size)
+}
+
+const SPEED_TOGGLE: f32 = 30.0;
+
+/// A Speed shortcut lit while Speed reads `at` (as the box shows it, to two places), so moving the
+/// box away unlights it with no state of its own. Clicked off, Speed goes back to 1×.
+fn speed_toggle(ui: &mut Ui, speed: &mut f32, label: &str, at: f32, hint: &str) {
+    let lit = (*speed - at).abs() < 0.005;
+    if Button::new(label).toggle(lit).width(SPEED_TOGGLE).show(ui).hint(ui, hint).clicked() {
+        *speed = if lit { 1.0 } else { at };
+    }
 }

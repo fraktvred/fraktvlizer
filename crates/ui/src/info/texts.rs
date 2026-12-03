@@ -382,6 +382,8 @@ pub const TEXTS: &[Text] = &[
         "How fast every generator runs; 1.00× is normal. Videos keep their own speed.",
         &[("Double-click", "Reset")],
     ),
+    ("speed-double", "Double speed", "Sets Composition speed to 2×. Lit while it is there; off goes back to 1×.", &[("Click", "Switch")]),
+    ("speed-half", "Half speed", "Sets Composition speed to ½×. Lit while it is there; off goes back to 1×.", &[("Click", "Switch")]),
     (
         "comp",
         "Composition settings",
@@ -1315,6 +1317,8 @@ pub const CHANGES_OUTPUT: &[&str] = &[
     "opacity",
     "master",
     "speed",
+    "speed-double",
+    "speed-half",
     "blackout",
     "strobe",
     "strobe-rate",
