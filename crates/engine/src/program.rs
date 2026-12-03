@@ -117,11 +117,37 @@ fn only_a_batch_file(name: &str, path: Option<&OsStr>) -> bool {
     path.is_some_and(|path| std::env::split_paths(path).any(|dir| dir.join(format!("{name}.cmd")).is_file()))
 }
 
+/// Where Claude Code's installer, Homebrew and MacPorts put programs on a Mac. An app opened from
+/// Finder or the Dock gets only `/usr/bin:/bin:/usr/sbin:/sbin`, so without these the Agent's
+/// `claude` (and the `node` an npm install of it runs on) is not found.
+const MAC_PROGRAM_FOLDERS: [&str; 4] = ["~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+
+/// `path` (a PATH value) with each of `MAC_PROGRAM_FOLDERS` it lacks added at its end, so a
+/// program the PATH already finds stays the one started.
+fn widened(path: Option<&OsStr>, home: Option<&OsStr>) -> OsString {
+    let mut folders: Vec<PathBuf> = path.map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    for folder in MAC_PROGRAM_FOLDERS {
+        let folder = match (folder.strip_prefix("~/"), home) {
+            (Some(rest), Some(home)) => Path::new(home).join(rest),
+            (Some(_), None) => continue,
+            (None, _) => PathBuf::from(folder),
+        };
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    std::env::join_paths(folders).unwrap_or_else(|_| path.unwrap_or_default().to_os_string())
+}
+
 /// The one `Command::new` of the app.
 #[allow(clippy::disallowed_methods)]
 #[cfg_attr(not(windows), allow(unused_mut))]
 fn new(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
+    // Command looks a bare name up on the PATH it is given, so this also finds `claude` itself
+    if cfg!(target_os = "macos") {
+        command.env("PATH", widened(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").as_deref()));
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -152,6 +178,15 @@ mod tests {
         std::fs::write(&bundled, b"").unwrap();
         assert_eq!(located("ffmpeg", Some(&dir)), bundled.into_os_string());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_finder_path_is_widened_and_a_shell_path_keeps_its_order() {
+        let finder = widened(Some(OsStr::new("/usr/bin:/bin")), Some(OsStr::new("/Users/vj")));
+        assert_eq!(finder, OsString::from("/usr/bin:/bin:/Users/vj/.local/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"));
+        let shell = widened(Some(OsStr::new("/opt/homebrew/bin:/usr/bin")), None);
+        assert_eq!(shell, OsString::from("/opt/homebrew/bin:/usr/bin:/usr/local/bin:/opt/local/bin"));
     }
 
     #[test]
