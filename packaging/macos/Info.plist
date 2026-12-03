@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- make-dmg.sh writes the version in for VERSION. The usage texts are what macOS shows when it
+     asks for each permission; without them a bundled app is refused the camera and audio. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Fraktvlizer</string>
+	<key>CFBundleDisplayName</key>
+	<string>Fraktvlizer</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.fraktvred.fraktvlizer</string>
+	<key>CFBundleExecutable</key>
+	<string>fraktvlizer</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>VERSION</string>
+	<key>CFBundleVersion</key>
+	<string>VERSION</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Fraktvlizer plays the camera as a source in your visuals.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Fraktvlizer listens to the music to move the visuals on the beat.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Fraktvlizer listens to the Mac's own sound (System audio) to move the visuals on the beat.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Fraktvlizer sends DMX to lights (Art-Net, sACN), talks OSC, sends NDI and serves the phone remote.</string>
+</dict>
+</plist>

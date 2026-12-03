@@ -65,11 +65,13 @@ Clips and generators on a grid, a node patch for your own looks, and the screens
 
 Grab the build for **macOS (Apple Silicon)**, **Windows x64** or **Linux x64** from the [latest release](https://github.com/fraktvred/fraktvlizer/releases/latest). ffmpeg ships in the archive; keep it beside the program.
 
-> [!NOTE]
-> The macOS build is not signed. Clear the quarantine once, in the unpacked folder:
-> ```sh
-> xattr -dr com.apple.quarantine .
-> ```
+**macOS:** open the `.dmg` and drag Fraktvlizer to Applications. The app isn't notarised by Apple, so the first open says Apple could not verify it: click Done, then **System Settings › Privacy & Security › Open Anyway**. Only once. Or install it in one line, with no question at all:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fraktvred/fraktvlizer/main/packaging/macos/install.sh | sh
+```
+
+Run the same line again to update.
 
 **Needs:** a GPU with Metal, Vulkan or DirectX 12. Optional: a microphone for audio-reactive looks, [Claude Code](https://claude.com/claude-code) for the Agent.
 
@@ -180,9 +182,9 @@ No. The Agent goes through the Claude Code program signed in on your machine. It
 </details>
 
 <details>
-<summary><b>macOS says the app is damaged. What now?</b></summary>
+<summary><b>macOS won't open the app. What now?</b></summary>
 
-The builds aren't signed yet. Run `xattr -dr com.apple.quarantine .` in the unpacked folder once, then start it again.
+The app isn't notarised by Apple. After the first try, open **System Settings › Privacy & Security** and click **Open Anyway**; macOS remembers it. The [one-line install](#-download) skips the question. With an older build (1.0.0, a `.tar.gz`), run `xattr -dr com.apple.quarantine .` in the unpacked folder instead.
 </details>
 
 <details>

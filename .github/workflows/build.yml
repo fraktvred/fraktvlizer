@@ -4,6 +4,10 @@
 # Each archive bundles ffmpeg (video clips and the camera), next to the app, where `video::tool`
 # looks first. Pinned to one version with its checksum; to update, change the three `ffmpeg_*`
 # entries and `FFMPEG_VERSION` together (see "Releases" in CLAUDE.md).
+#
+# macOS ships as Fraktvlizer.app in a drag-to-Applications DMG (`packaging/macos/make-dmg.sh`),
+# signed with the project's self-made certificate from the MACOS_CERTIFICATE and
+# MACOS_CERTIFICATE_PASSWORD secrets, or ad hoc without them (forks).
 name: Build
 
 on:
@@ -23,7 +27,7 @@ jobs:
           - os: macos-latest
             name: macos-arm64
             exe: fraktvlizer
-            archive: tar.gz
+            archive: dmg
             # Martin Riedl's static builds (GPL v3), versioned URLs
             ffmpeg_url: https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffmpeg.zip
             ffmpeg_sha256: c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924
@@ -90,7 +94,7 @@ jobs:
           "package/$name" -hide_banner -version | head -n 1
       # Syphon (macOS): Syphon.framework built from source at a pinned commit (its one prebuilt release,
       # from 2019, has no Metal server), beside the app, where `send/syphon.rs` looks; its BSD-3 licence
-      # goes with it. Ad-hoc signed like the app, or arm64 refuses to load it.
+      # goes with it. make-dmg.sh signs it with the app.
       - name: Syphon
         if: runner.os == 'macOS'
         shell: bash
@@ -103,8 +107,44 @@ jobs:
             ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/syphon-build" build > syphon-build.log \
             || { tail -n 50 syphon-build.log; exit 1; }
           cp -R syphon-build/Release/Syphon.framework package/
-          codesign --force --sign - package/Syphon.framework
           cp syphon-src/License.txt package/SYPHON-LICENSE.txt
+      # dmgbuild 1.6.7 or later: Finder on macOS 26.2+ shows no background for the bookmark older ones write
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+      - name: DMG tools
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install -q dmgbuild==1.6.7
+          echo "DMGBUILD=$RUNNER_TEMP/dmgbuild/bin/dmgbuild" >> "$GITHUB_ENV"
+      # The self-made certificate, in a keychain of its own on the search list, picked by its SHA-1
+      # (codesign won't take an untrusted certificate by name). Gatekeeper still asks at the first
+      # open; the stable signature keeps the camera and audio permissions across updates.
+      - name: Signing certificate
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::No MACOS_CERTIFICATE secret: the app is signed ad hoc"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo "SIGN_IDENTITY=$(security find-certificate -a -Z "$keychain" | awk '/SHA-1/ { print $3; exit }')" >> "$GITHUB_ENV"
       - name: Package
         shell: bash
         run: |
@@ -121,6 +161,8 @@ jobs:
           # archived here, not by upload-artifact, which drops the executable bit on macOS and Linux
           if [ "${{ matrix.archive }}" = zip ]; then
             (cd package && 7z a "../dist/fraktvlizer-$VERSION-${{ matrix.name }}.zip" . > /dev/null)
+          elif [ "${{ matrix.archive }}" = dmg ]; then
+            packaging/macos/make-dmg.sh package "$VERSION" "dist/fraktvlizer-$VERSION-${{ matrix.name }}.dmg"
           else
             tar -czf "dist/fraktvlizer-$VERSION-${{ matrix.name }}.tar.gz" -C package .
           fi

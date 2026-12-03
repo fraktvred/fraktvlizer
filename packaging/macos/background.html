@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  The DMG window's background in the Console look (crates/ui/src/style.rs tokens, the app's own
+  fonts): flat panels, 22 px rows, the accent only on what is picked and on the patch wire from
+  the app to Applications. Rendered by make-background.sh into background.tiff; Finder draws the
+  two icons and their names on top, at the places dmg-settings.py gives (icon centres 160,180 and
+  480,180). Finder draws the names black over a background picture (seen in Dark appearance), so
+  each sits on a light tag sized to it. The window's content is 400 high under macOS 26's title bar; the
+  20 px of ground below the status row covers Macs whose title bar is shorter.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Inter; src: url(../../crates/ui/fonts/Inter-Regular.ttf); }
+  @font-face { font-family: Inter; font-weight: 500; src: url(../../crates/ui/fonts/Inter-Medium.ttf); }
+  @font-face { font-family: Geist Mono; src: url(../../crates/ui/fonts/GeistMono-Regular.ttf); }
+  @font-face { font-family: Russo One; src: url(../../crates/ui/fonts/RussoOne-Regular.ttf); }
+  :root {
+    --ground: #0e1116; --panel: #14181f; --control: #1b1f27; --raised: #252a34;
+    --fg: #f8f5f2; --dim: #c9c4be; --mute: #9a948e; --faint: #85807a;
+    --line: rgba(255, 255, 255, 0.08); --line-strong: rgba(255, 255, 255, 0.16);
+    --focus: #8a6cff; --orange: #ff9e66;
+  }
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 640px; height: 420px; overflow: hidden; }
+  body {
+    background: var(--ground); color: var(--dim); position: relative;
+    font: 11px/1 Inter, sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: Geist Mono, monospace; }
+
+  /* the patch editor's canvas */
+  .canvas {
+    position: absolute; inset: 30px 0 42px 0;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.07) 1px, transparent 1.4px) 0 0 / 16px 16px;
+  }
+
+  .top {
+    position: absolute; top: 0; left: 0; right: 0; height: 30px; background: var(--panel);
+    border-bottom: 1px solid var(--line); display: flex; align-items: stretch; padding-left: 14px;
+  }
+  .wordmark { font: 13px/30px "Russo One"; color: var(--fg); letter-spacing: 0.04em; margin-right: 16px; }
+  .tab { display: flex; align-items: center; padding: 0 12px; color: var(--mute); }
+  .tab.picked { background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--focus); }
+  .top .right { margin-left: auto; padding-right: 14px; display: flex; align-items: center; color: var(--faint); font-size: 10px; }
+
+  /* Finder puts each icon in the middle of a panel and its name on the panel's light row */
+  .panel {
+    position: absolute; top: 76px; width: 176px; height: 212px; background: var(--panel);
+    border: 1px solid var(--line-strong); border-radius: 3px;
+  }
+  .panel.left { left: 72px; }
+  .panel.right { left: 392px; }
+  .panel .head {
+    height: 22px; background: var(--control); border-bottom: 1px solid var(--line); border-radius: 3px 3px 0 0;
+    display: flex; align-items: center; padding: 0 8px; color: var(--mute); font-weight: 500;
+  }
+  /* sized to Finder's 12 pt names ("Fraktvlizer" 59 pt, "Applications" 69 pt) plus 10 a side */
+  .panel .name { position: absolute; top: 177px; height: 18px; border-radius: 3px; background: #e9e5e0; }
+
+  .port { position: absolute; top: 176px; width: 8px; height: 8px; border-radius: 50%; background: var(--focus); }
+  .port.out { left: 244px; }
+  .port.in { left: 388px; }
+  .wire { position: absolute; left: 252px; top: 179px; width: 136px; height: 2px; background: var(--focus); }
+  .hint { position: absolute; left: 252px; width: 136px; top: 160px; text-align: center; color: var(--faint); font-size: 10px; }
+
+  .status {
+    position: absolute; bottom: 20px; left: 0; right: 0; height: 22px; background: var(--panel);
+    border-top: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--mute);
+  }
+  .status .warn { width: 6px; height: 6px; border-radius: 50%; background: var(--orange); margin-right: 2px; }
+  .status b { color: var(--dim); font-weight: 400; }
+  .status .sep { color: var(--faint); }
+</style>
+</head>
+<body>
+  <div class="canvas"></div>
+
+  <div class="top">
+    <div class="wordmark">FRAKTVLIZER</div>
+    <div class="tab picked">Drag to Applications</div>
+    <div class="tab">First open</div>
+    <div class="right mono">macOS · Apple Silicon</div>
+  </div>
+
+  <div class="panel left"><div class="head">App</div><div class="name" style="left: 47px; width: 80px"></div></div>
+  <div class="panel right"><div class="head">Applications</div><div class="name" style="left: 42px; width: 90px"></div></div>
+
+  <div class="hint mono">drag</div>
+  <div class="port out"></div>
+  <div class="wire"></div>
+  <div class="port in"></div>
+
+  <div class="status">
+    <span class="warn"></span>First open:<b>System Settings</b><span class="sep">›</span><b>Privacy &amp; Security</b><span class="sep">›</span><b>Open Anyway</b>
+  </div>
+</body>
+</html>
