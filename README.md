@@ -1,73 +1,117 @@
-# Fraktvlizer
+<div align="center">
 
-A desktop VJ application for playing live visuals at raves: quick to play like a clip launcher, with a node-based patch editor for building your own effects and a full output-mapping stage for projectors and LED walls. Written in Rust on wgpu and egui.
+<h1><img src=".github/readme/logo.png" width="112" alt="Fraktvlizer icon"><br>Fraktvlizer</h1>
 
-**Status:** 1.0. Everything below is built, tried and tested: played on projectors and second displays, with MIDI controllers, cameras and DMX lights. It runs on macOS, Windows and Linux.
+**Live visuals for raves. Fast to play, deep to build, ready for any venue.**
 
-## What it does
+Clips and generators on a grid, a node patch for your own looks, and the screens and the DMX lights, all from one laptop.
 
-- **Perform:** a deck of layers and columns of clips. 85 built-in generators (tunnels, fractals, simulations, particles, fluid), 92 effects, your own shaders, text, countdowns, images and image folders, video (HAP read natively, everything else through ffmpeg) and live camera input; effect chains per clip, layer, group and composition, 11 blend modes, transitions, an A/B crossfader, layer groups, multiple decks and optional HDR.
-- **Jam and Autopilot:** Jam offers eight variations of the current look and learns your taste from what you pick; Autopilot plays Jam or the deck by itself, changing on the music's phrases.
-- **3D:** shared 3D sources any clip can play: common shapes, imported `.glb`, `.gltf` and `.obj` models (with their animations), 3D text, extruded SVG and generative forms. Stack presets on a source to animate, deform, clone, surface and light it, add post-processing (glow, lens, graphic and motion looks), or let 3D Jam offer eight variations to pick from. FBX and skinned models are not supported yet.
-- **Patch:** a node graph that compiles to shaders, with live recompile, your own WGSL shader nodes, colour ramps, memory nodes (feedback, trails), image, video and 3D object nodes, A/B snapshots, per-node previews and ready-made templates. Generator clips open as a patch to take apart.
-- **Output:** one or more screens with slices (quad, triangle, ellipse, polygon), perspective and mesh warp, edge blend, masks, per-slice colour, test pattern and editing directly on the projector. Screens can also be sent to other programs over NDI®, Syphon (macOS) or Spout (Windows).
-- **Lights:** DMX fixtures pixel-mapped from the picture and sent over Art-Net, sACN or an Enttec USB interface, with a fixture library and Open Fixture Library import, and a lights desk: groups, colour / position / beam presets, chases, moves and pads to play live, with ready layouts for Launchpad and APC controllers.
-- **Control:** tap and automatic tempo, audio bands, kick and hats detection, a spectrum, LFOs and envelopes that drive any parameter; MIDI, OSC, DMX-in and keyboard mappings with Learn and a Map mode, and values sent back to the controller.
-- **Phone remote:** a web page on the local network, paired by QR code, to play Jam, tweak the picked clip and tap the tempo from a phone. No app to install.
-- **Capture:** record takes, the next or the last 15 / 30 / 60 seconds, and stills, framed for common social formats.
-- **Agent:** a chat pane that lets Claude edit the show, through the Claude Code program on your machine (no API key).
+[![Release](https://img.shields.io/github/v/release/fraktvred/fraktvlizer?style=flat-square&color=470ff4)](https://github.com/fraktvred/fraktvlizer/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/fraktvred/fraktvlizer/total?style=flat-square&color=8a6cff)](https://github.com/fraktvred/fraktvlizer/releases)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square)](#-download)
+[![Rust](https://img.shields.io/badge/rust-wgpu%20%2B%20egui-orange?style=flat-square&logo=rust)](https://www.rust-lang.org)
+[![Stars](https://img.shields.io/github/stars/fraktvred/fraktvlizer?style=flat-square&color=ff9e66)](https://github.com/fraktvred/fraktvlizer/stargazers)
 
-## Download
+[**Download**](https://github.com/fraktvred/fraktvlizer/releases/latest) · [Features](#-features) · [Build](#-build-from-source) · [Contributing](CONTRIBUTING.md)
 
-Builds for macOS (Apple Silicon), Windows x64 and Linux x64 are attached to each [release](https://github.com/fraktvred/fraktvlizer/releases). Each archive holds the program and a copy of [ffmpeg](https://ffmpeg.org) beside it (for video clips and the camera; see `FFMPEG.txt` in the archive). Keep the two in the same folder.
+<img src=".github/readme/looks.webp" width="100%" alt="Four generators playing: Swarm, Net, Laser room, Truchet">
 
-On macOS the builds are not signed, so clear the download quarantine of the folder before the first start:
+</div>
 
-```sh
-xattr -dr com.apple.quarantine .
-```
+## ✨ Features
 
-## Requirements
+<table>
+<tr>
+<td width="50%">🎛️ <b>Perform</b><br>85 generators, 92 effects, video (native HAP), camera, text, 11 blend modes, A/B crossfader, HDR</td>
+<td width="50%">🎲 <b>Jam & Autopilot</b><br>Eight variations of your look to pick from; it learns your taste and plays on the music's phrases</td>
+</tr>
+<tr>
+<td>🧊 <b>3D</b><br>Shapes, <code>.glb</code> / <code>.gltf</code> / <code>.obj</code> models, 3D text and SVG, with stackable presets and post</td>
+<td>🧩 <b>Patch</b><br>Node graph compiled to shaders, live recompile, your own WGSL, feedback and memory nodes</td>
+</tr>
+<tr>
+<td>📽️ <b>Output</b><br>Slices, perspective and mesh warp, edge blend, masks; NDI®, Syphon and Spout out</td>
+<td>💡 <b>Lights</b><br>Pixel-mapped DMX over Art-Net, sACN or Enttec USB, plus a full lights desk</td>
+</tr>
+<tr>
+<td>🎚️ <b>Control</b><br>Tap and auto tempo, audio bands, LFOs, envelopes; MIDI, OSC, DMX-in and keys with Learn</td>
+<td>📱 <b>Phone remote</b><br>Pair by QR code and play Jam from your phone. No app to install</td>
+</tr>
+<tr>
+<td>🎬 <b>Capture</b><br>Record takes or the last 60 s, framed for social formats</td>
+<td>🤖 <b>Agent</b><br>Let Claude edit the show through Claude Code on your machine (no API key)</td>
+</tr>
+</table>
 
-- A GPU with Metal, Vulkan or DirectX 12.
-- [ffmpeg](https://ffmpeg.org), for video clips and the camera: bundled with the release builds; when building from source, on the `PATH`.
-- [Claude Code](https://claude.com/claude-code) signed in, for the Agent pane (optional).
-- Microphone access for audio-reactive modulation; macOS asks on first start.
+## 🖼️ Tour
 
-## Run
+<table>
+<tr>
+<td width="33%" align="center"><a href=".github/readme/perform.jpg"><img src=".github/readme/perform.jpg" alt="Perform: a deck of layers and columns of clips"></a><br><sub>Perform</sub></td>
+<td width="33%" align="center">
+
+https://github.com/user-attachments/assets/dd9d78f5-eeea-4ad0-866c-9d1642fb8094
+
+<sub>Jam</sub></td>
+<td width="33%" align="center"><a href=".github/readme/patch.jpg"><img src=".github/readme/patch.jpg" alt="The node patch editor"></a><br><sub>Patch</sub></td>
+</tr>
+<tr>
+<td width="33%" align="center">
+
+https://github.com/user-attachments/assets/a9a5bac6-8e10-4923-815c-820e68e8a51a
+
+<sub>3D</sub></td>
+<td width="33%" align="center"><a href=".github/readme/lights.jpg"><img src=".github/readme/lights.jpg" alt="The lights desk"></a><br><sub>Lights</sub></td>
+<td width="33%" align="center"><a href=".github/readme/phone.jpg"><img src=".github/readme/phone.jpg" alt="The phone remote: Jam and the picked clip"></a><br><sub>Phone remote</sub></td>
+</tr>
+</table>
+
+## 📦 Download
+
+Grab the build for **macOS (Apple Silicon)**, **Windows x64** or **Linux x64** from the [latest release](https://github.com/fraktvred/fraktvlizer/releases/latest). ffmpeg ships in the archive; keep it beside the program.
+
+> [!NOTE]
+> The macOS build is not signed. Clear the quarantine once, in the unpacked folder:
+> ```sh
+> xattr -dr com.apple.quarantine .
+> ```
+
+**Needs:** a GPU with Metal, Vulkan or DirectX 12. Optional: a microphone for audio-reactive looks, [Claude Code](https://claude.com/claude-code) for the Agent.
+
+## 🚀 Quick start
 
 ```sh
 fraktvlizer [show.json] [output.json] [mappings.json]
 ```
 
-The three files are the show, the output setup (screens and mapping, reusable across shows) and the controller mappings (reusable across shows). Each defaults to that name in the working directory. Without a show file a welcome show opens and saves to that path; without an output setup there is one windowed screen showing the whole composition. Press `?` in the app for the keyboard overview.
+Show, output setup (per venue) and controller mappings (per controller). Without a show, a welcome show opens. Press <kbd>?</kbd> in the app for every shortcut.
 
-## Build from source
-
-Needs Rust stable (edition 2024).
+## 🛠️ Build from source
 
 ```sh
-cargo run --release -p fraktvlizer
+cargo run --release -p fraktvlizer   # Rust stable, edition 2024; ffmpeg on the PATH for video
+cargo test                           # most tests draw on a real GPU
 ```
 
-On Linux, install the ALSA and windowing libraries first:
+<details>
+<summary>Linux packages</summary>
 
 ```sh
 sudo apt-get install pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 ```
+</details>
 
-Tests: `cargo test`. Most of them draw on a real GPU.
+Built with AI agents, steered and tried by hand. See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 
-## Releases
+## 📄 Licence
 
-Pushing a tag that starts with `v` builds all three platforms and publishes a GitHub Release (`.github/workflows/build.yml`):
+[GPL-3.0-or-later](LICENSE).
 
-```sh
-git tag v1.0.1 && git push origin v1.0.1
-```
+<details>
+<summary>Third-party notices</summary>
 
-A manual run from the Actions tab builds without releasing; the archives are in the run's artifacts.
+The release builds bundle ffmpeg, a static GPL v3 build; `FFMPEG.txt` in each archive says where it and its source come from. The bundled fonts (Inter, Geist Mono, Russo One, and for text Anton, Archivo Black, Audiowide, Bebas Neue, Monoton, Orbitron, Playfair Display, Press Start 2P, Syne, Unbounded and UnifrakturCook) are under the SIL Open Font License; their licence files are in `crates/ui/fonts/`. The bundled 3D objects are CC0 or CC BY 4.0, each credited in `crates/engine/models/CREDITS.md` and in Settings › About. Sending over NDI® loads the NDI runtime you install yourself (https://ndi.video), which is proprietary; nothing of NDI ships with the app, and `NOTICE` holds the GPLv3 section 7 permission to load it. NDI® is a registered trademark of Vizrt NDI AB.
+</details>
 
-## Licence
-
-GPL-3.0-or-later (`LICENSE`). The release builds bundle ffmpeg, a static GPL v3 build; `FFMPEG.txt` in each archive says where it and its source come from. The bundled fonts (Inter, Geist Mono, Russo One, and for text Anton, Archivo Black, Audiowide, Bebas Neue, Monoton, Orbitron, Playfair Display, Press Start 2P, Syne, Unbounded and UnifrakturCook) are under the SIL Open Font License; their licence files are in `crates/ui/fonts/`. The bundled 3D objects are CC0 or CC BY 4.0, each credited in `crates/engine/models/CREDITS.md` and in Settings › About. Sending over NDI® loads the NDI runtime you install yourself (https://ndi.video), which is proprietary; nothing of NDI ships with the app, and `NOTICE` holds the GPLv3 section 7 permission to load it. NDI® is a registered trademark of Vizrt NDI AB.
+<div align="center"><sub>Made for our own nights by <a href="https://fraktvred.com">Fraktvred</a>.</sub></div>
