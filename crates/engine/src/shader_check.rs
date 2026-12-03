@@ -285,6 +285,18 @@ mod tests {
         // drawn at full size it would be sharper than the clip's
         let mean = mean_off(&on_clip, &in_patch);
         assert!(mean < 0.05, "Clouds: mean {mean} off the clip's");
+        // lowered to half over budget: the chain reads and writes the passes at that size, and Clouds, already at
+        // its heavy half there, is left to its shader
+        let patch = chain(&["Clouds", "Neon"]);
+        let mut engine = Engine::new(device.clone(), queue.clone(), 320, 180);
+        engine.budget_ms = Some(1000.0);
+        engine.lowering.layers = vec![(0, 0.5)];
+        let layer = Layer { clips: vec![Some(Clip { patch: Some(patch), ..Clip::new("Patch") })], playing: Some(0), ..Layer::new("A", 1) };
+        let show = Show { width: 320, height: 180, layers: vec![layer], ..Show::new() };
+        engine.render(&show, 1.7, &signals);
+        engine.render(&show, 1.7, &signals);
+        assert!(engine.patch_targets.contains_key(&(160, 90)), "passes at half size");
+        assert!(engine.read_preview().iter().any(|value| *value > 16), "a lowered patch drew a picture");
     }
 
     /// The nodes a sampling node reads, and one read through two wires, get passes; a chain of

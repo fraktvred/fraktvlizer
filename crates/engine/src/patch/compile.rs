@@ -170,19 +170,33 @@ impl Patch {
     /// more, or by a node that samples its input (`samples`). As function calls, a node read n
     /// times ran everything above it n times a pixel, and chains multiplied (2026-11-17: Chladni,
     /// Tunnel wrap, Oil paint, RGB split ran the Chladni 195 times a pixel). A node that keeps frames
-    /// (`remembering`) is always one: its pass's picture is what it keeps, or what reads its ring.
+    /// (`remembering`) is always one: its pass's picture is what it keeps, or what reads its ring. A chain
+    /// effect (`chained`) wanting one only to be drawn as its chain gets the room the others leave, never theirs.
     pub fn passes(&self) -> Vec<u32> {
-        self.wanting_passes().into_iter().take(MOST_PASSES).collect()
+        let wanting = self.wanting_passes();
+        let mut needed_room = MOST_PASSES;
+        let mut chains_room = MOST_PASSES.saturating_sub(wanting.iter().filter(|(_, needed)| *needed).count());
+        let mut passes = Vec::new();
+        for (id, needed) in wanting {
+            let room = if needed { &mut needed_room } else { &mut chains_room };
+            if *room > 0 {
+                *room -= 1;
+                passes.push(id);
+            }
+        }
+        passes
     }
 
     /// The nodes that want a pass past `MOST_PASSES`: they run as function calls, everything above them as many
-    /// times a pixel as they are read. The editor marks them.
+    /// times a pixel as they are read. The editor marks them. A chain effect left without one is not: as one pass
+    /// it draws what it always did.
     pub fn passes_past_room(&self) -> Vec<u32> {
-        self.wanting_passes().into_iter().skip(MOST_PASSES).collect()
+        (self.wanting_passes().into_iter()).filter(|(_, needed)| *needed).map(|(id, _)| id).skip(MOST_PASSES).collect()
     }
 
-    /// Every node worth a pass (`passes`), in drawing order, however many.
-    fn wanting_passes(&self) -> Vec<u32> {
+    /// Every node worth a pass (`passes`), in drawing order, however many, each with whether it needs it (read
+    /// more than once a pixel, or keeping frames) or wants it only as a chain effect.
+    fn wanting_passes(&self) -> Vec<(u32, bool)> {
         let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
         let mut order = Vec::new();
         self.order(output, &mut order);
@@ -205,10 +219,10 @@ impl Patch {
             .filter(|id| *id != output.id)
             // a media node is a texture already (its layer of the media): reading it again costs a sample
             .filter(|id| !self.node(*id).is_some_and(shows_media))
-            .filter(|id| {
-                let readers = readers(*id);
-                let chain = self.node(*id).is_some_and(chained);
-                keeps(*id) || chain || readers.len() >= 2 || readers.iter().any(|(reader, input)| samples(reader, *input))
+            .filter_map(|id| {
+                let readers = readers(id);
+                let needed = keeps(id) || readers.len() >= 2 || readers.iter().any(|(reader, input)| samples(reader, *input));
+                (needed || self.node(id).is_some_and(chained)).then_some((id, needed))
             })
             .collect()
     }

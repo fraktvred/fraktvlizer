@@ -161,6 +161,41 @@ fn chain_effects_and_heavy_generators_are_drawn_their_own_way() {
     assert_eq!(patch.own_ways(&passes).len(), 2);
 }
 
+/// A chain effect takes only the room the nodes needing a pass leave: early in a full patch it stays one pass,
+/// a memory node at the end keeps its pass and its frames, and the editor marks nothing.
+#[test]
+fn a_chain_effect_never_takes_a_needed_pass() {
+    let mut patch = Patch { nodes: vec![Node::new(1, OUTPUT, [0.0; 2])], ..Patch::default() };
+    let both = |patch: &mut Patch, from: u32, kind: &str| {
+        let mix = patch.add(kind, [0.0; 2]);
+        patch.connect(from, mix, 0);
+        patch.connect(from, mix, 1);
+        mix
+    };
+    // Plasma read through both of a Mix's inputs, that Mix sampled by Bloom, Bloom read once by a Mix (it wants
+    // a pass only as a chain), two more Mixes each read through both inputs of the next, and Feedback keeping frames
+    let plasma = patch.add("Plasma", [0.0; 2]);
+    let first = both(&mut patch, plasma, "Mix");
+    let bloom = patch.add("Bloom", [0.0; 2]);
+    patch.connect(first, bloom, 0);
+    let once = patch.add("Mix", [0.0; 2]);
+    patch.connect(bloom, once, 0);
+    let second = both(&mut patch, once, "Mix");
+    let third = both(&mut patch, second, "Mix");
+    let feedback = patch.add("Feedback", [0.0; 2]);
+    patch.connect(third, feedback, 0);
+    patch.connect(feedback, 1, 0);
+    let needed = [plasma, first, once, second, third, feedback];
+    assert_eq!(needed.len(), MOST_PASSES);
+    let passes = patch.passes();
+    assert_eq!(passes, needed, "Bloom left as one pass");
+    assert!(patch.passes_past_room().is_empty());
+    assert_eq!(patch.remembering(&passes).iter().map(|kept| kept.node).collect::<Vec<_>>(), [feedback]);
+    // with room left it gets a pass, in drawing order
+    patch.wires.retain(|wire| !(wire.from == second && wire.input == 1));
+    assert_eq!(patch.passes(), [plasma, first, bloom, once, third, feedback]);
+}
+
 /// Nodes wanting a pass past `MOST_PASSES` are named for the editor, the rest are the passes.
 #[test]
 fn passes_past_the_room_are_named() {
