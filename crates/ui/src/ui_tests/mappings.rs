@@ -76,6 +76,34 @@ fn mapping_from_the_fps_menu_cancels_with_one_escape() {
     harness.key_press(Key::Escape);
     harness.run_steps(2);
     assert_eq!((harness.state().learning, harness.state().mappings.len()), (None, rows), "one Esc cancels");
+    assert_eq!(harness.state().status, Ok("Learn cancelled".into()), "and the status no longer says Learning");
+
+    // learning with a menu open: the same one Esc
+    let shown = show(&harness).clone();
+    harness.state_mut().map_to(crate::controls::Target::FrameRate(0), &shown);
+    harness.get_by_label_contains("Frame rate, ").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("24 fps").is_some(), "a menu is open");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert_eq!((harness.state().learning, harness.state().mappings.len()), (None, rows), "one Esc cancels over a menu");
+}
+
+/// In Map mode the fps menu opens too; Esc closes it, the next Esc ends Map mode.
+#[test]
+fn escape_closes_the_fps_menu_then_ends_map_mode() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
+    harness.run_steps(2);
+    harness.get_by_label_contains("Frame rate, ").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("24 fps").is_some(), "the menu opens in Map mode");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("24 fps").is_none() && harness.state().map_mode, "Esc closes the menu first");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(!harness.state().map_mode, "then ends Map mode");
 }
 
 #[test]

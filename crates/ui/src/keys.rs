@@ -334,6 +334,15 @@ impl App {
                 self.say(Ok(format!("{} is a window again", screen.name)));
             }
         }
+        // Esc cancels Learn even while a menu still counts as open: the one Map to control was picked
+        // in may, and then every Esc went to closing menus first (user, 2026-12-03: 3-4 presses)
+        if self.learning.is_some()
+            && !ctx.text_edit_focused()
+            && ctx.input(|input| input.key_pressed(Key::Escape) && input.modifiers.is_none())
+        {
+            self.cancel_learning();
+            return;
+        }
         if ctx.text_edit_focused() || crate::colour_picker::popup_open(ctx) {
             return;
         }

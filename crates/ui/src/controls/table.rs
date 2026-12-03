@@ -701,13 +701,17 @@ impl App {
 
     /// Stop learning; a mapping made only to learn, still without a source, goes again.
     pub fn cancel_learning(&mut self) {
-        if let Some(row) = self.learning.take()
-            && self.mappings.get(row).is_some_and(|m| m.source.is_none() && m.builtin.is_none())
-        {
+        let Some(row) = self.learning.take() else {
+            self.conflict = None;
+            return;
+        };
+        if self.mappings.get(row).is_some_and(|m| m.source.is_none() && m.builtin.is_none()) {
             self.mappings.remove(row);
             self.mapping_picked = None;
         }
         self.conflict = None;
+        // the status still read "Learning: … Esc cancels", so Learn looked stuck after Esc (user, 2026-12-03)
+        self.say(Ok("Learn cancelled".into()));
     }
 
     /// The Map to control… item of a context menu.
