@@ -1286,8 +1286,8 @@ pub const TEXTS: &[Text] = &[
     ),
     (
         "set-people",
-        "People finder",
-        "Finds people in the Kinect's infrared for *People*, in the dark too. Until it runs, People keeps Near to Far.",
+        "Model",
+        "RF-DETR-Seg Nano finds people in the Kinect's infrared for *People*, in the dark too. Until it runs, People keeps Near to Far.",
         &[],
     ),
     (
@@ -1296,7 +1296,6 @@ pub const TEXTS: &[Text] = &[
         "Loads the people finder when the app starts, so People cuts out at once instead of after a few seconds.",
         &[],
     ),
-    ("set-people-model", "Model", "The people finder's model in the settings folder. *Remove* deletes it; download it again here.", &[]),
     ("set-onnx-credit", "ONNX Runtime", "Runs the people finder's model. Built into the app, under its own licence.", &[]),
     (
         "set-syphon-credit",

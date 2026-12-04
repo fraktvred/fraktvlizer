@@ -40,8 +40,9 @@ pub enum PeopleState {
     Downloading(f32),
     /// The download did not finish, or the file was not the model: why.
     DownloadFailed(String),
-    /// Loading it (on a Mac the first load compiles it for CoreML, 30 to 50 s).
-    Loading,
+    /// Loading it (on a Mac the first load compiles it for CoreML, 30 to 50 s): how far, guessed from the time it
+    /// takes (`LOAD_TAKES`), since ONNX Runtime says nothing until it is done.
+    Loading(f32),
     /// Finding people: how many in the newest frame.
     Running(usize),
     /// It did not load, or stopped: why.
@@ -62,10 +63,16 @@ struct Shared {
     jobs: Option<SyncSender<Job>>,
     /// When a source with People on last drew (`asked`).
     asked: Option<Instant>,
+    /// While it loads: when the load began and how long it should take (`LOAD_TAKES`).
+    loading: Option<(Instant, Duration)>,
 }
 
 static SHARED: LazyLock<Mutex<Shared>> =
-    LazyLock::new(|| Mutex::new(Shared { folder: None, state: PeopleState::NoModel, jobs: None, asked: None }));
+    LazyLock::new(|| Mutex::new(Shared { folder: None, state: PeopleState::NoModel, jobs: None, asked: None, loading: None }));
+/// How long a load takes on an M3 Pro (2026-12-04): from CoreML's cache, and the first one that compiles it. The
+/// loading bar fills against these and waits at `LOAD_SHOWN_MOST` until the load ends.
+const LOAD_TAKES: [Duration; 2] = [Duration::from_secs(9), Duration::from_secs(40)];
+const LOAD_SHOWN_MOST: f32 = 0.95;
 /// A source asked for people this lately: the UI offers the download, the status bar says where the finder is.
 const ASKED: Duration = Duration::from_secs(2);
 /// How long a mask with people stands through frames that find nobody. Under the stream's `PEOPLE_KEPT`, so a held
@@ -95,6 +102,9 @@ pub fn state() -> PeopleState {
             Ok(file) => PeopleState::Downloading((file.len() as f32 / MODEL_BYTES as f32).min(1.0)),
             Err(_) => PeopleState::Downloading(*stored),
         },
+        (PeopleState::Loading(_), _) => PeopleState::Loading(
+            shared.loading.map_or(0.0, |(at, takes)| (at.elapsed().as_secs_f32() / takes.as_secs_f32()).min(LOAD_SHOWN_MOST)),
+        ),
         (state, _) => state.clone(),
     }
 }
@@ -236,7 +246,7 @@ pub fn load() {
 /// downloads or loads, which would put a state back over the removal.
 pub fn remove() -> Result<(), String> {
     let mut shared = crate::lock(&SHARED);
-    if matches!(shared.state, PeopleState::Downloading(_) | PeopleState::Loading) {
+    if matches!(shared.state, PeopleState::Downloading(_) | PeopleState::Loading(_)) {
         return Err("Not while the people finder downloads or loads".into());
     }
     let Some(folder) = shared.folder.clone() else { return Ok(()) };
@@ -275,8 +285,12 @@ fn started(shared: &mut Shared) -> bool {
         return false;
     }
     let (jobs, taken) = sync_channel(1);
-    if start(model, folder.join(CACHE_FOLDER), taken) {
-        (shared.jobs, shared.state) = (Some(jobs), PeopleState::Loading);
+    let cache = folder.join(CACHE_FOLDER);
+    // a compiled model in the cache loads in seconds; without one CoreML compiles it first
+    let cached = std::fs::read_dir(&cache).is_ok_and(|mut entries| entries.next().is_some());
+    let takes = LOAD_TAKES[usize::from(!cached)];
+    if start(model, cache, taken) {
+        (shared.jobs, shared.state, shared.loading) = (Some(jobs), PeopleState::Loading(0.0), Some((Instant::now(), takes)));
     }
     shared.jobs.is_some()
 }

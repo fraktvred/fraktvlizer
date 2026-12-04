@@ -12,7 +12,8 @@ use engine::KinectState;
 use engine::people::PeopleState;
 use std::time::Duration;
 
-/// What the people finder row does when its button is pressed.
+/// What the model row does when a button is pressed.
+#[derive(Clone, Copy)]
 enum Act {
     Download,
     Load,
@@ -34,17 +35,7 @@ impl App {
         rows.heading(ui, "People finder");
         let state = engine::people::state();
         let mut act = None;
-        rows.row(ui, "People finder", "set-people", |ui| act = people_row(ui, &state));
-        let removable = engine::people::model_path().is_some_and(|path| path.exists())
-            && !matches!(state, PeopleState::Downloading(_) | PeopleState::Loading);
-        rows.row(ui, "Model", "set-people-model", |ui| {
-            if Button::new("Remove").danger().enabled(removable).show(ui).clicked() {
-                act = Some(Act::Remove);
-            }
-            let megabytes = engine::people::MODEL_BYTES as f32 / 1_000_000.0;
-            let about = format!("RF-DETR-Seg Nano, {megabytes:.0} MB");
-            ui.label(eframe::egui::RichText::new(about).font(body(12.0)).color(MUTE));
-        });
+        rows.row(ui, "Model", "set-people", |ui| act = model_row(ui, &state));
         rows.row(ui, "Load at start", "set-people-start", |ui| pick(ui, &["Off", "On"], &mut prefs.people_at_start));
         match act {
             Some(Act::Download) => engine::people::download(),
@@ -56,7 +47,7 @@ impl App {
             None => {}
         }
         // what changes by itself: a download's share, a load ending, a Kinect plugged in (no input comes with those)
-        let moving = matches!(state, PeopleState::Downloading(_) | PeopleState::Loading);
+        let moving = matches!(state, PeopleState::Downloading(_) | PeopleState::Loading(_));
         ui.ctx().request_repaint_after(Duration::from_millis(if moving { 250 } else { 2000 }));
     }
 }
@@ -71,29 +62,45 @@ fn kinect_line(state: &KinectState) -> (String, eframe::egui::Color32) {
     }
 }
 
-/// The people finder's state and the one button that moves it on; what was pressed.
-fn people_row(ui: &mut Ui, state: &PeopleState) -> Option<Act> {
-    let (button, act) = match state {
-        PeopleState::NoModel => (Some("Download"), Act::Download),
-        PeopleState::DownloadFailed(_) => (Some("Try again"), Act::Download),
-        PeopleState::Idle => (Some("Load now"), Act::Load),
-        PeopleState::Failed(_) => (Some("Try again"), Act::Load),
-        PeopleState::Downloading(_) | PeopleState::Loading | PeopleState::Running(_) => (None, Act::Load),
+/// The model's buttons for its state (Remove only where there is a model and nothing is under way, last and red),
+/// then its state; what was pressed.
+fn model_row(ui: &mut Ui, state: &PeopleState) -> Option<Act> {
+    let buttons: &[(&str, Act)] = match state {
+        PeopleState::NoModel => &[("Download", Act::Download)],
+        PeopleState::DownloadFailed(_) => &[("Try again", Act::Download)],
+        PeopleState::Idle => &[("Load now", Act::Load), ("Remove", Act::Remove)],
+        PeopleState::Failed(_) => &[("Try again", Act::Load), ("Remove", Act::Remove)],
+        PeopleState::Running(_) => &[("Remove", Act::Remove)],
+        PeopleState::Downloading(share) => {
+            crate::people::progress(ui, "Downloading", *share, true, None);
+            return None;
+        }
+        PeopleState::Loading(share) => {
+            crate::people::progress(ui, "Loading", *share, false, None);
+            return None;
+        }
     };
-    let pressed = button.is_some_and(|label| Button::new(label).show(ui).clicked());
+    let mut pressed = None;
+    for (label, act) in buttons {
+        let button = Button::new(label);
+        let button = if matches!(act, Act::Remove) { button.danger() } else { button };
+        if button.show(ui).clicked() {
+            pressed = Some(*act);
+        }
+    }
     let (said, colour) = people_line(state);
     status(ui, &said, colour);
-    pressed.then_some(act)
+    pressed
 }
 
 /// The people finder's state in words and the colour of its light.
 fn people_line(state: &PeopleState) -> (String, eframe::egui::Color32) {
     match state {
-        PeopleState::NoModel => ("Not downloaded".into(), MUTE),
-        PeopleState::Downloading(share) => (format!("Downloading, {:.0} %", share * 100.0), MUTE),
+        PeopleState::NoModel => (format!("{:.0} MB to download", engine::people::MODEL_BYTES as f32 / 1_000_000.0), MUTE),
+        PeopleState::Downloading(_) => ("Downloading".into(), MUTE),
         PeopleState::DownloadFailed(error) | PeopleState::Failed(error) => (error.clone(), RED),
-        PeopleState::Idle => ("Downloaded, not loaded yet".into(), MUTE),
-        PeopleState::Loading => ("Loading".into(), MUTE),
+        PeopleState::Idle => ("Not loaded yet".into(), MUTE),
+        PeopleState::Loading(_) => ("Loading".into(), MUTE),
         PeopleState::Running(_) => ("Ready".into(), focus()),
     }
 }
@@ -106,7 +113,7 @@ mod tests {
     #[test]
     fn every_state_has_its_line() {
         assert_eq!(people_line(&PeopleState::Failed("No CoreML".into())), ("No CoreML".into(), RED));
-        assert_eq!(people_line(&PeopleState::Downloading(0.456)).0, "Downloading, 46 %");
+        assert_eq!(people_line(&PeopleState::NoModel).0, "123 MB to download");
         assert_eq!(people_line(&PeopleState::Running(2)).1, focus());
         assert_eq!(kinect_line(&KinectState::Streaming("Narrow")), ("Streaming Narrow".into(), focus()));
         assert_eq!(kinect_line(&KinectState::Failed("Busy".into())).1, RED);

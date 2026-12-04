@@ -56,8 +56,8 @@ impl App {
     pub(crate) fn people_status(&mut self, ui: &mut Ui) {
         let state = engine::people::state();
         let line = match &state {
-            PeopleState::Downloading(share) => return downloading(ui, *share),
-            PeopleState::Loading => ("Loading the people finder".to_string(), MUTE),
+            PeopleState::Downloading(share) => return progress(ui, "Downloading the people finder", *share, true, Some(80.0)),
+            PeopleState::Loading(share) => return progress(ui, "Loading the people finder", *share, false, Some(80.0)),
             // the output is not the show: People keeps everything between Near and Far
             PeopleState::NoModel if engine::people::asked() => ("People needs the people finder: download it".to_string(), ORANGE),
             PeopleState::DownloadFailed(error) => (format!("{error}: try again"), RED),
@@ -71,20 +71,21 @@ impl App {
         if response.hint(ui, "people").clicked() && offers {
             self.people.open = true;
         }
-        // the load ends without input; the standing lines wait for some (no timed redraws)
-        if state == PeopleState::Loading {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-        }
     }
 }
 
-/// "People finder" with a bar filling to `share` and the share in mono.
-fn downloading(ui: &mut Ui, share: f32) {
-    ui.label(egui::RichText::new("Downloading the people finder").font(body(TYPE_NOTE)).color(MUTE));
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(80.0, 6.0), Sense::hover());
+/// `words` with a bar `width` wide (None: what is left, less the share's room) filling to `share`, and with
+/// `percent` the share in mono (a load's share is a guess from its usual time, so it shows none). Redraws while it
+/// shows: the share moves without input.
+pub(crate) fn progress(ui: &mut Ui, words: &str, share: f32, percent: bool, width: Option<f32>) {
+    ui.label(egui::RichText::new(words).font(body(TYPE_NOTE)).color(MUTE));
+    let width = width.unwrap_or_else(|| ui.available_width() - if percent { 40.0 } else { 0.0 });
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 6.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, CONTROL);
     let filled = Rect::from_min_size(rect.min, Vec2::new(rect.width() * share.clamp(0.0, 1.0), rect.height()));
     ui.painter().rect_filled(filled, 0.0, FILL_ACTIVE);
-    ui.label(egui::RichText::new(format!("{:.0} %", share * 100.0)).font(mono(TYPE_NOTE)).color(MUTE));
+    if percent {
+        ui.label(egui::RichText::new(format!("{:.0} %", share * 100.0)).font(mono(TYPE_NOTE)).color(MUTE));
+    }
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
 }
