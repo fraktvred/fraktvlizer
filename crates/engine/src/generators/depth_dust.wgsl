@@ -43,10 +43,18 @@ fn sim(uv: vec2f) -> vec4f {
     // a home of its own inside its texel, so the dots on a body show no grid
     let home = (id + vec2f(hash(vec3f(id, 1.0)), hash(vec3f(id, 2.0)))) * texel();
     let depth = body_at(home);
-    if depth >= 0.0 {
-        return vec4f(home, depth, 1.0);
-    }
     let s = state(uv);
+    // With Shed on, a dot that has let go (life under 1) drifts until its life is out even over a body, instead of
+    // snapping back to it; at Shed 0 every dot snaps back, as before Shed.
+    let shed = u.q[1].y;
+    let loose = shed > 0.0 && u.opacity >= 0.5 && s.w > 0.0 && s.w < 1.0;
+    if depth >= 0.0 && !loose {
+        // Shed: up to 3 of a body's dots in ten let go each second (a guess), four times that in the first tenth of a
+        // beat, so dust comes off people who dance on the spot too (the TouchDesigner patch's feedback smeared any move)
+        let rate = 0.3 * shed * select(1.0, 4.0, fract(u.beat) < 0.1) * (1.0 + u.audio.x);
+        let lets_go = hash(vec3f(id, floor(u.time * 60.0))) < rate * dt;
+        return vec4f(home, depth, select(1.0, 0.999, lets_go));
+    }
     // seeded gone: nothing shows until a body has been seen
     if u.opacity < 0.5 || s.w <= 0.0 {
         return vec4f(home, 0.0, 0.0);
@@ -54,10 +62,14 @@ fn sim(uv: vec2f) -> vec4f {
     // in screen heights a second, the bass pushes harder; depth moves at a third of that (0.15 of the reach at most)
     let speed = (0.02 + 0.3 * u.p.z * u.p.z) * (1.0 + 1.5 * u.audio.x);
     let at = vec3f(s.x * u.aspect, s.y, s.z * 3.0) * 4.0 + vec3f(0.0, 0.0, u.time * 0.1);
-    let v = curl(at) * speed;
+    // Fall: from rising like smoke (0) through none (0.5) to falling like sand (1), up to 0.3 screen heights a
+    // second; uv runs downwards
+    let v = curl(at) * speed + vec3f(0.0, (u.q[1].z * 2.0 - 1.0) * 0.3, 0.0);
     let moved = s.xyz + vec3f(v.x / u.aspect, v.y, v.z / 3.0) * dt;
-    // Life 0.5 to 10 seconds, 1 never fades (as the TouchDesigner patch)
-    let fade = select(dt / (0.5 + 9.5 * u.p.w), 0.0, u.p.w >= 0.999);
+    // Life 0.5 to 10 seconds, 1 never fades (as the TouchDesigner patch); a dot loose over a body fades over 10
+    // seconds even then, or Shed would leave the body bare for good
+    let forever = u.p.w >= 0.999;
+    let fade = select(dt / (0.5 + 9.5 * u.p.w), select(0.0, dt / 10.0, depth >= 0.0), forever);
     // one that drifts well off the screen is gone
     let off = any(moved.xy < vec2f(-0.1)) || any(moved.xy > vec2f(1.1));
     return vec4f(moved, select(max(s.w - fade, 0.0), 0.0, off));

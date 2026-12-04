@@ -409,6 +409,8 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Fill", 0.0),
             ("Mirror", 0.0),
             ("People", 0.0),
+            ("Shed", 0.0),
+            ("Fall", 0.0),
         ],
     ),
     ("LED screen", &[("Pitch", 0.057), ("Dot", 0.528), ("Glow", 0.202), ("Turn", 0.132)]),

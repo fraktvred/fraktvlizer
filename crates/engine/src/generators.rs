@@ -226,6 +226,8 @@ impl GeneratorDef {
             // as the Depth mask's: Near and Far in metres, Fill and Mirror off or on
             ("Depth dust", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth dust", 6..=8) => Steps::names(&["Off", "On"]),
+            // u.q[1].z * 2 - 1: rising below 0, falling above
+            ("Depth dust", 10) => return Reading::Range { min: -1.0, max: 1.0 },
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1585,6 +1587,9 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Fill", 1.0),
             ("Mirror", 1.0),
             ("People", 0.0),
+            // after People, so clips saved before them keep their values in place (user, 2026-12-04; guesses)
+            ("Shed", 0.3),
+            ("Fall", 0.5),
         ],
         look: "Glowing white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
          on a dance floor); where someone moves away, the dots they leave stay behind and drift off as swirling dust, \
@@ -1592,7 +1597,9 @@ pub const GENERATORS: &[GeneratorDef] = &[
          the dust swirls, and the bass pushes it; Life how long the dust lasts, 0.5 to 10 seconds, 1 for ever; Size of \
          each dot, nearer ones bigger; Colour 0 white, up to 1 neon colours by depth; Fill and Mirror place the depth as \
          a Depth clip with the same values does; People on keeps only people between Near and Far (walls, tables and \
-         the booth stay dark), once the people finder runs. Heavy on the GPU.",
+         the booth stay dark), once the people finder runs; Shed how much dust comes off people who stand still, more \
+         on the beat (0 only when they move); Fall 0.5 none, down to 0 the dust rises like smoke, up to 1 it falls \
+         like sand. Heavy on the GPU.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
          move.",
         wgsl: include_str!("generators/depth_dust.wgsl"),

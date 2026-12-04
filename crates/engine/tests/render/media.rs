@@ -516,8 +516,8 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     let mut e = engine();
     let mut clip = Clip::new("Depth dust");
     let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
-    // Near, Far, Drift, Life 0 (half a second), Size, Colour, Fill on, Mirror off
-    let values = [0.5, 1.5, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0];
+    // Near, Far, Drift, Life 0 (half a second), Size, Colour, Fill on, Mirror off, People off, Shed 0, no Fall
+    let values = [0.5, 1.5, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5];
     clip.params = values.iter().map(|value| Param::new(*value)).collect();
     (clip.params[0], clip.params[1]) = (metres(0.5), metres(1.5));
     clip.device = Some(kinect.into());
@@ -541,6 +541,33 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     assert_ne!(drifted, on_body, "and drifts");
     let (gone, _) = lit(1.5, 0.0, 1.0);
     assert!(gone < 0.5, "and is gone after its Life: {gone}");
+}
+
+/// Depth dust's Shed and Fall: a body standing still in the top half sheds dust that falls into the bottom half; with
+/// Shed 0 the bottom half stays dark.
+#[test]
+fn depth_dust_sheds_off_a_still_body_and_lets_it_fall() {
+    let kinect = "test kinect for shedding";
+    engine::put_test_depth((4, 2), &[1000, 1000, 1000, 1000, 0, 0, 0, 0], Some(kinect));
+    let mut e = engine();
+    let mut bottom = |shed: f32| {
+        let mut clip = Clip::new("Depth dust");
+        // Near 0.5 m, Far 1.5 m, Drift, Life, Size, Colour, Fill on, Mirror off, People off, Shed, Fall all the way
+        let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.5, 0.3, 0.0, 1.0, 0.0, 0.0, shed, 1.0];
+        clip.params = values.iter().map(|value| Param::new(*value)).collect();
+        clip.device = Some(kinect.into());
+        let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+        for frame in 0..90 {
+            let seconds = shed * 100.0 + frame as f32 / 30.0;
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = &e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let sum: usize = (h * 6 / 10..h).flat_map(|y| (0..w).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+        sum as f32 / (w * (h - h * 6 / 10)) as f32
+    };
+    let (still, shed) = (bottom(0.0), bottom(1.0));
+    assert!(still < 0.5 && shed > 2.0, "below the body: Shed 0 {still}, Shed 1 {shed}");
 }
 
 /// With a Kinect plugged in and the people finder's model in `FRAKTVLIZER_MODELS`: Depth dust with People on for 60 s

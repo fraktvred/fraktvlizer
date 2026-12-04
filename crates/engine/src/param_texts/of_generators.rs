@@ -140,6 +140,8 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "On fills the screen, cutting the edges; Off shows it whole.",
             "Mirrors the depth, so people see themselves as in a mirror.",
             "On keeps only people: walls, tables and the booth stay dark.",
+            "Dust off people standing still, more on the beat.",
+            "Down: dust rises like smoke. Up: falls like sand.",
         ],
     ),
     ("LED wall", &["Makes the dots smaller and more.", "Which beat pattern the dots light in.", "How much the unlit dots glow; 0 is off."]),
