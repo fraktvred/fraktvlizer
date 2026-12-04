@@ -586,7 +586,7 @@ impl App {
     }
 
     /// The tempo playing, which a save keeps with the show.
-    fn bpm_now(&self) -> f32 {
+    pub(crate) fn bpm_now(&self) -> f32 {
         engine::lock(&self.tempo).bpm as f32
     }
 
@@ -788,6 +788,9 @@ impl App {
         menu::separator(ui);
         if menu::item(ui, "Media manager…", "⇧⌘M", "Lists every file the show uses; finds and relinks missing ones.") {
             self.media_manager = true;
+        }
+        if menu::item(ui, "Package show…", "", "Puts the show and its media folder into one zip to hand on.") {
+            self.open_package();
         }
         if menu::item(ui, "Composition settings…", "", "Opens the composition inspector: name, size, frame rate, background, effects.") {
             (self.workspace, self.inspect) = (crate::Workspace::Perform, crate::view::Inspect::Composition);

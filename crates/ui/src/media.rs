@@ -319,7 +319,7 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-fn size_text(size: Option<u64>) -> String {
+pub(crate) fn size_text(size: Option<u64>) -> String {
     match size {
         None => "–".into(),
         Some(bytes) if bytes >= 1 << 30 => format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64),
@@ -504,7 +504,7 @@ impl App {
     }
 
     /// Copy every file the show uses into its media folder and point the clips at the copies.
-    fn collect(&mut self, show: &mut Show, all: &[Media]) {
+    pub(crate) fn collect(&mut self, show: &mut Show, all: &[Media]) {
         let dir = media_dir(&self.path);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return self.say(Err(format!("Could not make {}: {e}", dir.display())));
