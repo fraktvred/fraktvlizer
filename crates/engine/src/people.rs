@@ -15,13 +15,19 @@ use std::time::{Duration, Instant};
 
 /// The model's file in the models folder.
 pub const MODEL_FILE: &str = "rfdetr-seg-nano.onnx";
-/// Where it is downloaded from: RF-DETR-Seg Nano's COCO weights (Roboflow, Apache-2.0) exported to ONNX with a
-/// CoreML cache key in its metadata (`tools/people-probe/export.py`) and put on the app's own releases, since Roboflow publishes
-/// no ONNX file. Without the key CoreML compiled it again at every load (30 s) into a new 270 MB cache entry.
+/// Where it is downloaded from: RF-DETR-Seg Nano's COCO weights (Roboflow, Apache-2.0) as ONNX, exported with
+/// Roboflow's own exporter (rf-detr 1.9.4), on the app's own releases with its LICENSE and NOTICE. Roboflow publishes
+/// no ONNX file, and third parties' copies come and go (AnnotateIt's was gone by 2026-10), so the app keeps its own
+/// (user, 2026-12-04). The file is byte for byte the copy on Hugging Face, imagingforgood/rfdetr-seg-nano-coco-onnx,
+/// whose card gives the same SHA-256.
 pub const MODEL_URL: &str = "https://github.com/fraktvred/fraktvlizer/releases/download/people-model-1/rfdetr-seg-nano.onnx";
-/// Its size and SHA-256, checked before it is used: a cut-off or replaced download is thrown away.
-pub const MODEL_BYTES: u64 = 132_518_416;
-const MODEL_SHA256: &str = "965bcc8e0d96ce0ff27376431bed2bfae2d7974d5e777cf1faece76bc53f9695";
+/// Its size and SHA-256 as downloaded, checked before it is used: a cut-off or replaced download is thrown away.
+pub const MODEL_BYTES: u64 = 122_833_543;
+const MODEL_SHA256: &str = "c03620923d319de71fc756c8585e2585a5ecc6e3d4398cf298c8d2991ceb37c6";
+/// CoreML's cache key, written into the model's metadata once it checks out (`with_cache_key`): without one CoreML
+/// compiled the model again at every load (30 s) into a new 270 MB cache entry; with it a later load takes 9 s.
+/// Letters and digits only. A new model gets a new key.
+const CACHE_KEY: &str = "rfdetrsegnanoc0362092";
 
 /// Where the people finder is.
 #[derive(Clone, Debug, PartialEq)]
@@ -154,7 +160,7 @@ fn fetch(url: &str, folder: &Path) -> Result<(), String> {
         }
         return Err(format!("The download failed: {}", said.trim()));
     }
-    let checked = check(&part);
+    let checked = check(&part).and_then(|()| with_cache_key(&part));
     if let Err(error) = checked {
         std::fs::remove_file(&part).ok();
         return Err(error);
@@ -174,6 +180,29 @@ fn check(path: &Path) -> Result<(), String> {
         return Err("The download is not the model (its checksum differs)".into());
     }
     Ok(())
+}
+
+/// Add `CACHE_KEY` to the ONNX file at `path` as its `COREML_CACHE_KEY` metadata. An ONNX file is one protobuf
+/// `ModelProto`, and a parser merges a field appended to a message's end into it, so the entry (`metadata_props`,
+/// field 14: a key, field 1, and a value, field 2) is appended without an ONNX library.
+fn with_cache_key(path: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let entry = [field(1, b"COREML_CACHE_KEY"), field(2, CACHE_KEY.as_bytes())].concat();
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).map_err(|e| format!("The model could not be opened: {e}"))?;
+    file.write_all(&field(14, &entry)).map_err(|e| format!("The model could not be written: {e}"))
+}
+
+/// A protobuf field of length-delimited bytes: its tag, its length as a varint, the bytes.
+fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![number << 3 | 2];
+    let mut length = bytes.len();
+    while length >= 0x80 {
+        out.push((length & 0x7f) as u8 | 0x80);
+        length >>= 7;
+    }
+    out.push(length as u8);
+    out.extend_from_slice(bytes);
+    out
 }
 
 fn downloaded(result: Result<(), String>) {
@@ -346,17 +375,31 @@ mod tests {
         std::fs::remove_dir_all(&folder).ok();
     }
 
-    /// With the model in `FRAKTVLIZER_MODELS`: a download of it (from a `file://` URL) is checked and put in place,
-    /// so `MODEL_BYTES` and `MODEL_SHA256` match the file. Run alone, by name, with `--ignored`.
+    // a field's length past 127 takes two bytes, as protobuf's varints do
+    #[test]
+    fn a_protobuf_field_carries_its_length() {
+        assert_eq!(super::field(1, b"ab"), [0x0a, 2, b'a', b'b']);
+        assert_eq!(super::field(14, &[0; 200])[..3], [0x72, 0xc8, 0x01]);
+    }
+
+    /// With the model as downloaded (`MODEL_URL`) at `FRAKTVLIZER_MODEL`: a download of it (from a `file://` URL) is
+    /// checked and put in place with its cache key, and the finder loads it twice, the second time from CoreML's
+    /// cache: run it twice, the second run's second load says how long a load from the cache takes. Run alone, by
+    /// name, with `--ignored --nocapture`.
     #[test]
     #[ignore = "needs the people finder's model"]
     fn a_download_of_the_model_is_checked_and_put_in_place() {
-        let from = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_MODELS").expect("FRAKTVLIZER_MODELS")).join(super::MODEL_FILE);
+        let from = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_MODEL").expect("FRAKTVLIZER_MODEL"));
         let folder = std::env::temp_dir().join("fraktvlizer-test-download");
-        std::fs::remove_dir_all(&folder).ok();
+        std::fs::remove_file(folder.join(super::MODEL_FILE)).ok();
         let url = format!("file://{}", from.display().to_string().replace(' ', "%20"));
         super::fetch(&url, &folder).unwrap();
         assert!(folder.join(super::MODEL_FILE).exists() && !super::part(&folder).exists());
-        std::fs::remove_dir_all(&folder).ok();
+        // the cache folder stays between runs, so a second run loads from it
+        for _ in 0..2 {
+            let at = std::time::Instant::now();
+            people::Finder::load(&folder.join(super::MODEL_FILE), &folder.join(super::CACHE_FOLDER)).unwrap();
+            eprintln!("loaded in {:.1} s", at.elapsed().as_secs_f32());
+        }
     }
 }
