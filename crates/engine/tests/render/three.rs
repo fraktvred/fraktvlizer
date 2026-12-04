@@ -31,6 +31,38 @@ fn the_depth_camera_draws_its_cloud() {
     }
 }
 
+/// The depth camera takes the Surface presets that draw dots, Particles and Points: its cloud as a cloud of
+/// points. With `FRAKTVLIZER_SHOT=<dir>` it writes `3d-depth-camera-<preset>.png`.
+#[test]
+fn the_depth_camera_draws_as_particles_and_points() {
+    let (width, height) = (64, 64);
+    let depth: Vec<u16> =
+        (0..width * height).map(|at| if (16..48).contains(&(at % width)) && (16..48).contains(&(at / width)) { 1500 } else { 0 }).collect();
+    engine::put_test_cloud((width, height), &depth);
+    let (device, queue) = gpu();
+    let mut engine = Engine::new(device, queue, 640, 360);
+    for preset in ["Particles", "Points"] {
+        let mut object = engine::Object::depth_camera();
+        object.children.extend(engine::Child::new(preset));
+        let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
+        let show = Show { width: 640, height: 360, objects: vec![object], ..show(vec![layer]) };
+        // a few frames, so the preset's pipelines are built
+        let mut lit = 0;
+        for _ in 0..200 {
+            engine.render(&show, 1.0, &Signals::default());
+            lit = engine.read_preview().chunks(4).filter(|p| p[0] > 40).count();
+            if lit > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(lit > 0, "{preset} draws the cloud");
+        if let Some(dir) = std::env::var_os("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("3d-depth-camera-{}.png", preset.to_lowercase())), &engine.read_preview());
+        }
+    }
+}
+
 /// With a Kinect plugged in: the depth camera's cloud draws in its colour camera's colours, and a frame
 /// with a new cloud each time stays quick (the upload included). `FRAKTVLIZER_SHOT=<dir>` writes
 /// `3d-depth-camera-live.png` (after a second, so the colours have come).
