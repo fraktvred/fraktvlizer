@@ -15,6 +15,7 @@ mod draw;
 mod drawn_cache;
 mod effects;
 mod extrude;
+pub mod ffgl;
 mod fm;
 mod frames;
 mod fused;

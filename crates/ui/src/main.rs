@@ -980,6 +980,8 @@ impl App {
 pub use start::{local_clock, local_stamp};
 
 fn main() {
+    // an FFGL plugin's helper is this program again: it serves and exits before any window
+    engine::ffgl::serve_if_asked();
     start::run()
 }
 

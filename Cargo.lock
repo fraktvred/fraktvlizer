@@ -1412,6 +1412,7 @@ dependencies = [
  "image",
  "libloading 0.8.9",
  "lyon_tessellation",
+ "mach2 0.6.0",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-io-surface",

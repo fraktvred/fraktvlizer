@@ -1,0 +1,265 @@
+//! An FFGL plugin in its helper process on wgpu's frames (macOS): the picture comes back drawn by
+//! the plugin, upright and of the frame it was sent with; the render side never waits; a slow or
+//! crashing plugin is stopped while the app goes on. The test binary is its own helper
+//! (`serve_if_asked`), as the app is.
+//!
+//! Needs a built plugin, so it passes without one: `FRAKTVLIZER_FFGL=<path>/AddSubtract.bundle cargo
+//! test --release -p engine --test ffgl`, the bundle built from the FFGL SDK's examples
+//! (github.com/resolume/ffgl, `build/osx`). `FRAKTVLIZER_FFGL_SIZE=3840x2160` sets the timed size.
+
+fn main() {
+    engine::ffgl::serve_if_asked();
+    #[cfg(target_os = "macos")]
+    mac::run();
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use engine::ffgl::{Health, Helper, ParamKind};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    pub fn run() {
+        let Some(bundle) = std::env::var_os("FRAKTVLIZER_FFGL").map(PathBuf::from) else {
+            println!("ffgl: skipped, FRAKTVLIZER_FFGL names no plugin");
+            return;
+        };
+        let gpu = engine::Gpu::open();
+        a_missing_plugin_is_refused_with_why();
+        the_plugin_draws_each_picture_upright(&gpu, &bundle);
+        the_render_side_never_waits(&gpu, &bundle);
+        a_slow_plugin_is_stopped(&gpu, &bundle);
+        a_crashing_plugin_is_stopped(&gpu, &bundle);
+        let source = bundle.with_file_name("Gradients.bundle");
+        if source.exists() {
+            a_source_draws_without_input(&gpu, &source);
+        }
+        println!("ffgl: all passed");
+    }
+
+    /// The SDK's Gradients example, beside the effect: a source, given no picture, draws one.
+    fn a_source_draws_without_input(gpu: &engine::Gpu, bundle: &Path) {
+        let mut helper = Helper::start(bundle).expect("the source starts");
+        assert_eq!(helper.info.kind, engine::ffgl::PluginKind::Source);
+        let black = picture(gpu, 640, 360, [[0.0, 0.0, 0.0, 1.0]; 2]);
+        let values: Vec<f32> = helper.info.params.iter().map(|param| param.default).collect();
+        let start = Instant::now();
+        while helper.output().is_none() && start.elapsed() < Duration::from_secs(3) {
+            frame(gpu, &mut helper, &black, &values);
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        let pixels = read(gpu, helper.output().expect("the source drew"));
+        assert!(pixels.iter().any(|p| p[0] + p[1] + p[2] > 0.1), "the source drew only black");
+        println!("ffgl: source {:?} drew a picture", helper.info.name);
+    }
+
+    fn a_missing_plugin_is_refused_with_why() {
+        let Err(why) = Helper::start(Path::new("/nowhere/Nothing.bundle")) else { panic!("a missing bundle loaded") };
+        assert!(why.contains("could not load"), "{why}");
+        println!("ffgl: missing plugin refused: {why}");
+    }
+
+    /// AddSubtract with Brightness at 0.75 adds 0.5 to red.
+    fn values_for(helper: &Helper) -> Vec<f32> {
+        let mut values: Vec<f32> = helper.info.params.iter().map(|param| param.default).collect();
+        assert!(matches!(helper.info.params[0].kind, ParamKind::Number { .. }), "{:?}", helper.info);
+        values[0] = 0.75;
+        values
+    }
+
+    /// The test picture `k`: the top half and the bottom half differ, and blue changes with `k`.
+    fn colours(k: usize) -> [[f32; 4]; 2] {
+        let blue = [0.2, 0.4, 0.6, 0.8][k];
+        [[0.1, 0.3, blue, 1.0], [0.4, 0.6, 1.0 - blue, 1.0]]
+    }
+
+    fn expected(k: usize) -> [[f32; 4]; 2] {
+        colours(k).map(|[r, g, b, a]| [(r + 0.5).min(1.0), g, b, a])
+    }
+
+    /// One frame on the render side: what a layer's FFGL step does. Returns how long it took.
+    fn frame(gpu: &engine::Gpu, helper: &mut Helper, source: &wgpu::Texture, values: &[f32]) -> Duration {
+        let start = Instant::now();
+        helper.poll(&gpu.device);
+        if let Some(input) = helper.input(&gpu.device, source.width(), source.height()) {
+            let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ffgl test copy") });
+            encoder.copy_texture_to_texture(source.as_image_copy(), input.as_image_copy(), source.size());
+            gpu.queue.submit([encoder.finish()]);
+            helper.copied(&gpu.queue, values.to_vec(), 0.0, 120.0, 0.0);
+        }
+        let took = start.elapsed();
+        // the render thread polls the device each frame
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        took
+    }
+
+    fn the_plugin_draws_each_picture_upright(gpu: &engine::Gpu, bundle: &Path) {
+        let (width, height) = (1280, 720);
+        let mut helper = Helper::start(bundle).expect("the plugin starts");
+        println!("ffgl: loaded {:?}", helper.info);
+        let values = values_for(&helper);
+        for k in [0, 1, 2, 3, 0] {
+            let source = picture(gpu, width, height, colours(k));
+            let start = Instant::now();
+            let reached = loop {
+                frame(gpu, &mut helper, &source, &values);
+                if let Some(output) = helper.output()
+                    && matches(&read(gpu, output), width, height, expected(k))
+                {
+                    break true;
+                }
+                if start.elapsed() > Duration::from_secs(3) {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(4));
+            };
+            assert_eq!(helper.health(), &Health::Running);
+            assert!(reached, "picture {k} never came back drawn by the plugin");
+        }
+        println!("ffgl: each picture came back drawn, upright");
+    }
+
+    fn the_render_side_never_waits(gpu: &engine::Gpu, bundle: &Path) {
+        let size = std::env::var("FRAKTVLIZER_FFGL_SIZE").unwrap_or_else(|_| "1920x1080".into());
+        let (width, height) = size.split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).expect("a size as 1280x720");
+        let mut helper = Helper::start(bundle).expect("the plugin starts");
+        let values = values_for(&helper);
+        let sources: Vec<_> = (0..4).map(|k| picture(gpu, width, height, colours(k))).collect();
+        let mut worst = Duration::ZERO;
+        let start = Instant::now();
+        let mut frames = 0;
+        // 60 fps for three seconds
+        while start.elapsed() < Duration::from_secs(3) {
+            worst = worst.max(frame(gpu, &mut helper, &sources[frames % 4], &values));
+            frames += 1;
+            std::thread::sleep(Duration::from_micros(16_600));
+        }
+        assert_eq!(helper.health(), &Health::Running, "a plugin at {width}×{height} was stopped");
+        println!(
+            "ffgl: {frames} render frames at {width}×{height}, {} drawn by the plugin; the worst took {:.2} ms on the render side",
+            helper.finished,
+            worst.as_secs_f64() * 1e3
+        );
+        assert!(helper.finished as f64 > frames as f64 * 0.9, "the plugin kept up with {} of {frames} frames", helper.finished);
+        assert!(worst < Duration::from_millis(4), "the render side waited {worst:?}");
+    }
+
+    /// Starts a helper with `knob` set in its environment.
+    fn start_with(bundle: &Path, knob: &str, value: &str) -> Helper {
+        // SAFETY: the test's one thread sets it, and only children read it
+        unsafe { std::env::set_var(knob, value) };
+        let helper = Helper::start(bundle).expect("the plugin starts");
+        // SAFETY: as above
+        unsafe { std::env::remove_var(knob) };
+        helper
+    }
+
+    fn runs_until_stopped(gpu: &engine::Gpu, helper: &mut Helper) -> String {
+        let source = picture(gpu, 640, 360, colours(0));
+        let values = values_for(helper);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            frame(gpu, helper, &source, &values);
+            if let Health::Stopped(why) = helper.health() {
+                assert!(helper.output().is_none(), "a stopped plugin still gives pictures");
+                return why.clone();
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        panic!("the plugin was never stopped");
+    }
+
+    fn a_slow_plugin_is_stopped(gpu: &engine::Gpu, bundle: &Path) {
+        let mut helper = start_with(bundle, "FRAKTVLIZER_FFGL_SLOW_MS", "40");
+        let why = runs_until_stopped(gpu, &mut helper);
+        assert!(why.contains("longer than a frame"), "{why}");
+        println!("ffgl: slow plugin stopped: {why}");
+    }
+
+    fn a_crashing_plugin_is_stopped(gpu: &engine::Gpu, bundle: &Path) {
+        let mut helper = start_with(bundle, "FRAKTVLIZER_FFGL_CRASH_AT", "5");
+        let why = runs_until_stopped(gpu, &mut helper);
+        assert!(why.contains("stopped"), "{why}");
+        println!("ffgl: crashing plugin stopped: {why}");
+    }
+
+    fn picture(gpu: &engine::Gpu, width: u32, height: u32, [top, bottom]: [[f32; 4]; 2]) -> wgpu::Texture {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ffgl test picture"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let [top, bottom] = [top, bottom].map(|colour| colour.map(half));
+        let rows: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                let colour = if y < height / 2 { top } else { bottom };
+                (0..width).flat_map(move |_| colour.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>())
+            })
+            .collect();
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            &rows,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
+            texture.size(),
+        );
+        texture
+    }
+
+    /// f32 to half-float bits, for values in 0..1 (normal or zero): enough for the test pictures.
+    fn half(value: f32) -> u16 {
+        if value == 0.0 {
+            return 0;
+        }
+        let bits = value.to_bits();
+        let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+        (exponent as u16) << 10 | ((bits >> 13) & 0x3ff) as u16
+    }
+
+    fn from_half(bits: u16) -> f32 {
+        let exponent = (bits >> 10) & 0x1f;
+        let mantissa = (bits & 0x3ff) as f32 / 1024.0;
+        match exponent {
+            0 => mantissa / 16384.0,
+            _ => (1.0 + mantissa) * 2f32.powi(exponent as i32 - 15),
+        }
+    }
+
+    fn read(gpu: &engine::Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
+        let size = texture.size();
+        let bytes_per_row = size.width * 8;
+        assert_eq!(bytes_per_row % 256, 0, "rows must be whole 256-byte steps");
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ffgl test read"),
+            size: (bytes_per_row * size.height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ffgl test read") });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: None },
+            },
+            size,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map"));
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU");
+        let mapped = buffer.slice(..).get_mapped_range().expect("mapped");
+        mapped.as_chunks::<8>().0.iter().map(|p| std::array::from_fn(|c| from_half(u16::from_le_bytes([p[c * 2], p[c * 2 + 1]])))).collect()
+    }
+
+    /// Whether `pixels` show `want`'s top and bottom halves where they should.
+    fn matches(pixels: &[[f32; 4]], width: u32, height: u32, [top, bottom]: [[f32; 4]; 2]) -> bool {
+        let at = |x: u32, y: u32| pixels[(y * width + x) as usize];
+        [(width / 2, height / 4, top), (7, 3, top), (width / 2, height * 3 / 4, bottom), (width - 9, height - 2, bottom)]
+            .into_iter()
+            .all(|(x, y, want)| at(x, y).iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01))
+    }
+}
