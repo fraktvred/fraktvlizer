@@ -62,7 +62,7 @@ impl App {
             PeopleState::NoModel if engine::people::asked() => ("People needs the people finder: download it".to_string(), ORANGE),
             PeopleState::DownloadFailed(error) => (format!("{error}: try again"), RED),
             PeopleState::Failed(error) => (error.clone(), RED),
-            PeopleState::NoModel | PeopleState::Running(_) => return,
+            PeopleState::NoModel | PeopleState::Idle | PeopleState::Running(_) => return,
         };
         let offers = matches!(state, PeopleState::NoModel | PeopleState::DownloadFailed(_));
         let response = ui.add(
@@ -71,8 +71,10 @@ impl App {
         if response.hint(ui, "people").clicked() && offers {
             self.people.open = true;
         }
-        // the download's share and the load move without input
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        // the load ends without input; the standing lines wait for some (no timed redraws)
+        if state == PeopleState::Loading {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
     }
 }
 

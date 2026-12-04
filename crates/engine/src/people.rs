@@ -15,18 +15,21 @@ use std::time::{Duration, Instant};
 
 /// The model's file in the models folder.
 pub const MODEL_FILE: &str = "rfdetr-seg-nano.onnx";
-/// Where it is downloaded from: RF-DETR-Seg Nano's COCO weights (Roboflow, Apache-2.0) exported to ONNX
-/// (`tools/people-probe/export.py`) and put on the app's own releases, since Roboflow publishes no ONNX file.
+/// Where it is downloaded from: RF-DETR-Seg Nano's COCO weights (Roboflow, Apache-2.0) exported to ONNX with a
+/// CoreML cache key in its metadata (`tools/people-probe/export.py`) and put on the app's own releases, since Roboflow publishes
+/// no ONNX file. Without the key CoreML compiled it again at every load (30 s) into a new 270 MB cache entry.
 pub const MODEL_URL: &str = "https://github.com/fraktvred/fraktvlizer/releases/download/people-model-1/rfdetr-seg-nano.onnx";
 /// Its size and SHA-256, checked before it is used: a cut-off or replaced download is thrown away.
-pub const MODEL_BYTES: u64 = 132_518_376;
-const MODEL_SHA256: &str = "fd2585a43e2da819ff76b9ea5afa0379417a52f6be7fd1abe387e7e82a464726";
+pub const MODEL_BYTES: u64 = 132_518_416;
+const MODEL_SHA256: &str = "965bcc8e0d96ce0ff27376431bed2bfae2d7974d5e777cf1faece76bc53f9695";
 
 /// Where the people finder is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeopleState {
     /// No model file yet.
     NoModel,
+    /// The model is there, not loaded: it loads when a Kinect with a source on People streams (`offer`).
+    Idle,
     /// Downloading it: the share that has come.
     Downloading(f32),
     /// The download did not finish, or the file was not the model: why.
@@ -80,13 +83,20 @@ pub fn model_path() -> Option<PathBuf> {
 pub fn state() -> PeopleState {
     let shared = crate::lock(&SHARED);
     match (&shared.state, &shared.folder) {
-        (PeopleState::Downloading(_), Some(folder)) => {
-            let got = std::fs::metadata(part(folder)).map_or(0, |file| file.len());
-            PeopleState::Downloading((got as f32 / MODEL_BYTES as f32).min(1.0))
-        }
-        // a model put in by hand is found the next time a source asks for people (`offer`)
+        // the one place that says whether there is a model: its file, there or not (put in by hand, or downloaded)
+        (PeopleState::NoModel, Some(folder)) if folder.join(MODEL_FILE).exists() => PeopleState::Idle,
+        (PeopleState::Downloading(stored), Some(folder)) => match std::fs::metadata(part(folder)) {
+            Ok(file) => PeopleState::Downloading((file.len() as f32 / MODEL_BYTES as f32).min(1.0)),
+            Err(_) => PeopleState::Downloading(*stored),
+        },
         (state, _) => state.clone(),
     }
+}
+
+/// Put `state` in, for tests that show what the status bar says of it.
+#[doc(hidden)]
+pub fn put_test_state(state: PeopleState) {
+    crate::lock(&SHARED).state = state;
 }
 
 /// Whether a source with People on was drawn lately (within `ASKED`).
@@ -94,8 +104,9 @@ pub fn asked() -> bool {
     crate::lock(&SHARED).asked.is_some_and(|at| at.elapsed() < ASKED)
 }
 
-/// A source with People on is drawn (`depth::want_people`).
-pub(crate) fn ask() {
+/// A source with People on is drawn (`depth::want_people`; public for the UI's tests).
+#[doc(hidden)]
+pub fn ask() {
     crate::lock(&SHARED).asked = Some(Instant::now());
 }
 
@@ -114,7 +125,7 @@ pub fn download() {
     let started = crate::worker::named("download", crate::worker::After::Stop)
         .says_itself()
         .on_stop(|_| downloaded(Err("The download stopped (crash.log in the settings folder has why)".into())))
-        .spawn(move || downloaded(fetch(&folder)));
+        .spawn(move || downloaded(fetch(MODEL_URL, &folder)));
     if let Err(error) = started {
         downloaded(Err(format!("The download did not start: {error}")));
     }
@@ -125,12 +136,13 @@ fn part(folder: &Path) -> PathBuf {
     folder.join(format!("{MODEL_FILE}.part"))
 }
 
-fn fetch(folder: &Path) -> Result<(), String> {
+/// Download `url` into `folder` as the model, checked (`check`).
+fn fetch(url: &str, folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("The models folder could not be made: {e}"))?;
     let part = part(folder);
     crate::trail::note("people: downloading the model");
     let mut command = crate::program::command(crate::program::Program::Curl);
-    command.args(["--fail", "--location", "--silent", "--show-error", "--output"]).arg(&part).arg(MODEL_URL);
+    command.args(["--fail", "--location", "--silent", "--show-error", "--output"]).arg(&part).arg(url);
     let child = crate::program::Child::spawn(crate::program::Program::Curl, &mut command, crate::program::Keep::Last(4), "curl")
         .map_err(|unstarted| unstarted.say("The download did not start"))?;
     let (status, said) = child.wait();
@@ -268,5 +280,32 @@ mod tests {
         let refused = super::check(&path).unwrap_err();
         std::fs::remove_file(&path).ok();
         assert!(refused.contains("bytes, not the model's"), "{refused}");
+    }
+
+    // curl's failure comes back as the download's, and nothing is left in the folder
+    #[test]
+    fn a_download_that_fails_says_so_and_leaves_nothing() {
+        if !crate::program::available(crate::program::Program::Curl) {
+            return eprintln!("skipped: curl is not installed");
+        }
+        let folder = std::env::temp_dir().join("fraktvlizer-test-failed-download");
+        let failed = super::fetch("file:///nowhere/fraktvlizer-no-model.onnx", &folder).unwrap_err();
+        assert!(failed.starts_with("The download failed"), "{failed}");
+        assert!(!folder.join(super::MODEL_FILE).exists() && !super::part(&folder).exists());
+        std::fs::remove_dir_all(&folder).ok();
+    }
+
+    /// With the model in `FRAKTVLIZER_MODELS`: a download of it (from a `file://` URL) is checked and put in place,
+    /// so `MODEL_BYTES` and `MODEL_SHA256` match the file. Run alone, by name, with `--ignored`.
+    #[test]
+    #[ignore = "needs the people finder's model"]
+    fn a_download_of_the_model_is_checked_and_put_in_place() {
+        let from = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_MODELS").expect("FRAKTVLIZER_MODELS")).join(super::MODEL_FILE);
+        let folder = std::env::temp_dir().join("fraktvlizer-test-download");
+        std::fs::remove_dir_all(&folder).ok();
+        let url = format!("file://{}", from.display().to_string().replace(' ', "%20"));
+        super::fetch(&url, &folder).unwrap();
+        assert!(folder.join(super::MODEL_FILE).exists() && !super::part(&folder).exists());
+        std::fs::remove_dir_all(&folder).ok();
     }
 }

@@ -867,4 +867,14 @@ mod tests {
         assert_eq!([super::person_alpha(0), super::person_alpha(1500), super::person_alpha(6000)], [0, 64, 254]);
         assert_eq!(super::packed(&[1500, 0], Some(&[64, 0])).chunks(4).map(|p| p[3]).collect::<Vec<_>>(), [64, 0]);
     }
+
+    // the cloud's people as `person_in` reads them: near the person's middle kept, a wall a metre behind and nobody's
+    // pixels taken out, everything kept while no mask stands
+    #[test]
+    fn the_people_cloud_keeps_what_person_in_keeps() {
+        let person = super::person_alpha(1500);
+        let alpha = [person, person, 0, super::NO_MASK];
+        assert_eq!(super::people_only(&[1600, 2600, 1500, 3000], Some(&alpha)), [1600, 0, 0, 3000]);
+        assert_eq!(super::people_only(&[1600, 2600], None), [1600, 2600]);
+    }
 }
