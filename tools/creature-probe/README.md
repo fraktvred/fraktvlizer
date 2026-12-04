@@ -49,7 +49,11 @@ every 2nd frame's `mask_N.pgm` and `depth_N.pgm` (the loop ran at 19 fps with th
 - What works: a plain prompt. "a single emperor penguin standing, front view, full body, plain black background,
   soft studio light, highly detailed feathers": the same emperor penguin picture after picture, flicker 0.172,
   and no rave background to hide by the mask. Steadiness comes from the prompt, not from the noise.
-- Open: a plain prompt for each creature in the list; a crossfade shorter than the gap (less ghosting at 6 a
+- The user's verdict on the videos: fresh is the cleanest, feedback, blend and anchor are undesirable. Fresh it is.
+- Plain prompts for the whole list (now `CREATURES`), fresh, outline: flicker penguins 0.172, robots 0.147,
+  skeletons 0.113, aliens 0.057, 6–6.7 pictures a second. Each is the same creature picture after picture, posed
+  as the person. Skeletons and aliens are thinner than the body, so the mask shows black around them.
+- Open: a crossfade shorter than the gap (less ghosting at 6 a
   second); img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
   mid-way, SD-Turbo (another download); 256 or 384 px; the time through CoreML with a show drawing on the GPU;
   crowds; the model's licence text (openrail++ per the model cards; read the full text before shipping).

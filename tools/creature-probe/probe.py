@@ -25,13 +25,16 @@ FPS = 60
 SECONDS = 4
 SEED = 7
 # The fixed list the user picked (2026-12-04); each prompt is tuned here before it goes into the app.
+# Plain prompts, one creature on black: a rave scene came out different each picture and flickered.
 CREATURES = {
-    "penguins": "a crowd of cute penguins dancing at a rave, black and white feathers, orange beaks, "
-    "neon club lights, highly detailed",
-    "robots": "a crowd of shiny chrome robots dancing at a rave, metal plates, glowing eyes, "
-    "neon club lights, highly detailed",
-    "skeletons": "a crowd of glowing skeletons dancing at a rave, bones, neon club lights, highly detailed",
-    "aliens": "a crowd of green aliens dancing at a rave, big black eyes, neon club lights, highly detailed",
+    "penguins": "a single emperor penguin standing, front view, full body, plain black background, "
+    "soft studio light, highly detailed feathers",
+    "robots": "a single shiny chrome robot standing, front view, full body, plain black background, "
+    "soft studio light, highly detailed metal plates",
+    "skeletons": "a single human skeleton standing, front view, full body, plain black background, "
+    "soft studio light, highly detailed bones",
+    "aliens": "a single green alien standing, big black eyes, front view, full body, plain black background, "
+    "soft studio light, highly detailed skin",
 }
 
 
