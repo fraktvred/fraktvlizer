@@ -15,6 +15,7 @@ mod draw;
 mod drawn_cache;
 mod effects;
 mod extrude;
+pub mod ffgl;
 mod fm;
 mod frames;
 mod fused;
@@ -36,6 +37,7 @@ mod picture;
 mod pictures;
 mod pipelines;
 mod plan;
+mod plugins;
 mod presets;
 pub mod program;
 mod reading;
@@ -122,7 +124,7 @@ use values::Values;
 pub use video::{probe, still};
 pub use wgsl::*;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 /// Size of the program monitor's preview, and of the RGBA frames `read_preview` returns. 320 * 4
@@ -219,6 +221,16 @@ pub struct Engine {
     /// `render_pictures` leaves what is round a picture's object see-through instead of black: the
     /// 3D tab's Alone view, drawn over the UI's floor so the object hides the lines behind it.
     pub pictures_keep_alpha: bool,
+    /// `render_pictures` runs FFGL effects, each picture's in a helper of its own (`plugins.rs`): the
+    /// thumbnails engine only, so Jam's tiles show them; the looks and the 3D view leave them out.
+    pub plugins_in_pictures: bool,
+    /// When this pictures engine last dropped the plugin helpers no picture drew since (`plugins.rs`).
+    plugins_swept: Instant,
+    /// What the picture being planned is (`plugins::fingerprint`), so a plugin's slot knows when its
+    /// output still shows an earlier clip.
+    picture_fingerprint: u64,
+    /// The pictures of the last batch whose plugins show an earlier clip or none (`picture_behind`).
+    pictures_behind: HashSet<(usize, usize)>,
     /// The output's frame budget in GPU milliseconds: while set, the costliest layers draw smaller
     /// when the frame keeps going over it (`lowering.rs`; Settings › Over budget). Needs `time_passes`.
     pub budget_ms: Option<f32>,
@@ -321,6 +333,8 @@ pub struct Engine {
     fuse_effects: bool,
     /// The frames of effects that read earlier ones, kept while the effect is drawn every frame.
     frames: DrawnCache<FramesKey, Frames>,
+    /// The FFGL effects playing and their helpers (`plugins.rs`), kept while drawn every frame.
+    plugins: DrawnCache<plugins::PluginKey, plugins::Slot>,
     /// Simulating generators' states, their `sim` pipelines, and this render's steps (the state,
     /// the texture each writes, its values), encoded before every other pass.
     sims: HashMap<FramesKey, Sim>,
@@ -360,6 +374,9 @@ pub struct Engine {
     picture_alpha_pipeline: wgpu::RenderPipeline,
     /// `PICTURE_RING_FRAGMENT`'s: a picture's frame into its effects' ring, alpha kept.
     picture_ring_pipeline: wgpu::RenderPipeline,
+    /// The same shader into `WORK_FORMAT`: a picture's cell into its FFGL helper's input, or passed
+    /// on through a plugin step with nothing to show yet.
+    picture_cell_pipeline: wgpu::RenderPipeline,
     /// What `render_pictures` draws a batch into before scaling it down: two textures of this
     /// many cells a side, each cell the engine's size; effects read one and write the other.
     atlas: Option<(u32, [(wgpu::TextureView, wgpu::BindGroup); 2])>,
@@ -434,6 +451,13 @@ impl Engine {
             &source_layout,
             &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{PICTURE_RING_FRAGMENT}")),
             PREVIEW_FORMAT,
+            None,
+        );
+        let picture_cell_pipeline = pipeline(
+            &device,
+            &source_layout,
+            &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{PICTURE_RING_FRAGMENT}")),
+            WORK_FORMAT,
             None,
         );
         let picture_alpha_pipeline = pipeline(
@@ -520,6 +544,10 @@ impl Engine {
             heavy_at_half: true,
             objects_at_half: false,
             pictures_keep_alpha: false,
+            plugins_in_pictures: false,
+            plugins_swept: Instant::now(),
+            picture_fingerprint: 0,
+            pictures_behind: HashSet::new(),
             budget_ms: None,
             lowering: Lowering::default(),
             born: Instant::now(),
@@ -571,6 +599,7 @@ impl Engine {
             videos: HashMap::new(),
             fuse_effects: true,
             frames: DrawnCache::default(),
+            plugins: DrawnCache::default(),
             turns: DrawnCache::default(),
             glides: HashMap::new(),
             picture_rings: [None, None],
@@ -598,6 +627,7 @@ impl Engine {
             picture_pipeline,
             picture_alpha_pipeline,
             picture_ring_pipeline,
+            picture_cell_pipeline,
             atlas: None,
             three,
         }

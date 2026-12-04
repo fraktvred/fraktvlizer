@@ -51,6 +51,9 @@ pub const BROWSER_FIND: &str = "browser-find";
 pub enum Drag {
     /// A source of the browser, by index (`clips::source`).
     Source(usize),
+    /// An FFGL source of the browser, by its kind (`engine::ffgl::kind`): the index a `Source` has
+    /// would move as plugins come and go.
+    PluginSource(String),
     /// An effect of the browser, by name.
     Effect(String),
     /// A media file of the browser.

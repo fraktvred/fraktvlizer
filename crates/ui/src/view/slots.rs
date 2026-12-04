@@ -96,6 +96,8 @@ impl App {
         };
         let live = lane.playing == Some(column);
         let missing = crate::media::clip_paths(clip).any(|path| !self.file_exists(path));
+        // an FFGL source that draws nothing: not found here, can't run here, or stopped
+        let plugin_trouble = engine::ffgl::parse(&clip.generator).and_then(|(_, file)| crate::plugins::trouble(file));
         painter.rect_filled(rect, 0.0, PANEL);
         // the picture fills the cell; the name lies on a band over its foot (the Details board)
         let picture = rect;
@@ -103,6 +105,9 @@ impl App {
         if missing {
             painter.rect_filled(picture, 0.0, WELL);
             painter.text(picture.center(), Align2::CENTER_CENTER, "missing", body(11.0), RED);
+        } else if let Some(trouble) = &plugin_trouble {
+            painter.rect_filled(picture, 0.0, WELL);
+            painter.text(picture.center(), Align2::CENTER_CENTER, trouble.tag, body(11.0), trouble.colour);
         } else if let Some(effect) = &clip.shape {
             // a shape effect has no picture: what it does and where stands in for one
             painter.rect_filled(picture, 0.0, WELL);
@@ -122,7 +127,7 @@ impl App {
             // the chain as running text under the FX tag, over as many lines as fit, ending in "…"
             let colour = if lane.shown(soloing) { FX } else { MUTE };
             let area = Rect::from_min_max(picture.min + Vec2::new(4.0, 20.0), Pos2::new(picture.right() - 4.0, label.top() - 2.0));
-            let names: Vec<&str> = clip.effects.iter().map(|effect| effect.kind.as_str()).collect();
+            let names: Vec<&str> = clip.effects.iter().map(|effect| crate::plugins::shown(&effect.kind)).collect();
             let mut job = egui::text::LayoutJob::simple(names.join(" → "), body(11.0), colour, area.width());
             job.wrap.max_rows = ((area.height() / 13.0).floor() as usize).max(1);
             painter.galley(area.min, painter.layout_job(job), colour);
@@ -153,6 +158,8 @@ impl App {
             Some("SHADER")
         } else if clip.patch.is_some() {
             Some("PATCH")
+        } else if engine::ffgl::parse(&clip.generator).is_some() {
+            Some("FFGL")
         } else {
             None
         };
@@ -194,6 +201,8 @@ impl App {
         let queued = self.queued.iter().any(|(_, fire)| *fire == Fire::Clip(at));
         let ring = if missing {
             RED
+        } else if let Some(trouble) = &plugin_trouble {
+            trouble.colour
         } else if live {
             focus()
         } else if self.cue == Some(at) {
@@ -229,6 +238,8 @@ impl App {
                 self.media_manager = true;
             }
             response
+        } else if let Some(trouble) = plugin_trouble {
+            response.hint_with(ui, || Info::new(&name, trouble.why.clone()).error())
         } else {
             let fx = clips::clip(show, at).is_some_and(|clip| clip.fx);
             let still = clips::clip(show, at).and_then(|clip| clip.video.as_deref()).is_some_and(engine::is_still);
@@ -260,6 +271,7 @@ impl App {
                     clips::replace_source(show, at, clip);
                 }
             }
+            Drag::PluginSource(kind) => clips::replace_source(show, at, Clip::new(kind)),
             // a 3D file plays as a 3D source: the show's one of it, else a new one
             Drag::Media(path) if engine::is_model(path) => {
                 self.import_model(std::path::Path::new(path), show, Some(at));

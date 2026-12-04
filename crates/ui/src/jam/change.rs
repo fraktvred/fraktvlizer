@@ -61,8 +61,8 @@ pub(crate) fn steered<'a>(
 /// `clips::aims` keeps put. How many moved.
 pub(crate) fn shake(params: &mut [Param], names: &[(&str, f32)], owner: &str, reach: f32, rng: &mut Rng) -> usize {
     let mut moved = 0;
-    for (param, (name, _)) in params.iter_mut().zip(names) {
-        if param.modulation.is_some() || clips::aims(owner, name) {
+    for (at, (param, (name, _))) in params.iter_mut().zip(names).enumerate() {
+        if param.modulation.is_some() || clips::aims(owner, name) || crate::plugins::fixed(owner, at) {
             continue;
         }
         param.value = (param.value + (rng.next() * 2.0 - 1.0) * reach).clamp(0.0, 1.0);
@@ -182,21 +182,22 @@ pub(crate) fn change(
                     && !homes.refuses("source:", other.name)
                     && clip.effects.iter().all(|effect| !clashes(other.name, &effect.kind))
             };
-            let others: Vec<&str> = GENERATORS.iter().filter(fine).map(|other| other.name).collect();
-            let others = if others.is_empty() {
-                GENERATORS.iter().map(|other| other.name).filter(|name| *name != def.name).collect()
-            } else {
-                others
-            };
+            // the FFGL sources on offer are among them, in a folder of their own (`folder` knows none)
+            let all_sources = || GENERATORS.iter().chain(room.sources());
+            let others: Vec<&str> = all_sources().filter(fine).map(|other| other.name).collect();
+            let others =
+                if others.is_empty() { all_sources().map(|other| other.name).filter(|name| *name != def.name).collect() } else { others };
             // what would push the frame over its budget is left out (Settings › Benchmark), else the cheapest stays
             let chain: Vec<&str> = clip.effects.iter().map(|effect| effect.kind.as_str()).collect();
             let others = room.keep(others, &chain);
             let near: Vec<&str> = others.iter().copied().filter(|other| (folder(other) == folder(def.name)) != leave).collect();
             let near = unused(if near.is_empty() { others.clone() } else { near }, used);
-            let mut fits: Vec<&str> = near.iter().copied().filter(|other| homes.of(other) == Some(vibe)).collect();
+            // a plugin no retag gave a home fits every vibe (`any_vibe`), as a plugin effect does
+            let of_vibe = |other: &&str| homes.of(other).map_or(any_vibe(other), |home| home == vibe);
+            let mut fits: Vec<&str> = near.iter().copied().filter(of_vibe).collect();
             if strict && fits.is_empty() {
                 // the folder has none of the vibe: a strict tile leaves it rather than its vibe
-                fits = unused(others.iter().copied().filter(|other| homes.of(other) == Some(vibe)).collect(), used);
+                fits = unused(others.iter().copied().filter(of_vibe).collect(), used);
             }
             // a mood reaches past the folder and the vibe to any source that has its look, a strict tile less far
             let all = unused(others.clone(), used);
@@ -205,7 +206,7 @@ pub(crate) fn change(
             let pull = if vibe == Vibe::Breakdown { CALM_PULL * (1.0 - mood.strength()) } else { 0.0 };
             let calm = |name: &str| (-pull * busy(name)).exp();
             let name = steered(rng, &fits, &near, &all, stray, mood.pull(strict), |name| mood.source_weight(name) * calm(name))?;
-            let new = GENERATORS.iter().find(|other| other.name == name)?;
+            let new = all_sources().find(|other| other.name == name)?;
             used.push(new.name);
             // values are kept by position, so a value goes along only where the new source has one of that name
             clip.params = (new.params.iter())
@@ -218,7 +219,7 @@ pub(crate) fn change(
             if wild > 0.0 {
                 shake(&mut clip.params, new.params, new.name, reach(heat) * wild, rng);
             }
-            Some(format!("{} → {}", def.name, new.name))
+            Some(format!("{} → {}", crate::plugins::shown(def.name), crate::plugins::shown(new.name)))
         }
         Kind::Effects => {
             // hot tiles change the chain more than once, and it may grow a step longer
@@ -263,6 +264,7 @@ pub(crate) fn movable(clip: &Clip, def: &GeneratorDef) -> Vec<usize> {
             clip.params.get(*at).is_some_and(|param| param.modulation.is_none())
                 && !clips::aims(def.name, name)
                 && !never_moves(name)
+                && !crate::plugins::fixed(def.name, *at)
                 && !def.idle(*at, &values)
                 && !matches!(*name, "Colour" | "Palette" | "Hue")
                 && strength(def.name, name) >= WEAK
@@ -380,7 +382,7 @@ pub(crate) fn effects_step(
         let clash: Vec<usize> = (bodies.iter().copied())
             .filter(|at| {
                 let kind = clip.effects[*at].kind.as_str();
-                homes.of(kind).map_or(ANY_VIBE.contains(&kind), |home| against.contains(&home))
+                homes.of(kind).map_or(any_vibe(kind), |home| against.contains(&home))
             })
             .collect();
         let old: Vec<usize> = bodies.iter().copied().filter(|at| !brought.contains(&clip.effects[*at].kind.as_str())).collect();
@@ -390,7 +392,7 @@ pub(crate) fn effects_step(
         let fights = if mood.strength() > 0.25 { fights } else { Vec::new() };
         let at = one(rng, &fights).or_else(|| one(rng, &clash)).or_else(|| one(rng, &old))?;
         if bodies.len() > 1 && (strip || rng.next() < vibe.drops()) {
-            return Some(format!("− {}", clip.effects.remove(at).kind));
+            return Some(format!("− {}", crate::plugins::shown(&clip.effects.remove(at).kind)));
         }
         out = Some(at);
     }
@@ -410,6 +412,7 @@ pub(crate) fn effects_step(
                 && !(mood.scheme && super::scheme::OWN_PALETTE.contains(&effect.name))
         })
         .map(|effect| effect.name)
+        .chain(room.plugins().filter(|kind| clip.effects.iter().all(|had| had.kind != *kind) && !jobs.contains(&job(kind))))
         .collect();
     // the effect going out is not stacked under the new one
     let stack: Vec<&str> = std::iter::once(clip.generator.as_str())
@@ -422,18 +425,21 @@ pub(crate) fn effects_step(
     let fits: Vec<&str> = if bare && !shaping.is_empty() {
         shaping
     } else {
-        free.iter().copied().filter(|name| homes.of(name).map_or(ANY_VIBE.contains(name), |home| home == vibe)).collect()
+        free.iter().copied().filter(|name| homes.of(name).map_or(any_vibe(name), |home| home == vibe)).collect()
     };
     let liked = |name: &str| if FAVOURED.contains(&name) { 2.0 } else { 1.0 };
     let stray = if bare { 0.0 } else { stray };
     let new = steered(rng, &fits, &free, &free, stray, mood.strength() * 0.5, |name| mood.effect_weight(name) * liked(name))?;
-    let effect = fresh(new, heat, vibe, rng)?;
-    let name = EFFECTS.iter().find(|def| def.name == new)?.name;
-    used.push(name);
-    brought.push(name);
+    // a plugin comes at its defaults: its toggles, choices and events are not values to throw
+    let effect = match room.plugin(new) {
+        Some(plugin) => plugin.clone(),
+        None => fresh(new, heat, vibe, rng)?,
+    };
+    used.push(new);
+    brought.push(new);
     let mut said = match out {
-        Some(at) => format!("{} → {new}", clip.effects.remove(at).kind),
-        None => format!("+ {new}"),
+        Some(at) => format!("{} → {}", crate::plugins::shown(&clip.effects.remove(at).kind), crate::plugins::shown(new)),
+        None => format!("+ {}", crate::plugins::shown(new)),
     };
     insert(&mut clip.effects, effect);
     // Thermal maps brightness to heat: on a lifted picture it glows hot instead of sinking into its cold
@@ -465,7 +471,7 @@ pub(crate) fn effects_step(
 pub(crate) fn calm(clip: &mut Clip, vibe: Vibe) -> Vec<String> {
     let (gone, kept) = std::mem::take(&mut clip.effects).into_iter().partition(|effect| vibe.never().contains(&effect.kind.as_str()));
     clip.effects = kept;
-    gone.into_iter().map(|effect: Effect| format!("− {}", effect.kind)).collect()
+    gone.into_iter().map(|effect: Effect| format!("− {}", crate::plugins::shown(&effect.kind))).collect()
 }
 
 /// A value a modulation can go on: the generator's (None) or an effect's by its place in the
@@ -587,7 +593,7 @@ pub(crate) fn motion_step(
                 strength(owner, name) >= WEAK && !matches!(name, "Colour" | "Palette" | "Hue") && (spot.0.is_none() || reshapes(owner));
             free && shows
                 && match spot.0 {
-                    None => !def.idle(spot.1, &values),
+                    None => !def.idle(spot.1, &values) && !crate::plugins::fixed(def.name, spot.1),
                     Some(_) => {
                         [Move::Hit, Move::Drift, Move::Step].iter().any(|how| suits(*how, name)) && !matches!(name, "Depth" | "Threshold")
                     }

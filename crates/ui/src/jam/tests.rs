@@ -1092,3 +1092,100 @@ fn a_redrawn_tile_goes_to_the_draw_that_shows_best() {
     assert_eq!(tiles::best_redraw(&fresh, |at| [0.0, 0.5, 0.0][at]), Some("bars"));
     assert_eq!(tiles::best_redraw::<&str>(&[], |_| 0.0), None);
 }
+
+/// Jam treats a measured FFGL source as a built-in one (user, 2026-12-04): Source tiles bring it in
+/// under its own name, and a round on it moves its own values (Shape, Motion, a new source's shake),
+/// never its event or a value no slider shows.
+#[test]
+fn a_measured_ffgl_source_is_offered_and_its_own_values_move() {
+    use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};
+    let param = |name: &str, kind: ParamKind, default: f32| ParamInfo { name: name.into(), kind, default };
+    let info = PluginInfo {
+        name: "Jam Aurora".into(),
+        id: "JAur".into(),
+        kind: PluginKind::Source,
+        params: vec![
+            param("Width", ParamKind::Number { min: 0.0, max: 1.0 }, 0.3),
+            param("Bands", ParamKind::Whole { min: 1.0, max: 9.0 }, 0.5),
+            param("Flash", ParamKind::Event, 0.0),
+            param("Caption", ParamKind::Unsupported(100), 0.0),
+        ],
+    };
+    // a file no test's made-up scan has, so the stand-in is this one
+    let kind = engine::ffgl::kind(&info.name, "JamAurora.bundle");
+    let room = Room::default().with_sources(vec![(crate::plugins::source_def(&kind, &info), 0.5)]);
+    let held_still = |clip: &Clip| (2..4).all(|at| clip.params[at].value == 0.0 && clip.params[at].modulation.is_none());
+    let mut brought = 0;
+    for seed in 0..400 {
+        let tiles = variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), seed, 0.6, 0.0, 0.0, [false; 4], None, &[], &[], &room);
+        for tile in tiles.iter().filter(|tile| tile.clip.generator == kind) {
+            assert!(tile.label.contains("Jam Aurora") && !tile.label.contains("FFGL"), "{}", tile.label);
+            assert_eq!(tile.clip.params.len(), 4, "the plugin's values, each by position");
+            assert!(held_still(&tile.clip), "{:?}", tile.clip.params);
+            brought += 1;
+        }
+    }
+    assert!(brought > 0, "no Source tile brought the plugin in");
+
+    let base = Clip { params: info.params.iter().map(|param| Param::new(param.default)).collect(), ..Clip::new(&kind) };
+    let mut moved = 0;
+    for seed in 0..300 {
+        let tiles = variants_in(&Homes::default(), 0, &base, seed, 0.6, 0.0, 0.0, [false; 4], None, &[], &[], &room);
+        for tile in tiles.iter().filter(|tile| tile.clip.generator == kind) {
+            assert!(held_still(&tile.clip), "{}: {:?}", tile.label, tile.clip.params);
+            assert!(!tile.label.contains("FFGL"), "{}", tile.label);
+            moved += usize::from(tile.clip.params[..2] != base.params[..2]);
+        }
+    }
+    assert!(moved > 0, "no tile moved the source's own values");
+    let mut diced = base.clone();
+    assert_eq!(crate::clips::dice(&mut diced, &[], &mut crate::graph::Rng(3), false), Some(2), "Dice throws its two sliders");
+    assert!(held_still(&diced));
+}
+
+/// A round based on a clip playing an FFGL source no scan found (dropped on a tile, or the picked
+/// clip) ends without a panic, and its tiles name the source by its plugin's name.
+#[test]
+fn a_round_on_an_ffgl_source_ends_and_names_it() {
+    let kind = engine::ffgl::kind("Aurora", "Unfound Aurora.bundle");
+    let base = Clip { params: vec![Param::new(0.25)], ..Clip::new(&kind) };
+    let mut made = 0;
+    for seed in 0..300 {
+        let tiles = variants(&base, seed, 0.6, 0.0, 0.0, [false; 4], None);
+        made += tiles.len();
+        for tile in &tiles {
+            assert!(!tile.label.contains("FFGL"), "{}", tile.label);
+        }
+    }
+    assert!(made > 0, "no tiles at all");
+    let (dropped, label) = dropped(&Clip::new("Tunnel"), &Drag::PluginSource(kind.clone())).expect("a source dropped on a tile");
+    assert_eq!((dropped.generator.as_str(), label.as_str()), (kind.as_str(), "Tunnel → Aurora"));
+}
+
+#[test]
+fn a_measured_plugin_is_offered_by_every_vibe_under_its_own_name() {
+    use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};
+    let info = PluginInfo {
+        name: "Kaleido Pro".into(),
+        id: "KPRO".into(),
+        kind: PluginKind::Effect,
+        params: vec![ParamInfo { name: "Mirror edges".into(), kind: ParamKind::Toggle, default: 1.0 }],
+    };
+    let plugin = engine::ffgl::effect("KaleidoPro.bundle", &info);
+    let room = Room::default().with_plugins(vec![(plugin.clone(), 0.5)]);
+    let mut vibes = Vec::new();
+    for seed in 0..400 {
+        let tiles = variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), seed, 0.35, 0.0, 0.0, [false; 4], None, &[], &[], &room);
+        for tile in tiles.iter().filter(|tile| tile.clip.effects.iter().any(|effect| effect.kind == plugin.kind)) {
+            assert!(tile.label.contains("Kaleido Pro") && !tile.label.contains("FFGL"), "{}", tile.label);
+            let had = tile.clip.effects.iter().find(|effect| effect.kind == plugin.kind).unwrap();
+            assert_eq!(had.params, plugin.params, "a plugin comes at its defaults");
+            if !vibes.contains(&tile.vibe) {
+                vibes.push(tile.vibe);
+            }
+        }
+    }
+    assert_eq!(vibes.len(), 4, "offered by {vibes:?}");
+    let none = variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), 3, 0.35, 0.0, 0.0, [false; 4], None, &[], &[], &Room::default());
+    assert!(none.iter().all(|tile| tile.clip.effects.iter().all(|effect| engine::ffgl::parse(&effect.kind).is_none())));
+}
