@@ -365,6 +365,60 @@ impl Model {
     }
 }
 
+/// The colour camera seen from the depth camera: where a point the depth measured falls on a picture of
+/// the colour camera, for colouring it.
+pub struct ColourCamera {
+    lens: Camera,
+    /// Depth camera to colour camera: a row-major rotation, then a translation in millimetres.
+    rotation: [f32; 9],
+    translation: [f32; 3],
+}
+
+impl ColourCamera {
+    /// From the calibration document, for pictures of `size` (4:3 or 16:9, any scale).
+    pub fn from_json(json: &str, size: (usize, usize)) -> Result<ColourCamera, String> {
+        let lens = Camera::colour_from_json(json, size)?;
+        let document: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("the calibration document: {e}"))?;
+        let cameras = document["CalibrationInformation"]["Cameras"].as_array().ok_or("the calibration document has no cameras")?;
+        // each pose is world to camera, a rotation (row-major) and a translation in metres, as OpenK4A reads them
+        let pose = |purpose: &str| -> Result<([f32; 9], [f32; 3]), String> {
+            let camera = cameras.iter().find(|c| c["Purpose"] == purpose).ok_or(format!("the calibration has no {purpose}"))?;
+            let floats = |key: &str| -> Vec<f32> {
+                camera["Rt"][key].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect()).unwrap_or_default()
+            };
+            let (rotation, translation) = (floats("Rotation"), floats("Translation"));
+            let rotation: [f32; 9] = rotation.try_into().map_err(|_| format!("the {purpose} pose's rotation is not nine numbers"))?;
+            let translation: [f32; 3] =
+                translation.try_into().map_err(|_| format!("the {purpose} pose's translation is not three numbers"))?;
+            Ok((rotation, translation.map(|t| t * 1000.0)))
+        };
+        let (depth_rotation, depth_translation) = pose("CALIBRATION_CameraPurposeDepth")?;
+        let (colour_rotation, colour_translation) = pose("CALIBRATION_CameraPurposePhotoVideo")?;
+        // depth to colour = world to colour after depth to world (the depth pose inverted: its rotation transposed)
+        let row = |m: &[f32; 9], r: usize| [m[r * 3], m[r * 3 + 1], m[r * 3 + 2]];
+        let column = |m: &[f32; 9], c: usize| [m[c], m[3 + c], m[6 + c]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // depth to world: rotation Dᵀ, translation -Dᵀ d
+        let depth_to_world: [f32; 9] = std::array::from_fn(|at| depth_rotation[(at % 3) * 3 + at / 3]);
+        let back: [f32; 3] = std::array::from_fn(|r| -dot(row(&depth_to_world, r), depth_translation));
+        let rotation = std::array::from_fn(|at| dot(row(&colour_rotation, at / 3), column(&depth_to_world, at % 3)));
+        let translation = std::array::from_fn(|r| dot(row(&colour_rotation, r), back) + colour_translation[r]);
+        Ok(ColourCamera { lens, rotation, translation })
+    }
+
+    /// The pixel of a colour picture that the point `p` of the depth camera (millimetres, x right, y down,
+    /// z ahead) falls on; None behind the colour camera or outside its lens.
+    pub fn pixel_of(&self, p: [f32; 3]) -> Option<[f32; 2]> {
+        let r = &self.rotation;
+        let at = |row: usize| r[row * 3] * p[0] + r[row * 3 + 1] * p[1] + r[row * 3 + 2] * p[2] + self.translation[row];
+        let (x, y, z) = (at(0), at(1), at(2));
+        if z <= 0.0 {
+            return None;
+        }
+        self.lens.pixel(x / z, y / z)
+    }
+}
+
 /// Apple's merged sincos, which OpenK4A calls so every build and its Metal pass read the same table: it differs
 /// from separate sinf and cosf in the last place for some arguments.
 #[cfg(target_vendor = "apple")]

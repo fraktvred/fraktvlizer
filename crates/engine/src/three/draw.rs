@@ -70,7 +70,9 @@ impl Engine {
             self.three.asked.clear();
         }
         self.three.asked.insert(id, key.clone());
-        if !self.ready_mesh(&key, &body, object.subdivision) {
+        // the depth camera's cloud is coloured only while its Colours (the object's Texture) is above 0
+        let colours = object.texture.at(signals) > 0.0;
+        if !self.ready_mesh(&key, &body, object.subdivision, colours) {
             // the last good mesh plays while the next builds (new words, a new Bevel); a file that failed draws nothing
             let building = matches!(self.three.loading.get(&key), Some(Loading::Reading(_)));
             key = self.three.shown.get(&id).filter(|last| building && self.three.meshes.get(*last).is_some_and(Option::is_some))?.clone();
@@ -255,11 +257,11 @@ impl Engine {
     /// Whether the mesh under `key` (of `body`) is there to draw: a shape is made at once; a file,
     /// text or SVG is built on the "model" thread, false meanwhile, and a failed one is tried
     /// again after `RETRY`.
-    fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32) -> bool {
+    fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32, colours: bool) -> bool {
         let key = key.to_string();
         // the depth camera's cloud: the worker's newest, in place of the last, so the one before draws on meanwhile
         if let Body::DepthCamera = body {
-            if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue)
+            if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue, colours)
                 && serial != self.three.cloud_serial
             {
                 let uploaded = self.uploaded(cloud.as_ref().clone(), None);

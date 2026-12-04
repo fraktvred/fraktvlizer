@@ -165,6 +165,21 @@ pub(crate) fn newest() -> Option<Frame> {
     state.frame.clone()
 }
 
+/// The camera's newest frame, starting it, while the camera chosen in Settings is an Azure Kinect's
+/// colour camera: the depth camera's cloud takes its colours from it (`depth.rs` `colour_of`); another
+/// camera's would land in the wrong places. None chosen is the system's first, asked of ffmpeg once.
+/// shortcut: told by the name AVFoundation and DirectShow give ("Azure Kinect 4K Camera"); on Linux a
+/// camera is a /dev path, so the cloud stays white there; read the V4L2 card name if that is wanted.
+pub(crate) fn kinect_colour() -> Option<Frame> {
+    static FIRST_IS_KINECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let chosen = crate::lock(&STATE).chosen.clone();
+    let kinect = match chosen {
+        Some(name) => name.contains("Azure Kinect"),
+        None => *FIRST_IS_KINECT.get_or_init(|| cameras().first().is_some_and(|name| name.contains("Azure Kinect"))),
+    };
+    if kinect { newest() } else { None }
+}
+
 /// Put `rgba` of `size` in as the camera's newest frame and hold off a real capture: for tests,
 /// which must never turn a camera on.
 #[doc(hidden)]

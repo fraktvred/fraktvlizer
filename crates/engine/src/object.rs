@@ -327,13 +327,16 @@ impl Object {
             Body::Crazy { shape, .. } if index == DEPTH_VALUE => Some((name, 0.5, shape)),
             Body::Generative { drift, .. } if index == DEPTH_VALUE => Some((name, 0.3, drift)),
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some((name, 1.0, &mut self.texture)),
+            // white until asked: the colours need the Kinect's own colour camera as the Camera source
+            Body::DepthCamera if index == DEPTH_VALUE => Some((name, 0.0, &mut self.texture)),
             _ => None,
         }
     }
 
-    /// Whether its body can have colours of its own (a model file's materials), which Texture shows.
+    /// Whether its body can have colours of its own (a model file's materials, the depth camera's colour
+    /// camera), which Texture (the depth camera's Colours) shows.
     pub fn textured(&self) -> bool {
-        matches!(self.body, Body::File(_) | Body::Model(_))
+        matches!(self.body, Body::File(_) | Body::Model(_) | Body::DepthCamera)
     }
 
     /// The name of its own value `index`: Placement's, then Depth (text, an SVG), Shape (a crazy shape), Drift
@@ -347,6 +350,7 @@ impl Object {
             Body::Crazy { .. } if index == DEPTH_VALUE => Some("Shape"),
             Body::Generative { .. } if index == DEPTH_VALUE => Some("Drift"),
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some("Texture"),
+            Body::DepthCamera if index == DEPTH_VALUE => Some("Colours"),
             _ => None,
         }
     }
@@ -355,10 +359,14 @@ impl Object {
     /// Drift for Generative, Texture for a model file.
     pub fn own_values(&self) -> usize {
         match self.body {
-            Body::Text { .. } | Body::Svg { .. } | Body::Crazy { .. } | Body::Generative { .. } | Body::File(_) | Body::Model(_) => {
-                DEPTH_VALUE + 1
-            }
-            Body::Shape(_) | Body::DepthCamera => PLACEMENT.len(),
+            Body::Text { .. }
+            | Body::Svg { .. }
+            | Body::Crazy { .. }
+            | Body::Generative { .. }
+            | Body::File(_)
+            | Body::Model(_)
+            | Body::DepthCamera => DEPTH_VALUE + 1,
+            Body::Shape(_) => PLACEMENT.len(),
         }
     }
 

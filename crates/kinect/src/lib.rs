@@ -16,3 +16,4 @@ mod model;
 pub use decode::Decoder;
 pub use device::{Error, Kinect};
 pub use frame::Mode;
+pub use model::ColourCamera;

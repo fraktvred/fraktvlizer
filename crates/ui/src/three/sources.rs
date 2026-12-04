@@ -302,8 +302,9 @@ impl App {
                             crate::widgets::reachable(ui, &response, || egui::WidgetInfo::labeled(egui::Role::Button, true, shape));
                             if response.hint_with(ui, || Info::new(shape, about(shape))).clicked() {
                                 let mut object = Object { body: made_of(shape), ..Object::shape(shape) };
-                                // an object's own colours show, as an imported model's
-                                if object.textured() {
+                                // an object's own colours show, as an imported model's; the depth camera starts white,
+                                // its colours needing the Kinect's colour camera as the Camera source
+                                if object.textured() && object.body != engine::Body::DepthCamera {
                                     object.texture = engine::Param::new(1.0);
                                 }
                                 made = Some((object, format!("Added {shape}. ⌘Z undoes.")));

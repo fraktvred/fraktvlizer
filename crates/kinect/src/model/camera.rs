@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// The depth camera's Brown-Conrady (or Rational 6KT) lens in one mode's pixels.
+/// The depth camera's Brown-Conrady (or Rational 6KT) lens in one mode's pixels, or the colour camera's
+/// in one picture's.
 pub(super) struct Camera {
     cx: f32,
     cy: f32,
@@ -29,25 +30,9 @@ impl Camera {
             .find(|c| c["Location"] == "CALIBRATION_CameraLocationD0")
             .or_else(|| cameras.iter().find(|c| c["Purpose"] == "CALIBRATION_CameraPurposeDepth"))
             .ok_or("the calibration document has no depth camera")?;
-        let rational = match depth["Intrinsics"]["ModelType"].as_str() {
-            Some("CALIBRATION_LensDistortionModelBrownConrady") => false,
-            Some("CALIBRATION_LensDistortionModelRational6KT") => true,
-            other => return Err(format!("the depth camera's lens model {other:?} is not readable")),
-        };
-        let parameters: Vec<f32> = depth["Intrinsics"]["ModelParameters"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect())
-            .unwrap_or_default();
-        if parameters.len() < 14 {
-            return Err(format!("the depth camera has {} lens parameters, not 14", parameters.len()));
-        }
         if depth["SensorWidth"] != 1024 || depth["SensorHeight"] != 1024 {
             return Err("the depth calibration is not for the 1024 x 1024 sensor".into());
         }
-        // a radius of zero means the fit did not estimate it; the SDK takes the 120° field of view's
-        let metric_radius = depth["MetricRadius"].as_f64().map_or(0.0, |r| r as f32);
-        let metric_radius = if metric_radius <= 0.0001 { 1.7 } else { metric_radius };
-
         // The document is unitized and corner-centred; a mode's pixels are its binned sensor size less its crop,
         // centred on the pixel.
         let (binned, crop_x, crop_y) = match mode {
@@ -56,12 +41,55 @@ impl Camera {
             Mode::WfovBinned => (512.0, 0.0, 0.0),
             Mode::WfovUnbinned | Mode::PassiveIr => (1024.0, 0.0, 0.0),
         };
+        Camera::lens(depth, "depth", (binned, binned), (crop_x, crop_y))
+    }
+
+    /// The colour camera of the calibration JSON in the pixels of a `width` × `height` picture of it, 4:3
+    /// or 16:9 (any size: a picture scaled down keeps its place). The document is for the 4:3 sensor; a
+    /// 16:9 picture is that scaled to its width with an eighth of the height cut off at the top and the
+    /// bottom, as OpenK4A's calibration for a colour resolution takes it (1080p: 1920 × 1440, 180 off).
+    pub fn colour_from_json(json: &str, (width, height): (usize, usize)) -> Result<Camera, String> {
+        let document: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("the calibration document: {e}"))?;
+        let cameras = document["CalibrationInformation"]["Cameras"].as_array().ok_or("the calibration document has no cameras")?;
+        let colour = cameras
+            .iter()
+            .find(|c| c["Location"] == "CALIBRATION_CameraLocationPV0")
+            .or_else(|| cameras.iter().find(|c| c["Purpose"] == "CALIBRATION_CameraPurposePhotoVideo"))
+            .ok_or("the calibration document has no colour camera")?;
+        if colour["SensorWidth"].as_u64().zip(colour["SensorHeight"].as_u64()).is_none_or(|(w, h)| w * 3 != h * 4) {
+            return Err("the colour calibration is not for a 4:3 sensor".into());
+        }
+        let (width, height) = (width as f32, height as f32);
+        let binned_height = width * 3.0 / 4.0;
+        if (binned_height - height).abs() > 1.0 && (width * 9.0 / 16.0 - height).abs() > 1.0 {
+            return Err(format!("a colour picture of {width} x {height} is neither 4:3 nor 16:9"));
+        }
+        Camera::lens(colour, "colour", (width, binned_height), (0.0, (binned_height - height) / 2.0))
+    }
+
+    /// The lens of one camera of the document in the pixels of its sensor scaled to `binned` less `crop`.
+    fn lens(camera: &serde_json::Value, which: &str, binned: (f32, f32), crop: (f32, f32)) -> Result<Camera, String> {
+        let rational = match camera["Intrinsics"]["ModelType"].as_str() {
+            Some("CALIBRATION_LensDistortionModelBrownConrady") => false,
+            Some("CALIBRATION_LensDistortionModelRational6KT") => true,
+            other => return Err(format!("the {which} camera's lens model {other:?} is not readable")),
+        };
+        let parameters: Vec<f32> = camera["Intrinsics"]["ModelParameters"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect())
+            .unwrap_or_default();
+        if parameters.len() < 14 {
+            return Err(format!("the {which} camera has {} lens parameters, not 14", parameters.len()));
+        }
+        // a radius of zero means the fit did not estimate it; the SDK takes the 120° field of view's
+        let metric_radius = camera["MetricRadius"].as_f64().map_or(0.0, |r| r as f32);
+        let metric_radius = if metric_radius <= 0.0001 { 1.7 } else { metric_radius };
         let p = &parameters;
         Ok(Camera {
-            cx: p[0] * binned - crop_x - 0.5,
-            cy: p[1] * binned - crop_y - 0.5,
-            fx: p[2] * binned,
-            fy: p[3] * binned,
+            cx: p[0] * binned.0 - crop.0 - 0.5,
+            cy: p[1] * binned.1 - crop.1 - 0.5,
+            fx: p[2] * binned.0,
+            fy: p[3] * binned.1,
             k: [p[4], p[5], p[6], p[7], p[8], p[9]],
             codx: p[10],
             cody: p[11],
@@ -70,6 +98,11 @@ impl Camera {
             metric_radius,
             rational,
         })
+    }
+
+    /// The pixel a ray (x / z, y / z) falls on; None outside the lens.
+    pub fn pixel(&self, x: f32, y: f32) -> Option<[f32; 2]> {
+        self.project(x, y).map(|(uv, _)| uv)
     }
 
     /// The lens model and its Jacobian, the SDK's own arithmetic. None outside the metric radius.

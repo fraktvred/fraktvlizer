@@ -23,20 +23,28 @@ const JUMP: f32 = 0.05;
 const LINE_EVERY: usize = 2;
 
 /// The mesh of one depth frame: `depth` in millimetres along z (0 = no reading), `size` its width and
-/// height, `rays` each pixel's x / z and y / z (NaN where none), `colours` each pixel's colour where
-/// the colour camera saw it (None: white).
-pub(crate) fn mesh(depth: &[u16], (width, height): (usize, usize), rays: &[[f32; 2]], colours: Option<&[[f32; 3]]>) -> Mesh {
+/// height, `rays` each pixel's x / z and y / z (NaN where none), `colour` a point's colour (linear) where
+/// the colour camera sees it, from the point in the depth camera's millimetres (None: white).
+pub(crate) fn mesh(
+    depth: &[u16],
+    (width, height): (usize, usize),
+    rays: &[[f32; 2]],
+    colour: Option<&dyn Fn([f32; 3]) -> Option<[f32; 3]>>,
+) -> Mesh {
     let (columns, rows) = (width / STEP, height / STEP);
     let pixel = |column: usize, row: usize| row * STEP * width + column * STEP;
-    // each grid point's place in units and its depth in metres, None where nothing was measured
+    // each grid point's place in units and its depth in metres, None where nothing was measured; and its colour
+    let mut colours = vec![[1.0; 3]; rows * columns];
     let points: Vec<Option<([f32; 3], f32)>> = (0..rows * columns)
         .map(|at| {
-            let at = pixel(at % columns, at / columns);
-            let (mm, [x, y]) = (depth[at], rays[at]);
+            let (mm, [x, y]) = (depth[pixel(at % columns, at / columns)], rays[pixel(at % columns, at / columns)]);
             if mm == 0 || x.is_nan() {
                 return None;
             }
             let z = mm as f32 / 1000.0;
+            if let Some(seen) = colour.and_then(|colour| colour([x * mm as f32, y * mm as f32, mm as f32])) {
+                colours[at] = seen;
+            }
             Some(([-x * z / UNIT_M, -y * z / UNIT_M, (CENTRE_M - z) / UNIT_M], z))
         })
         .collect();
@@ -68,7 +76,7 @@ pub(crate) fn mesh(depth: &[u16], (width, height): (usize, usize), rays: &[[f32;
         let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         if length > 1e-9 { [n[0] / length, n[1] / length, n[2] / length] } else { [0.0, 0.0, 1.0] }
     };
-    let colour = |column: usize, row: usize| colours.map_or([1.0; 3], |colours| colours[pixel(column, row)]);
+    let colour_at = |column: usize, row: usize| colours[row * columns + column];
     let mut mesh = Mesh::default();
     for row in 0..rows.saturating_sub(1) {
         for column in 0..columns.saturating_sub(1) {
@@ -79,7 +87,7 @@ pub(crate) fn mesh(depth: &[u16], (width, height): (usize, usize), rays: &[[f32;
                 if !(joined(found[0], found[1]) && joined(found[1], found[2]) && joined(found[0], found[2])) {
                     continue;
                 }
-                let tinted = three.map(|(c, r)| colour(c, r));
+                let tinted = three.map(|(c, r)| colour_at(c, r));
                 let mean = std::array::from_fn(|k| (tinted[0][k] + tinted[1][k] + tinted[2][k]) / 3.0);
                 mesh.add_coloured(std::array::from_fn(|k| (found[k].0, normal(three[k].0, three[k].1))), mean);
             }

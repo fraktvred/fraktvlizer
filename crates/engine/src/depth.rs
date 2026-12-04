@@ -87,6 +87,8 @@ struct State {
     serial: u64,
     /// When a 3D clip last drew the cloud: the worker builds one only while it is drawn.
     cloud_wanted: Option<Instant>,
+    /// When one last drew it with its Colours above 0: the worker colours it only meanwhile.
+    colours_wanted: Option<Instant>,
     /// The newest cloud (`cloud.rs`) and the frame's serial it was built from.
     cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
 }
@@ -120,11 +122,44 @@ pub(crate) fn newest(device: &wgpu::Device, queue: &wgpu::Queue, infrared: bool,
 }
 
 /// The newest cloud of the depth camera's points (`cloud.rs`) with its frame's serial, starting the
-/// stream (in whichever mode runs) and the clouds' building when they are not. Never waits.
-pub(crate) fn newest_cloud(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<(u64, Arc<crate::mesh::Mesh>)> {
-    crate::lock(&STATE).cloud_wanted = Some(Instant::now());
+/// stream (in whichever mode runs) and the clouds' building when they are not; with `colours`, in the
+/// colour camera's colours too (`colour_of`). Never waits.
+pub(crate) fn newest_cloud(device: &wgpu::Device, queue: &wgpu::Queue, colours: bool) -> Option<(u64, Arc<crate::mesh::Mesh>)> {
+    {
+        let mut state = crate::lock(&STATE);
+        state.cloud_wanted = Some(Instant::now());
+        if colours {
+            state.colours_wanted = state.cloud_wanted;
+        }
+    }
     newest(device, queue, false, None);
     crate::lock(&STATE).cloud.clone()
+}
+
+/// How the colour camera sees a point of the depth camera (millimetres, x right, y down, z ahead): its
+/// colour in the camera's newest frame, linear as a mesh's paint is, or None outside the picture.
+/// `lens` is kept for the frame's size, made again when it changes.
+fn colour_of<'a>(
+    json: &str,
+    frame: &'a Frame,
+    lens: &'a mut Option<((u32, u32), kinect::ColourCamera)>,
+) -> Option<impl Fn([f32; 3]) -> Option<[f32; 3]> + 'a> {
+    let Pixels::Rgba(rgba) = &frame.pixels else { return None };
+    if lens.as_ref().is_none_or(|(size, _)| *size != frame.size) {
+        let made = kinect::ColourCamera::from_json(json, (frame.size.0 as usize, frame.size.1 as usize));
+        *lens = Some((frame.size, made.ok()?));
+    }
+    let (_, camera) = lens.as_ref()?;
+    let (width, height) = (frame.size.0 as usize, frame.size.1 as usize);
+    Some(move |point: [f32; 3]| {
+        let [u, v] = camera.pixel_of(point)?;
+        let (x, y) = (u.round(), v.round());
+        if x < 0.0 || y < 0.0 || x as usize >= width || y as usize >= height {
+            return None;
+        }
+        let at = (y as usize * width + x as usize) * 4;
+        Some(std::array::from_fn(|k| (rgba[at + k] as f32 / 255.0).powf(2.2)))
+    })
 }
 
 /// Put the cloud of `depth` (millimetres, 0 = no reading) of `size`, seen through a pinhole a
@@ -211,6 +246,8 @@ fn stream_mode(
     crate::trail::note(format!("kinect: streaming {mode:?}, decoded on the {}", if gpu.is_some() { "GPU" } else { "CPU" }));
     let (width, height) = mode.size();
     let size = (width as u32, height as u32);
+    // the colour camera's lens for the size of the pictures it sends (`colour_of`)
+    let mut lens = None;
     let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
     loop {
         {
@@ -237,13 +274,14 @@ fn stream_mode(
             Some(Err(e)) => return Err(format!("A depth frame did not decode: {e}")),
             None => continue,
         };
-        let (serial, cloud_wanted) = {
+        let (serial, cloud_wanted, colours_wanted) = {
             let mut state = crate::lock(&STATE);
             state.serial += 1;
             state.depth = Some(Frame { serial: state.serial, size, pixels: depth_pixels });
             state.infrared = Some(Frame { serial: state.serial, size, pixels: infrared_pixels });
             state.error = None;
-            (state.serial, state.cloud_wanted.is_some_and(|at| at.elapsed() <= IDLE))
+            let recent = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() <= IDLE);
+            (state.serial, recent(state.cloud_wanted), recent(state.colours_wanted))
         };
         if cloud_wanted && let Some(rays) = decoder.rays() {
             // the GPU's depth read back (a megabyte or two); the CPU decode's is here already
@@ -251,7 +289,11 @@ fn stream_mode(
             let Some(depth) = read.unwrap_or_else(|| Some(depth.clone())) else {
                 return Err("The depth camera's frames could not be read back from the GPU".into());
             };
-            let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, None));
+            // the colour camera's newest picture, while the Camera source is this Kinect's (`kinect_colour`)
+            let colour_frame = colours_wanted.then(crate::camera::kinect_colour).flatten();
+            let colours = colour_frame.as_ref().and_then(|frame| colour_of(json, frame, &mut lens));
+            let colours = colours.as_ref().map(|colour| colour as &dyn Fn([f32; 3]) -> Option<[f32; 3]>);
+            let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, colours));
             crate::lock(&STATE).cloud = Some((serial, cloud));
         }
     }
@@ -498,6 +540,67 @@ fn packed_one(share: f32, measured: bool) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    /// With a Kinect plugged in and its colour camera the system's first: what the colour camera sees at each
+    /// depth pixel, with the depth's edges (a jump of 5% to a neighbour, or a reading beside none) in red,
+    /// written as `registered.png` to `FRAKTVLIZER_SHOT`, beside the colour frame (`colour.png`). The red
+    /// lines must hug the outlines in the colours, near and far: an offset the same everywhere is the 16:9
+    /// crop, one that grows with distance the extrinsics. Run alone, by name, with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "needs an Azure Kinect on USB 3"]
+    fn the_colours_line_up_with_the_depth() {
+        let dir = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_SHOT").expect("FRAKTVLIZER_SHOT"));
+        let mode = super::WIDE;
+        let mut kinect = kinect::Kinect::open().unwrap();
+        let json = kinect.calibration_json().unwrap();
+        let block = kinect.start(mode, super::FPS).unwrap();
+        let mut decoder = kinect::Decoder::new(mode, &block, &json).unwrap();
+        let (width, height) = mode.size();
+        let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
+        // the colour camera through the Camera source, as the cloud takes it
+        let start = std::time::Instant::now();
+        let colour_frame = loop {
+            if let Some(frame) = crate::camera::kinect_colour() {
+                break frame;
+            }
+            assert!(start.elapsed().as_secs() < 15, "no colour frame: {:?}", crate::camera::camera_error());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        // a few frames in, so the temperature has settled
+        for _ in 0..5 {
+            let decoded = kinect.next_frame(std::time::Duration::from_secs(1), |raw| decoder.decode(raw, &mut depth, &mut ir));
+            decoded.unwrap().unwrap().unwrap();
+        }
+        let mut lens = None;
+        let colour = super::colour_of(&json, &colour_frame, &mut lens).expect("a lens for the colour frame");
+        let rays = decoder.rays().unwrap();
+        let edge = |at: usize| {
+            let (x, y) = (at % width, at / width);
+            let z = depth[at] as f32;
+            [(x + 1 < width).then(|| at + 1), (y + 1 < height).then(|| at + width)]
+                .into_iter()
+                .flatten()
+                .any(|other| (depth[other] == 0) != (z == 0.0) || (z > 0.0 && (depth[other] as f32 - z).abs() > 0.05 * z))
+        };
+        let mut seen = 0;
+        let registered: Vec<u8> = (0..width * height)
+            .flat_map(|at| {
+                if edge(at) && depth[at] != 0 {
+                    return [255, 0, 0, 255];
+                }
+                let [x, y] = rays[at];
+                let mm = depth[at] as f32;
+                let found = (mm > 0.0 && !x.is_nan()).then(|| colour([x * mm, y * mm, mm])).flatten();
+                seen += found.is_some() as usize;
+                let [r, g, b] = found.map_or([0.0; 3], |c| c.map(|v| v.powf(1.0 / 2.2) * 255.0));
+                [r as u8, g as u8, b as u8, 255]
+            })
+            .collect();
+        println!("{seen} of {} measured pixels seen by the colour camera", depth.iter().filter(|d| **d != 0).count());
+        crate::save_picture(&dir.join("registered.png"), (width as u32, height as u32), &registered).unwrap();
+        let super::Pixels::Rgba(rgba) = &colour_frame.pixels else { panic!("the camera's frames are RGBA") };
+        crate::save_picture(&dir.join("colour.png"), colour_frame.size, rgba).unwrap();
+    }
+
     /// The millimetres the shader reads back from one packed pixel, alone.
     fn unpacked(pixel: &[u8]) -> f32 {
         (pixel[0] as f32 / 255.0 + pixel[1] as f32 / 255.0 / 255.0) / (pixel[2] as f32 / 255.0) * super::DEPTH_RANGE_M * 1000.0

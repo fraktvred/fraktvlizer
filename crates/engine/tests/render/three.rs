@@ -31,15 +31,19 @@ fn the_depth_camera_draws_its_cloud() {
     }
 }
 
-/// With a Kinect plugged in: the depth camera's cloud draws, and a frame with a new cloud each time
-/// stays quick (the upload included). `FRAKTVLIZER_SHOT=<dir>` writes `3d-depth-camera-live.png`.
+/// With a Kinect plugged in: the depth camera's cloud draws in its colour camera's colours, and a frame
+/// with a new cloud each time stays quick (the upload included). `FRAKTVLIZER_SHOT=<dir>` writes
+/// `3d-depth-camera-live.png` (after a second, so the colours have come).
 /// Run alone, by name, with `--ignored --nocapture`.
 #[test]
 #[ignore = "needs an Azure Kinect on USB 3"]
 fn a_kinect_cloud_draws_live() {
     let (device, queue) = gpu();
     let mut engine = Engine::new(device, queue, 1280, 720);
-    let object = engine::Object::depth_camera();
+    // in the colour camera's colours (the Camera source must be the Kinect's), turned a little so the depth shows
+    let mut object = engine::Object::depth_camera();
+    object.texture = Param::new(1.0);
+    object.placement[4].value = 0.56;
     let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
     let show = Show { width: 1280, height: 720, objects: vec![object], ..show(vec![layer]) };
     let start = std::time::Instant::now();
@@ -49,9 +53,6 @@ fn a_kinect_cloud_draws_live() {
         // a room the camera sees little of makes a small cloud
         lit = engine.read_preview().chunks(4).filter(|p| p[0] > 30).count() > 10;
         std::thread::sleep(std::time::Duration::from_millis(30));
-    }
-    if let Some(dir) = std::env::var_os("FRAKTVLIZER_SHOT") {
-        save_shot(std::path::Path::new(&dir).join("3d-depth-camera-live.png"), &engine.read_preview());
     }
     assert!(lit, "no cloud: {:?}", engine::depth_error());
     println!("first cloud after {:.1?}", start.elapsed());
