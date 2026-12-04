@@ -54,7 +54,7 @@ fn a_kinect_cloud_draws_live() {
         lit = engine.read_preview().chunks(4).filter(|p| p[0] > 30).count() > 10;
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    assert!(lit, "no cloud: {:?}", engine::depth_error());
+    assert!(lit, "no cloud: {:?}", engine::depth_error(None));
     println!("first cloud after {:.1?}", start.elapsed());
     let mut slowest = std::time::Duration::ZERO;
     for _ in 0..60 {

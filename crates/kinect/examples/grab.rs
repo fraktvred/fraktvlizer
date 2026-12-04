@@ -19,7 +19,7 @@ fn main() {
     let mode = Mode::WfovBinned;
     std::fs::create_dir_all(&dir).expect("making the folder");
 
-    let mut kinect = Kinect::open().unwrap_or_else(|e| panic!("{e}"));
+    let mut kinect = Kinect::open(None).unwrap_or_else(|e| panic!("{e}"));
     let json = kinect.calibration_json().unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(dir.join("calibration.json"), &json).expect("writing the calibration document");
     let block = kinect.start(mode, 30).unwrap_or_else(|e| panic!("{e}"));

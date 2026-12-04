@@ -57,6 +57,7 @@ fn shown_shape(shape: &str, body: engine::Body, index: usize) -> Object {
         subdivision: 0.0,
         // as a new one: a model's own colours show
         texture: engine::Param::new(1.0),
+        device: None,
     }
 }
 

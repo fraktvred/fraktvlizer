@@ -192,7 +192,9 @@ impl Engine {
                             // drawn after this pass, through its passes (below)
                             Some(Step::Patch(..)) if splits[index].is_some() => continue,
                             Some(Step::Patch(key, _)) => (self.pipelines.get(Key::Patch(*key)), Some(&self.camera.2), Some(&self.glyphs)),
-                            Some(Step::Camera(feed)) => (self.feed_pipeline(*feed), Some(self.feed_bind(*feed)), None),
+                            Some(Step::Camera(feed, which)) => {
+                                (self.feed_pipeline(*feed), Some(self.feed_bind(*feed, which.as_deref())), None)
+                            }
                             Some(Step::Object(index)) => (&self.three.pipeline, Some(self.three.picture(*index)), None),
                             // a later picture's text can have started the text cache over
                             Some(Step::Text(key)) => match self.texts.get(key) {
@@ -211,7 +213,7 @@ impl Engine {
                                 };
                                 // a Depth mask's group 2 is the depth picture (`EffectDef::reads_depth`)
                                 let group_2 = match EFFECTS[*effect].reads_depth() {
-                                    true => Some(self.feed_bind(crate::Feed::Depth)),
+                                    true => Some(self.feed_bind(crate::Feed::Depth, None)),
                                     false => ring.map(|ring| &ring.bind),
                                 };
                                 (self.pipelines.get(Key::Effect(*effect)), Some(&textures[1 - level % 2].1), group_2)

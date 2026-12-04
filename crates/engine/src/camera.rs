@@ -1,13 +1,18 @@
-//! The camera: a webcam or capture card, picked in File › Settings… › Inputs. Captured by the
-//! `ffmpeg` program like video, from the system's own camera interface (AVFoundation, DirectShow,
-//! Video4Linux), so no camera library and no code per platform beyond its arguments. ffmpeg writes
-//! PAM frames to a pipe; each carries its size, so the camera's own shape needs no probing.
+//! The camera: a webcam or capture card, picked in File › Settings… › Inputs, or by a camera clip
+//! for itself (`Clip::device`). Captured by the `ffmpeg` program like video, from the system's own
+//! camera interface (AVFoundation, DirectShow, Video4Linux), so no camera library and no code per
+//! platform beyond its arguments. ffmpeg writes PAM frames to a pipe; each carries its size, so the
+//! camera's own shape needs no probing.
 //!
-//! One capture for the whole process: the main and the thumbnail engine read the same newest
-//! frame (some systems refuse a camera opened twice). It starts on a thread when a clip or patch
-//! first draws the camera, never inside an output frame, and stops `IDLE` after the last one did,
-//! so the camera's light goes off.
+//! One capture per camera for the whole process: the main and the thumbnail engine read the same
+//! newest frame (some systems refuse a camera opened twice). It starts on a thread when a clip or
+//! patch first draws the camera, never inside an output frame, and stops `IDLE` after the last one
+//! did, so the camera's light goes off.
+//! shortcut: two cameras of the same name (two Kinects' colour cameras) are one to ffmpeg, which opens
+//! the first; address the second by its index (AVFoundation) or alternative name (DirectShow) when
+//! someone plays two at once.
 use crate::program::{self, Program};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -16,9 +21,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 /// What a clip plays from outside the app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Feed {
-    /// The camera chosen in Settings.
+    /// A camera: the clip's own, or the one chosen in Settings.
     Camera,
     /// An Azure Kinect's depth, near white (`depth.rs`).
     Depth,
@@ -64,21 +69,28 @@ impl Feed {
         }
     }
 
-    /// Why it gives no picture, when it tried and failed.
-    pub fn error(self) -> Option<String> {
+    /// Why the camera or Kinect `which` (None: the default) gives no picture, when it tried and failed.
+    pub fn error(self, which: Option<&str>) -> Option<String> {
         match self {
-            Feed::Camera => camera_error(),
-            Feed::Depth | Feed::Infrared => crate::depth_error(),
+            Feed::Camera => camera_error(which),
+            Feed::Depth | Feed::Infrared => crate::depth_error(which),
         }
     }
 
-    /// The newest frame, starting the capture when it is not running. Never waits. The depth camera
-    /// decodes on `device`, in `mode` (None: whichever runs).
-    pub(crate) fn newest_frame(self, device: &wgpu::Device, queue: &wgpu::Queue, mode: Option<kinect::Mode>) -> Option<Frame> {
+    /// The newest frame of the camera or Kinect `which` (None: the default), starting the capture when
+    /// it is not running. Never waits. The depth camera decodes on `device`, in `mode` (None: whichever
+    /// runs).
+    pub(crate) fn newest_frame(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mode: Option<kinect::Mode>,
+        which: Option<&str>,
+    ) -> Option<Frame> {
         match self {
-            Feed::Camera => newest(),
-            Feed::Depth => crate::depth::newest(device, queue, false, mode),
-            Feed::Infrared => crate::depth::newest(device, queue, true, mode),
+            Feed::Camera => newest(which),
+            Feed::Depth => crate::depth::newest(device, queue, false, mode, which),
+            Feed::Infrared => crate::depth::newest(device, queue, true, mode, which),
         }
     }
 }
@@ -113,58 +125,77 @@ pub(crate) enum Pixels {
 
 #[derive(Default)]
 struct State {
-    /// By name as `cameras` lists it; None = the system's first.
+    /// The camera Settings chose, by name as `cameras` lists it; None = the system's first.
     chosen: Option<String>,
-    /// The picture height asked of the camera (`choose_camera_size`); None = the camera's own.
+    /// The picture height asked of the cameras (`choose_camera_size`); None = each camera's own.
     height: Option<u32>,
+    /// By the camera's name (None: the system's first). A clip on the chosen camera and one naming it
+    /// share one capture (`key`).
+    /// shortcut: a clip naming the system's first while Settings says "First camera" opens it twice,
+    /// which AVFoundation allows; resolve None to its name if a system refuses.
+    captures: HashMap<Option<String>, Capture>,
+    /// The frames' serial, one over every camera.
+    serial: u64,
+}
+
+/// One camera's capture.
+#[derive(Default)]
+struct Capture {
     running: bool,
     /// When an engine last asked for a frame.
     wanted: Option<Instant>,
     failed: Option<Instant>,
     error: Option<String>,
     frame: Option<Frame>,
-    serial: u64,
-    /// Bumped by `choose_camera`, so a capture of the camera chosen before ends.
+    /// Bumped by `choose_camera_size`, so a capture at the size asked before ends.
     run: u64,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 
-/// Capture from the camera `name` (as `cameras` lists it; None = the first) from now on.
-pub fn choose_camera(name: Option<String>) {
-    let mut state = crate::lock(&STATE);
-    if state.chosen != name {
-        state.chosen = name;
-        state.run += 1;
-        (state.failed, state.error, state.frame) = (None, None, None);
+impl State {
+    /// The capture of the camera a clip naming `device` reads: that camera, or the chosen one for None.
+    fn key(&self, device: Option<&str>) -> Option<String> {
+        device.map(String::from).or_else(|| self.chosen.clone())
     }
 }
 
-/// Ask the camera for pictures `height` rows high (16:9) from now on; None = the camera's own
+/// Capture clips on the default camera from the camera `name` (as `cameras` lists it; None = the
+/// first) from now on.
+pub fn choose_camera(name: Option<String>) {
+    crate::lock(&STATE).chosen = name;
+}
+
+/// Ask the cameras for pictures `height` rows high (16:9) from now on; None = each camera's own
 /// size. Smaller is quicker over USB; a camera that cannot do it starts at its own size.
 pub fn choose_camera_size(height: Option<u32>) {
     let mut state = crate::lock(&STATE);
     if state.height != height {
         state.height = height;
-        state.run += 1;
-        (state.failed, state.error, state.frame) = (None, None, None);
+        for capture in state.captures.values_mut() {
+            capture.run += 1;
+            (capture.failed, capture.error, capture.frame) = (None, None, None);
+        }
     }
 }
 
-/// Why the camera gives no picture, when it tried and failed.
-pub fn camera_error() -> Option<String> {
-    crate::lock(&STATE).error.clone()
+/// Why the camera `device` (None: the one Settings chose) gives no picture, when it tried and failed.
+pub fn camera_error(device: Option<&str>) -> Option<String> {
+    let state = crate::lock(&STATE);
+    state.captures.get(&state.key(device))?.error.clone()
 }
 
-/// The newest frame, starting the capture when it is not running. Never waits.
-pub(crate) fn newest() -> Option<Frame> {
+/// The newest frame of the camera `device` (None: the one Settings chose), starting its capture when
+/// it is not running. Never waits.
+pub(crate) fn newest(device: Option<&str>) -> Option<Frame> {
     let mut state = crate::lock(&STATE);
-    state.wanted = Some(Instant::now());
-    if !state.running && state.failed.is_none_or(|at| at.elapsed() > RETRY) {
-        let (run, name, height) = (state.run, state.chosen.clone(), state.height);
-        state.running = capture(run, name, height);
+    let (key, height) = (state.key(device), state.height);
+    let capture = state.captures.entry(key.clone()).or_default();
+    capture.wanted = Some(Instant::now());
+    if !capture.running && capture.failed.is_none_or(|at| at.elapsed() > RETRY) {
+        capture.running = start_capture(capture.run, key, height);
     }
-    state.frame.clone()
+    capture.frame.clone()
 }
 
 /// The camera's newest frame, starting it, while the camera chosen in Settings is an Azure Kinect's
@@ -179,37 +210,47 @@ pub(crate) fn kinect_colour() -> Option<Frame> {
         Some(name) => name.contains("Azure Kinect"),
         None => *FIRST_IS_KINECT.get_or_init(|| cameras().first().is_some_and(|name| name.contains("Azure Kinect"))),
     };
-    if kinect { newest() } else { None }
+    if kinect { newest(None) } else { None }
 }
 
-/// Put `rgba` of `size` in as the camera's newest frame and hold off a real capture: for tests,
-/// which must never turn a camera on.
+/// Put `rgba` of `size` in as the newest frame of the camera `device` (None: the one Settings chose)
+/// and hold off a real capture: for tests, which must never turn a camera on.
 #[doc(hidden)]
-pub fn put_test_frame(size: (u32, u32), rgba: Vec<u8>) {
-    let mut state = crate::lock(&STATE);
-    // as if a capture ran, so `newest` starts none
-    state.running = true;
-    state.serial += 1;
-    state.frame = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
+pub fn put_test_frame(size: (u32, u32), rgba: Vec<u8>, device: Option<&str>) {
+    let key = crate::lock(&STATE).key(device);
+    with_capture(&key, |capture, serial| {
+        // as if a capture ran, so `newest` starts none
+        capture.running = true;
+        *serial += 1;
+        capture.frame = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
+    });
 }
 
-/// Start the "camera" worker for capture `run`; whether it started.
-fn capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
+/// `change` the capture of `key` (made when there is none), with the frames' serial.
+fn with_capture<T>(key: &Option<String>, change: impl FnOnce(&mut Capture, &mut u64) -> T) -> T {
+    let mut state = crate::lock(&STATE);
+    let state = &mut *state;
+    change(state.captures.entry(key.clone()).or_default(), &mut state.serial)
+}
+
+/// Start a "camera" worker for capture `run` of the camera `name`; whether it started.
+fn start_capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
+    let stopped = name.clone();
     // run once: a stopped worker never runs it again
     let mut once = Some(move || {
         // without a height asked for, the largest size at full rate: a camera's own pick is its largest, which can
         // be slow (an Azure Kinect's 4096 × 3072 at 15 fps), and every frame is scaled to `MAX_WIDTH` anyway
         let size = height.map(|h| (h * 16 / 9, h)).or_else(|| largest_at_full_rate(name.as_deref()));
         // a size the camera refuses ends ffmpeg at once: then its own size
-        let result = capture_frames(run, name.as_deref(), size)
-            .or_else(|error| if size.is_some() { capture_frames(run, name.as_deref(), None) } else { Err(error) });
-        captured(run, result);
+        let result =
+            capture_frames(run, &name, size).or_else(|error| if size.is_some() { capture_frames(run, &name, None) } else { Err(error) });
+        captured(&name, run, result);
     });
     crate::worker::named("camera", crate::worker::After::Stop)
         // the camera clip's inspector says it (`camera_error`)
         .says_itself()
         // a panic left `running` set, and the camera never started again until a restart
-        .on_stop(move |_| captured(run, Err("The camera stopped (crash.log in the settings folder has why)".into())))
+        .on_stop(move |_| captured(&stopped, run, Err("The camera stopped (crash.log in the settings folder has why)".into())))
         .spawn(move || {
             if let Some(capture) = once.take() {
                 capture();
@@ -218,24 +259,25 @@ fn capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
         .is_ok()
 }
 
-/// Capture `run` is over, with what became of it.
-fn captured(run: u64, result: Result<(), String>) {
-    let mut state = crate::lock(&STATE);
-    state.running = false;
-    if state.run == run {
-        state.frame = None;
-        if let Err(error) = result {
-            (state.failed, state.error) = (Some(Instant::now()), Some(error));
+/// Capture `run` of the camera `name` is over, with what became of it.
+fn captured(name: &Option<String>, run: u64, result: Result<(), String>) {
+    with_capture(name, |capture, _| {
+        capture.running = false;
+        if capture.run == run {
+            capture.frame = None;
+            if let Err(error) = result {
+                (capture.failed, capture.error) = (Some(Instant::now()), Some(error));
+            }
         }
-    }
+    });
 }
 
-/// Run ffmpeg on the camera until nothing wants it, another camera is chosen, or it ends.
-fn capture_frames(run: u64, name: Option<&str>, size: Option<(u32, u32)>) -> Result<(), String> {
+/// Run ffmpeg on the camera `name` until nothing wants it, another size is asked for, or it ends.
+fn capture_frames(run: u64, name: &Option<String>, size: Option<(u32, u32)>) -> Result<(), String> {
     let mut command = program::command(Program::Ffmpeg);
     command
         .args(["-v", "error", "-nostdin"])
-        .args(input(name, size)?)
+        .args(input(name.as_deref(), size)?)
         // passthrough: at its own size a Mac camera (1552 × 1552, macOS 26) reports a rate of 1000k, and
         // ffmpeg's constant-rate output then repeated the first frame for ever
         .args(["-fps_mode", "passthrough"])
@@ -249,13 +291,18 @@ fn capture_frames(run: u64, name: Option<&str>, size: Option<(u32, u32)>) -> Res
     let mut frames = BufReader::new(child.take_stdout().expect("piped"));
     let ended = loop {
         let Some((size, rgba)) = read_pam(&mut frames) else { break true };
-        let mut state = crate::lock(&STATE);
-        if state.run != run || state.wanted.is_none_or(|at| at.elapsed() > IDLE) {
+        let over = with_capture(name, |capture, serial| {
+            if capture.run != run || capture.wanted.is_none_or(|at| at.elapsed() > IDLE) {
+                return true;
+            }
+            *serial += 1;
+            capture.frame = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
+            capture.error = None;
+            false
+        });
+        if over {
             break false;
         }
-        state.serial += 1;
-        state.frame = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
-        state.error = None;
     };
     child.kill();
     let (_, said) = child.wait();

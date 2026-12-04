@@ -685,11 +685,12 @@ impl App {
                 padded
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
+                        self.device_picker(ui, engine::Feed::Depth, &mut object.device, width);
                         let about = "How far it shows the colours its colour camera sees: 0 is its Surface's look (white without \
                                      one), 1 the camera's colours under the Light. Needs the Kinect's colour camera as the Camera \
                                      source (Settings › Inputs).";
                         let fader = own_value(ui, "Colours", about, &mut object.texture, 0.0, shown);
-                        match engine::depth_error() {
+                        match engine::depth_error(object.device.as_deref()) {
                             Some(error) => crate::widgets::note(ui, &error),
                             None => crate::widgets::note(ui, "An Azure Kinect on USB 3: what it sees, made into a surface each frame."),
                         }

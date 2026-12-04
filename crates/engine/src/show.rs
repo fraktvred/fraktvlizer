@@ -809,6 +809,10 @@ pub struct Clip {
     /// parameters are `CAMERA_PARAMS`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed: Option<crate::Feed>,
+    /// The camera (by name, as `cameras` lists it) or Kinect (by serial number, `kinects`) the feed
+    /// comes from; None is the one chosen in Settings, or the first Kinect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// Its own colours (RGB 0..1, the first `OWN_COLOURS`) in place of the built-in palette its
     /// colour sliders choose from; empty keeps the built-in one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -869,6 +873,7 @@ impl Clip {
             transport: crate::Transport::default(),
             text: None,
             feed: None,
+            device: None,
             colours: Vec::new(),
             object: None,
         }

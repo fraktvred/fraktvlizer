@@ -624,7 +624,7 @@ impl App {
         }
     }
 
-    fn look_for_cameras(&mut self) {
+    pub(crate) fn look_for_cameras(&mut self) {
         self.cameras_asked = true;
         let (answer, wake) = (self.cameras.clone(), self.wake.clone());
         let started = std::thread::Builder::new().name("camera list".into()).spawn(move || {

@@ -143,6 +143,9 @@ pub struct Object {
     /// they did; a new model starts at 1.
     #[serde(default = "untextured", skip_serializing_if = "is_untextured")]
     pub texture: Param,
+    /// The depth camera's Kinect, by serial number (`kinects`); None is the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 fn untextured() -> Param {
@@ -250,6 +253,7 @@ impl Object {
             shown: Vec::new(),
             subdivision: 0.0,
             texture: untextured(),
+            device: None,
         }
     }
 

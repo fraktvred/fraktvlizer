@@ -68,18 +68,27 @@ pub struct Kinect {
 }
 
 impl Kinect {
-    /// Whether a depth camera is plugged in, without opening it.
-    pub fn attached() -> bool {
-        nusb::list_devices().wait().is_ok_and(|mut list| list.any(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT))
+    /// The serial numbers of the depth cameras plugged in, without opening them, in the system's order.
+    /// shortcut: a Kinect whose serial the system did not read at enumeration (Windows can leave it to
+    /// a request) is listed as "" and only opened as the first; ask the opened device for its serial
+    /// string if two Kinects show up so on Windows.
+    pub fn serials() -> Vec<String> {
+        let Ok(list) = nusb::list_devices().wait() else { return Vec::new() };
+        list.filter(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT)
+            .map(|d| d.serial_number().unwrap_or_default().to_string())
+            .collect()
     }
 
-    /// Opens the first depth camera attached.
-    pub fn open() -> Result<Kinect, Error> {
+    /// Opens the depth camera with serial number `serial`, or the first attached for None.
+    pub fn open(serial: Option<&str>) -> Result<Kinect, Error> {
         let info = nusb::list_devices()
             .wait()
             .map_err(|e| usb("listing USB devices", e))?
-            .find(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT)
-            .ok_or_else(|| Error("no Azure Kinect is plugged in".into()))?;
+            .find(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT && serial.is_none_or(|s| d.serial_number() == Some(s)))
+            .ok_or_else(|| match serial {
+                Some(serial) => Error(format!("the Azure Kinect {serial} is not plugged in")),
+                None => Error("no Azure Kinect is plugged in".into()),
+            })?;
         let device = info.open().wait().map_err(|e| usb("opening the Kinect", e))?;
         if device.speed().is_some_and(|speed| speed < nusb::Speed::Super) {
             return Err(Error("the Kinect is on a USB 2 port or cable: depth needs USB 3".into()));

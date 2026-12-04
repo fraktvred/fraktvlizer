@@ -341,7 +341,7 @@ fn text_clips_draw_place_flash_and_scroll() {
 fn the_camera_fills_fits_and_mirrors() {
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     // twice as wide as high, a little wider than the 16:9 composition: left half red, right half blue
-    engine::put_test_frame((4, 2), [red, red, blue, blue, red, red, blue, blue].concat());
+    engine::put_test_frame((4, 2), [red, red, blue, blue, red, red, blue, blue].concat(), None);
     let mut e = engine();
     // red channel at (x, y) of the preview, 0..1 across it
     let mut red_at = |clip: Clip, x: f32, y: f32| {
@@ -423,7 +423,7 @@ fn depth_colour_runs_through_hues() {
 /// at the default Gain (white at 2048), a little over a third at Gain 0 (white at 16384).
 #[test]
 fn infrared_is_brighter_with_gain() {
-    engine::put_test_infrared((2, 1), &[2048, 2048]);
+    engine::put_test_infrared((2, 1), &[2048, 2048], None);
     let mut e = engine();
     let mut red_at = |gain: f32| {
         let mut clip = Clip::infrared();
@@ -439,7 +439,29 @@ fn infrared_is_brighter_with_gain() {
 /// The depth frame both depth tests draw, the same in each, since the newest depth frame is the
 /// process's: the left half 1 m away, the right half no reading.
 fn put_half_at_one_metre() {
-    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0]);
+    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], None);
+}
+
+/// Clips naming two cameras, and two Kinects, each draw their own's picture, side by side with the
+/// default's. Made-up names, so no real device answers.
+#[test]
+fn clips_draw_the_camera_and_kinect_they_name() {
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    engine::put_test_frame((2, 1), [red, red].concat(), Some("test camera red"));
+    engine::put_test_frame((2, 1), [blue, blue].concat(), Some("test camera blue"));
+    engine::put_test_infrared((2, 1), &[2048, 2048], Some("test kinect bright"));
+    engine::put_test_infrared((2, 1), &[0, 0], Some("test kinect dark"));
+    let mut e = engine();
+    let mut red_at_centre = |clip: Clip| {
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Live", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    let on = |clip: Clip, device: &str| Clip { device: Some(device.into()), ..clip };
+    near(red_at_centre(on(Clip::camera(), "test camera red")), 255);
+    near(red_at_centre(on(Clip::camera(), "test camera blue")), 0);
+    near(red_at_centre(on(Clip::infrared(), "test kinect bright")), 255);
+    near(red_at_centre(on(Clip::infrared(), "test kinect dark")), 0);
 }
 
 /// A black layer with a Depth mask over white: black stays where something is between Near and
@@ -489,13 +511,13 @@ fn a_kinect_streams_stops_when_idle_and_starts_again() {
         }
         None
     };
-    let first = lit_within(10).unwrap_or_else(|| panic!("no depth picture: {:?}", engine::depth_error()));
+    let first = lit_within(10).unwrap_or_else(|| panic!("no depth picture: {:?}", engine::depth_error(None)));
     println!("first picture after {first:?}");
     // nothing draws it for longer than the idle time: the stream ends, then a draw starts it again
     std::thread::sleep(std::time::Duration::from_secs(4));
-    let again = lit_within(10).unwrap_or_else(|| panic!("no picture after the restart: {:?}", engine::depth_error()));
+    let again = lit_within(10).unwrap_or_else(|| panic!("no picture after the restart: {:?}", engine::depth_error(None)));
     println!("picture again after {again:?}");
-    assert_eq!(engine::depth_error(), None);
+    assert_eq!(engine::depth_error(None), None);
 }
 
 /// With a Kinect plugged in: a Narrow depth clip switches the stream to the narrow mode and draws, and
@@ -518,15 +540,15 @@ fn a_kinect_streams_narrow_and_infrared() {
         None
     };
     let narrow = show(vec![Layer { clips: vec![Some(depth)], playing: Some(0), ..Layer::new("Depth", 1) }]);
-    let first = lit_within(&mut e, &narrow, 10).unwrap_or_else(|| panic!("no narrow depth picture: {:?}", engine::depth_error()));
+    let first = lit_within(&mut e, &narrow, 10).unwrap_or_else(|| panic!("no narrow depth picture: {:?}", engine::depth_error(None)));
     println!("narrow depth after {first:?}");
     // a Wide clip shown meanwhile gets the narrow picture, and the inspector says so
     let wide: Vec<f32> = engine::DEPTH_PARAMS.iter().map(|(_, default)| *default).collect();
-    assert_eq!(engine::depth_view_elsewhere(engine::Feed::Depth, &wide), Some("Narrow"));
+    assert_eq!(engine::depth_view_elsewhere(engine::Feed::Depth, &wide, None), Some("Narrow"));
     let infrared = show(vec![Layer { clips: vec![Some(Clip::infrared())], playing: Some(0), ..Layer::new("Infrared", 1) }]);
-    let lit = lit_within(&mut e, &infrared, 10).unwrap_or_else(|| panic!("no infrared picture: {:?}", engine::depth_error()));
+    let lit = lit_within(&mut e, &infrared, 10).unwrap_or_else(|| panic!("no infrared picture: {:?}", engine::depth_error(None)));
     println!("infrared after {lit:?}");
-    assert_eq!(engine::depth_error(), None);
+    assert_eq!(engine::depth_error(None), None);
 }
 
 /// The depth decode's shaders build on this GPU and run: a frame of zeros with a zero uniform (an image

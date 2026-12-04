@@ -231,6 +231,42 @@ impl App {
         }
     }
 
+    /// The camera or Kinect a Live clip of `feed` (or the 3D depth camera) plays: the default, or one
+    /// found. Listed only while open: cameras by ffmpeg on a thread (`look_for_cameras`, asked again at
+    /// each click), Kinects by USB, which opens none. Only devices that can give `feed` are offered.
+    pub(crate) fn device_picker(&mut self, ui: &mut Ui, feed: engine::Feed, device: &mut Option<String>, width: f32) {
+        let kinect = !matches!(feed, engine::Feed::Camera);
+        let (label, default) = if kinect { ("Kinect", "First Kinect") } else { ("Camera", "Camera in Settings") };
+        let current = device.clone().unwrap_or_else(|| default.into());
+        let cameras = (!kinect).then(|| engine::lock(&self.cameras).clone()).flatten();
+        let mut chosen = None;
+        let response = crate::widgets::picker(ui, label, &current, width, |ui| {
+            if crate::menu::choice(ui, default, "", device.is_none()) {
+                chosen = Some(None);
+            }
+            let found = if kinect { Some(engine::kinects()) } else { cameras };
+            match found {
+                None => crate::menu::disabled(ui, "Looking…", "", "ffmpeg is listing the cameras."),
+                Some(names) if names.is_empty() => {
+                    crate::menu::disabled(ui, &format!("No {} found", label.to_lowercase()), "", "None is connected.")
+                }
+                Some(names) => {
+                    for name in names {
+                        if crate::menu::choice(ui, &name, "", device.as_ref() == Some(&name)) {
+                            chosen = Some(Some(name));
+                        }
+                    }
+                }
+            }
+        });
+        if response.clicked() && !kinect {
+            self.look_for_cameras();
+        }
+        if let Some(name) = chosen {
+            *device = name;
+        }
+    }
+
     pub(crate) fn inspector_params(
         &mut self,
         ui: &mut Ui,
@@ -260,6 +296,7 @@ impl App {
             Some((column, clip, feed))
         }) {
             section_named(ui, feed.name(), &clip.title());
+            self.device_picker(ui, feed, &mut clip.device, width);
             for (index, (name, default)) in feed.params().iter().enumerate() {
                 // a clip saved with fewer parameters gets them at their defaults
                 if clip.params.len() <= index {
@@ -269,13 +306,15 @@ impl App {
                 let response = crate::params::param_read(ui, (feed.name(), index), name, &mut clip.params[index], read, &signals, width);
                 mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
             }
-            match (feed.error(), feed) {
+            let device = clip.device.as_deref();
+            match (feed.error(device), feed) {
                 (Some(error), _) => crate::widgets::note(ui, &error),
-                (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in Settings › Inputs."),
+                (None, engine::Feed::Camera) if device.is_none() => crate::widgets::note(ui, "The camera chosen in Settings › Inputs."),
+                (None, engine::Feed::Camera) => {}
                 (None, engine::Feed::Depth | engine::Feed::Infrared) => crate::widgets::note(
                     ui,
-                    "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. It sends one View at a \
-                     time: while any layer plays a Narrow clip, every Kinect clip shows Narrow.",
+                    "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. Each Kinect sends one \
+                     View at a time: while any layer plays a Narrow clip of it, its clips all show Narrow.",
                 ),
             }
             if matches!(feed, engine::Feed::Camera) && Button::new("Camera settings").quiet().show(ui).clicked() {
@@ -284,8 +323,8 @@ impl App {
             // the rule above, when it bites this clip (a Wide one shown Narrow; the other way round lasts only while the
             // stream switches): say so in the warning colour, as other things that are not what the show asks
             let values: Vec<f32> = clip.params.iter().map(|param| param.value).collect();
-            if engine::depth_view_elsewhere(feed, &values) == Some("Narrow") {
-                let text = "Showing Narrow: another layer plays a Narrow clip, and the Kinect sends one View at a time.";
+            if engine::depth_view_elsewhere(feed, &values, clip.device.as_deref()) == Some("Narrow") {
+                let text = "Showing Narrow: another layer plays a Narrow clip of this Kinect, which sends one View at a time.";
                 ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
             }
         }

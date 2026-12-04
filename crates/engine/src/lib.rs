@@ -11,7 +11,7 @@ mod centre;
 mod cloud;
 mod depth;
 pub use depth::{
-    DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, depth_error, depth_view_elsewhere,
+    DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, depth_error, depth_view_elsewhere, kinects,
     put_test_cloud, put_test_depth, put_test_infrared,
 };
 mod colour;
@@ -353,13 +353,16 @@ pub struct Engine {
     camera_pipeline: wgpu::RenderPipeline,
     depth_pipeline: wgpu::RenderPipeline,
     infrared_pipeline: wgpu::RenderPipeline,
-    /// The camera's newest frame this engine uploaded (0 for none), and its texture in group 1,
+    /// The default camera's newest frame this engine uploaded (0 for none), and its texture in group 1,
     /// bound for camera clips and every patch.
     camera: (u64, wgpu::Texture, wgpu::BindGroup),
-    /// The depth camera's newest picture this engine uploaded, as `camera`, bound for depth clips.
+    /// The first Kinect's newest depth picture this engine uploaded, as `camera`, bound for depth clips
+    /// and the Depth mask.
     depth: (u64, wgpu::Texture, wgpu::BindGroup),
-    /// The depth camera's infrared, as `depth`, bound for infrared clips.
+    /// The first Kinect's infrared, as `depth`, bound for infrared clips.
     infrared: (u64, wgpu::Texture, wgpu::BindGroup),
+    /// As those, for clips that name their camera or Kinect (`Clip::device`), by feed and device.
+    devices: DrawnCache<(Feed, String), (u64, wgpu::Texture, wgpu::BindGroup)>,
     /// The Text nodes' glyph atlas (`text::glyph_atlas`) in group 2, bound for every patch.
     glyphs: wgpu::BindGroup,
     dim_pipeline: wgpu::RenderPipeline,
@@ -613,6 +616,7 @@ impl Engine {
             camera,
             depth,
             infrared,
+            devices: DrawnCache::default(),
             glyphs,
             blit_pipelines: HashMap::new(),
             video_pipeline,

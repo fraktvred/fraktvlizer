@@ -317,6 +317,7 @@ impl Engine {
         }
         self.videos.retain(|key, _| playing_videos.contains(key));
         self.stills.sweep();
+        self.devices.sweep();
         self.turns.sweep();
         self.frames.sweep();
         // the strobe darkens whole frames by the beat here, so it is over the screens and every part alike
@@ -465,7 +466,7 @@ impl Engine {
                 Step::Image(_) => &self.image_pipeline,
                 Step::Text(_) => &self.text_pipeline,
                 Step::Patch(key, _) => self.patch_pipeline(*key),
-                Step::Camera(feed) => self.feed_pipeline(*feed),
+                Step::Camera(feed, _) => self.feed_pipeline(*feed),
                 Step::Object(_) => &self.three.pipeline,
                 Step::Effect(effect, _) => self.pipelines.get(Key::Effect(*effect)),
                 Step::Fused(key, _) => self.pipelines.get(Key::Fused(*key)),
@@ -495,7 +496,7 @@ impl Engine {
                 Step::Object(index) => Some(self.three.picture(*index)),
                 // a patch's group 1 is the camera, at any size
                 Step::Patch(..) => Some(&self.camera.2),
-                Step::Camera(feed) => Some(self.feed_bind(*feed)),
+                Step::Camera(feed, which) => Some(self.feed_bind(*feed, which.as_deref())),
                 Step::Effect(..) | Step::Fused(..) | Step::Transition | Step::Composite(..) => pass.from.map(|from| self.bind_at(from)),
                 _ => None,
             };
@@ -547,7 +548,7 @@ impl Engine {
             if let Step::Effect(effect, None) = step
                 && EFFECTS[*effect].reads_depth()
             {
-                drawing.set_bind_group(2, self.feed_bind(crate::Feed::Depth), &[]);
+                drawing.set_bind_group(2, self.feed_bind(crate::Feed::Depth, None), &[]);
             }
             drawing.draw(0..3, 0..1);
             drop(drawing);

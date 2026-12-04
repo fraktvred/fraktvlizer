@@ -87,15 +87,21 @@ impl Engine {
 
     /// Upload `feed`'s newest frame if this engine does not have it yet; black while there is none.
     /// A frame already on the GPU is bound instead, once: it is filled in place.
-    /// The depth camera's feeds ask for `mode` (None: whichever runs).
-    pub(crate) fn update_feed(&mut self, feed: crate::Feed, mode: Option<kinect::Mode>) {
+    /// The depth camera's feeds ask for `mode` (None: whichever runs). `which` is the camera or Kinect
+    /// (None: the default).
+    pub(crate) fn update_feed(&mut self, feed: crate::Feed, mode: Option<kinect::Mode>, which: Option<&str>) {
         use crate::camera::Pixels;
-        let frame = feed.newest_frame(&self.device, &self.queue, mode);
+        let frame = feed.newest_frame(&self.device, &self.queue, mode, which);
         let (serial, size) = frame.as_ref().map_or((0, (1, 1)), |frame| (frame.serial, frame.size));
-        let slot = match feed {
-            crate::Feed::Camera => &mut self.camera,
-            crate::Feed::Depth => &mut self.depth,
-            crate::Feed::Infrared => &mut self.infrared,
+        let slot = match (which, feed) {
+            (Some(which), _) => {
+                let key = (feed, which.to_string());
+                self.devices.mark(&key);
+                self.devices.entry(key).or_insert_with(|| camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, (1, 1)))
+            }
+            (None, crate::Feed::Camera) => &mut self.camera,
+            (None, crate::Feed::Depth) => &mut self.depth,
+            (None, crate::Feed::Infrared) => &mut self.infrared,
         };
         if serial == slot.0 {
             return;
@@ -130,8 +136,13 @@ impl Engine {
         }
     }
 
-    /// `feed`'s texture in group 1.
-    pub(crate) fn feed_bind(&self, feed: crate::Feed) -> &wgpu::BindGroup {
+    /// `feed`'s texture of the camera or Kinect `which` (None: the default) in group 1.
+    pub(crate) fn feed_bind(&self, feed: crate::Feed, which: Option<&str>) -> &wgpu::BindGroup {
+        if let Some(which) = which
+            && let Some(slot) = self.devices.get(&(feed, which.to_string()))
+        {
+            return &slot.2;
+        }
         match feed {
             crate::Feed::Camera => &self.camera.2,
             crate::Feed::Depth => &self.depth.2,

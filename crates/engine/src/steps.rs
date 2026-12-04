@@ -22,8 +22,9 @@ pub(crate) enum Step {
     /// A still picture, by its file's path (`Engine::stills`).
     Image(String),
     Text(TextKey),
-    /// A clip playing from outside the app, drawn by the camera's pipeline from its feed's texture.
-    Camera(crate::Feed),
+    /// A clip playing from outside the app, drawn by the camera's pipeline from its feed's texture, of
+    /// its camera or Kinect (None: the default).
+    Camera(crate::Feed, Option<String>),
     /// A 3D clip: the picture its mesh pass drew this frame, by the pass's place (`three/draw.rs`).
     Object(usize),
     /// An effect, with the frames it keeps if it reads earlier ones.
@@ -63,7 +64,7 @@ impl Step {
             Step::Video((layer, _, _, _)) => format!("Video, layer {}", layer + 1),
             Step::Image(_) => "Image".into(),
             Step::Text(_) => "Text".into(),
-            Step::Camera(feed) => feed.name().into(),
+            Step::Camera(feed, _) => feed.name().into(),
             Step::Object(_) => "3D".into(),
             Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
@@ -245,8 +246,8 @@ impl Engine {
                 .collect();
             // only a layer's draw chooses the depth camera's mode: a Narrow clip's thumbnail must not switch the stream
             let mode = self.drawing_for.and_then(|_| crate::depth::mode_asked(feed, &params));
-            self.update_feed(feed, mode);
-            self.step(Step::Camera(feed), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..5]));
+            self.update_feed(feed, mode, clip.device.as_deref());
+            self.step(Step::Camera(feed, clip.device.clone()), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..5]));
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
@@ -258,7 +259,7 @@ impl Engine {
                 graph = self.patch_keeping_frames(slot, graph);
             }
             if patch.nodes.iter().any(|node| node.kind == crate::CAMERA_NODE) {
-                self.update_feed(crate::Feed::Camera, None);
+                self.update_feed(crate::Feed::Camera, None, None);
             }
             if remember {
                 // a Video node follows the clip's own play state: its launch, hold and retrigger
@@ -349,7 +350,7 @@ impl Engine {
             return;
         }
         if EFFECTS[index].reads_depth() {
-            self.update_feed(crate::Feed::Depth, None);
+            self.update_feed(crate::Feed::Depth, None, None);
         }
         // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
         let mut all = [0.0; 12];
