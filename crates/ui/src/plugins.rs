@@ -100,6 +100,8 @@ pub struct Trouble {
     pub why: String,
     /// It stopped while playing: Try again starts it again.
     pub stopped: bool,
+    /// No plugin folder has it: Find plugin… looks for it.
+    pub missing: bool,
 }
 
 pub fn trouble(file: &str) -> Option<Trouble> {
@@ -108,17 +110,60 @@ pub fn trouble(file: &str) -> Option<Trouble> {
         None => Some(Trouble {
             tag: "missing",
             colour: RED,
-            why: format!("{file} is in no plugin folder on this computer. Add its folder in Settings › Plugins."),
+            why: format!("{file} is in no plugin folder on this computer. Find plugin… points the show at it."),
             stopped: false,
+            missing: true,
         }),
-        Some(Err(why)) => Some(Trouble { tag: tag(why), colour: ORANGE, why: format!("{why}."), stopped: false }),
+        Some(Err(why)) => Some(Trouble { tag: tag(why), colour: ORANGE, why: format!("{why}."), stopped: false, missing: false }),
         Some(Ok(_)) => ffgl::problems().into_iter().find(|problem| problem.file == file).map(|problem| Trouble {
             tag: "stopped",
             colour: RED,
             why: format!("{}, so the layer plays on without it.", problem.why),
             stopped: true,
+            missing: false,
         }),
     }
+}
+
+/// The plugin file a Find plugin… asked for (an effect card's or a source clip's), taken by
+/// `App::find_plugin` when the inspector is drawn: the buttons sit in free functions without the app.
+static FIND: Mutex<Option<String>> = Mutex::new(None);
+
+/// Ask the person to find the missing plugin `file` (`App::find_plugin`).
+pub fn find_later(file: &str) {
+    *engine::lock(&FIND) = Some(file.to_string());
+}
+
+/// Every effect (a clip's, a layer's, a group's, the composition's) and every source clip in
+/// `show`, on every deck, that names the plugin file `old` names `new` instead, its values and the
+/// plugin's name kept; how many. shortcut: the name a show gives the plugin stays the old one, which
+/// is what shows; read the new plugin's name after the look if a renamed file names another plugin.
+pub fn relink(show: &mut engine::Show, old: &str, new: &str) -> usize {
+    let mut changed = 0;
+    let mut follow = |kind: &mut String| {
+        if let Some((name, file)) = ffgl::parse(kind)
+            && file == old
+        {
+            *kind = ffgl::kind(name, new);
+            changed += 1;
+        }
+    };
+    let shown = show.deck;
+    let others = (show.decks.iter_mut().enumerate())
+        .filter(|(index, _)| *index != shown)
+        .flat_map(|(_, deck)| deck.clips.iter_mut().flatten().flatten());
+    let clips = show.layers.iter_mut().flat_map(|layer| layer.clips.iter_mut().flatten()).chain(others);
+    for clip in clips {
+        follow(&mut clip.generator);
+        clip.effects.iter_mut().for_each(|effect| follow(&mut effect.kind));
+    }
+    let chains = (show.layers.iter_mut().map(|layer| &mut layer.effects))
+        .chain(show.groups.iter_mut().map(|group| &mut group.effects))
+        .chain([&mut show.effects]);
+    for chain in chains {
+        chain.iter_mut().for_each(|effect| follow(&mut effect.kind));
+    }
+    changed
 }
 
 /// The effects the browser offers: the plugins found that are effects, and those that cannot run
@@ -165,6 +210,31 @@ impl App {
                 (!stopped.iter().any(|problem| problem.file == file)).then(|| (ffgl::effect(&file, info), ms * scale))
             })
             .collect()
+    }
+
+    /// A Find plugin… asked for this frame: the person picks the plugin; its folder is looked in from
+    /// now on (Settings › Plugins), and when it is named otherwise than the show has it, every effect
+    /// and clip naming the old file follows it (`relink`).
+    pub(crate) fn find_plugin(&mut self, show: &mut engine::Show) {
+        let Some(old) = engine::lock(&FIND).take() else { return };
+        let picked =
+            rfd::FileDialog::new().set_title(format!("Find {old}")).add_filter("FFGL plugin", &["bundle", "dll", "so"]).pick_file();
+        let Some((folder, new)) =
+            picked.and_then(|path| Some((path.parent()?.to_path_buf(), path.file_name()?.to_string_lossy().into_owned())))
+        else {
+            return;
+        };
+        if !folders(self.settings.as_deref(), &self.prefs.plugin_folders).contains(&folder) {
+            self.prefs.plugin_folders.push(folder);
+            self.save_settings();
+        }
+        let changed = if new == old { 0 } else { relink(show, &old, &new) };
+        // shortcut: a look already under way misses the new folder; Look again in Settings › Plugins finds it
+        self.look_for_plugins(false, &self.prefs.plugin_folders.clone());
+        self.say(Ok(match changed {
+            0 => format!("Looking for {new}"),
+            n => format!("{n} effect{} or clip{} of {old} now play {new}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }),
+        }));
     }
 
     /// Look through the plugin folders (the default ones and `added`) on a thread, unless a look is
@@ -284,6 +354,33 @@ mod tests {
         assert_eq!(tag("A plugin for Windows, which cannot run on a Mac"), "Windows");
         assert_eq!(tag("A mixer, which takes two pictures: not offered"), "mixer");
         assert_eq!(tag("Not an FFGL plugin: the bundle holds no program"), "won't load");
+    }
+
+    /// Every chain and source clip, on the deck shown and the others, follows a plugin found under
+    /// another file name; a plugin of the same name in another file, and built-in effects, stay.
+    #[test]
+    fn a_plugin_found_under_another_name_is_followed_through_the_show() {
+        let old = ffgl::kind("Kaleido", "Kaleido.bundle");
+        let other = ffgl::kind("Kaleido", "Kaleido Other.bundle");
+        let effect =
+            |kind: &str| engine::Effect { kind: kind.into(), params: vec![engine::Param::new(0.3)], enabled: true, colours: Vec::new() };
+        let mut show = engine::Show::new();
+        show.effects = vec![effect(&old), effect("Blur")];
+        let source = engine::Clip { effects: vec![effect(&old)], ..engine::Clip::new(&old) };
+        show.layers = vec![engine::Layer { clips: vec![Some(source)], effects: vec![effect(&other)], ..engine::Layer::new("L", 1) }];
+        // deck 0 is the one shown, whose clips are the layers'
+        let deck = |clips| engine::Deck { name: String::new(), clips, autopilot: Vec::new() };
+        let elsewhere = engine::Clip { effects: vec![effect(&old)], ..engine::Clip::new("Solid") };
+        show.decks = vec![deck(Vec::new()), deck(vec![vec![Some(elsewhere)]])];
+        assert_eq!(relink(&mut show, "Kaleido.bundle", "Kaleido 2.bundle"), 4);
+        let new = ffgl::kind("Kaleido", "Kaleido 2.bundle");
+        assert_eq!(show.effects[0].kind, new);
+        assert_eq!(show.effects[0].params[0].value, 0.3, "values are kept");
+        assert_eq!(show.effects[1].kind, "Blur");
+        assert_eq!(show.layers[0].effects[0].kind, other);
+        let clip = show.layers[0].clips[0].as_ref().unwrap();
+        assert_eq!((clip.generator.as_str(), clip.effects[0].kind.as_str()), (new.as_str(), new.as_str()));
+        assert_eq!(show.decks[1].clips[0][0].as_ref().unwrap().effects[0].kind, new);
     }
 
     #[test]

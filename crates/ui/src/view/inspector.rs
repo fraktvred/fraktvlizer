@@ -94,6 +94,12 @@ pub(crate) fn chain(
                             {
                                 engine::ffgl::try_again(file);
                             }
+                            if let (Some(trouble), Some((_, file))) = (&trouble, &plugin)
+                                && trouble.missing
+                                && Button::new("Find plugin…").quiet().show(ui).hint(ui, "fxfind").clicked()
+                            {
+                                crate::plugins::find_later(file);
+                            }
                             if Button::icon(Icon::Dot(effect.enabled), if effect.enabled { "Effect on" } else { "Effect off" })
                                 .on(effect.enabled)
                                 .show(ui)
@@ -201,6 +207,9 @@ fn plugin_trouble(ui: &mut Ui, name: &str, file: &str) {
         if trouble.stopped && Button::new("Try again").quiet().show(ui).hint(ui, "fxretry").clicked() {
             engine::ffgl::try_again(file);
         }
+        if trouble.missing && Button::new("Find plugin…").quiet().show(ui).hint(ui, "fxfind").clicked() {
+            crate::plugins::find_later(file);
+        }
     });
 }
 
@@ -282,6 +291,7 @@ impl App {
         profiling::scope!("inspector");
         let (mut spots, mut mapped) = (Vec::new(), None);
         self.inspector_params(ui, show, selected, &mut spots, &mut mapped);
+        self.find_plugin(show);
         for (rect, target) in spots {
             self.map_spot(ui, rect, target, show);
         }

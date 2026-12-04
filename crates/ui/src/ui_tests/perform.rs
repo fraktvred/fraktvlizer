@@ -738,7 +738,7 @@ fn ffgl_plugins_show_in_the_browser_and_their_effect_cards() {
         harness.render().expect("a GPU to render with").save(path).unwrap();
     }
     // the browser's tags are painted, out of the tree: the picture shows "Intel only"
-    for shown in ["Kaleido Pro", "Ripple Warp", "Segments", "Mode", "Mirror edges", "Plasma", "missing"] {
+    for shown in ["Kaleido Pro", "Ripple Warp", "Segments", "Mode", "Mirror edges", "Plasma", "missing", "Find plugin…"] {
         assert!(harness.query_all_by_label_contains(shown).next().is_some(), "{shown} is not shown");
     }
     assert!(harness.query_all_by_label_contains("Label").next().is_none(), "a text parameter is not shown");

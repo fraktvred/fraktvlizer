@@ -500,6 +500,12 @@ pub const TEXTS: &[Text] = &[
     ("fxdrag", "Effect", "The chain runs top to bottom.", &[("Drag the grip", "Reorder")]),
     ("fxremove", "Remove effect", "Takes the effect out of the chain.", &[("⌘Z", "Undo")]),
     ("fxretry", "Try again", "Starts the stopped FFGL plugin again, wherever it plays.", &[]),
+    (
+        "fxfind",
+        "Find plugin…",
+        "Pick the missing FFGL plugin on this computer. Its folder is looked in from now on; under another file name, the show plays that one.",
+        &[],
+    ),
     ("addfx", "Add effect", "Adds an effect at the end of the chain.", &[]),
     (
         "owncolours",
