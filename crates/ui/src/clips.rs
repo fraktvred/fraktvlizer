@@ -40,14 +40,15 @@ pub fn dice(clip: &mut Clip, kept: &[usize], rng: &mut crate::graph::Rng, mutate
     if clip.video.is_some() || clip.text.is_some() || clip.feed.is_some() || clip.fx || clip.shape.is_some() {
         return None;
     }
-    let def = GENERATORS.iter().find(|def| def.name == clip.generator)?;
+    // an FFGL source's values too, but for its events and those no slider shows (`plugins::fixed`)
+    let def = crate::plugins::generator(&clip.generator)?;
     // missing parameters are at their default; fill them in so each can change
     for (_, default) in def.params.iter().skip(clip.params.len()) {
         clip.params.push(engine::Param::new(*default));
     }
     let mut changed = 0;
     for ((index, param), (name, _)) in clip.params.iter_mut().enumerate().zip(def.params) {
-        if kept.contains(&index) || param.modulation.is_some() || aims(def.name, name) {
+        if kept.contains(&index) || param.modulation.is_some() || aims(def.name, name) || crate::plugins::fixed(def.name, index) {
             continue;
         }
         param.value = if mutate { (param.value + (rng.next() - 0.5) * 0.2).clamp(0.0, 1.0) } else { rng.next() };

@@ -8,6 +8,7 @@ use crate::style::{ORANGE, RED};
 use eframe::egui::Color32;
 use eframe::wgpu;
 use engine::ffgl::{self, Found, PluginKind};
+use engine::{GENERATORS, GeneratorDef};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -197,18 +198,80 @@ pub fn shown(kind: &str) -> &str {
     ffgl::parse(kind).map_or(kind, |(name, _)| name)
 }
 
+/// Each FFGL source made into a generator for Jam (`source_def`), with the places of the values Jam
+/// leaves be (`fixed`); newest last.
+static SOURCE_DEFS: Mutex<Vec<(&'static GeneratorDef, Vec<usize>)>> = Mutex::new(Vec::new());
+
+/// The FFGL source `kind`, made from `info`, as a generator Jam and Dice read like a built-in one
+/// (user, 2026-12-04: Jam moves a plugin source's own values): its values' names and defaults, no
+/// WGSL, so it takes no own colours and follows no audio by itself in Jam's eyes. One per kind and
+/// list of values, kept for the run, as a `GeneratorDef` is all `'static`. shortcut: a few hundred
+/// bytes stay allocated per source and changed list of values; fine unless plugins change their
+/// values by the thousand.
+pub fn source_def(kind: &str, info: &ffgl::PluginInfo) -> &'static GeneratorDef {
+    let mut kept = engine::lock(&SOURCE_DEFS);
+    let same = |def: &GeneratorDef| {
+        def.name == kind
+            && def.params.iter().map(|(name, default)| (*name, *default)).eq(info.params.iter().map(|p| (p.name.as_str(), p.default)))
+    };
+    if let Some((def, _)) = kept.iter().rev().find(|(def, _)| same(def)) {
+        return def;
+    }
+    let params: Vec<(&'static str, f32)> =
+        info.params.iter().map(|param| (&*Box::leak(param.name.clone().into_boxed_str()), param.default)).collect();
+    let def: &'static GeneratorDef =
+        Box::leak(Box::new(GeneratorDef { name: interned(kind), params: params.leak(), look: "", about: "", wgsl: "" }));
+    let fixed = (info.params.iter().enumerate())
+        .filter(|(_, param)| matches!(param.kind, ffgl::ParamKind::Event | ffgl::ParamKind::Unsupported(_)))
+        .map(|(at, _)| at)
+        .collect();
+    kept.push((def, fixed));
+    def
+}
+
+/// The generator `name` names: a built-in one, or an FFGL source as `source_def` makes it, from the
+/// plugin found here, else as it was last made (a Jam room's, a test's).
+pub fn generator(name: &str) -> Option<&'static GeneratorDef> {
+    if let Some(def) = GENERATORS.iter().find(|def| def.name == name) {
+        return Some(def);
+    }
+    let (_, file) = ffgl::parse(name)?;
+    if let Some((_, info)) = ffgl::usable(file).filter(|(_, info)| info.kind == PluginKind::Source) {
+        return Some(source_def(name, &info));
+    }
+    engine::lock(&SOURCE_DEFS).iter().rev().find(|(def, _)| def.name == name).map(|(def, _)| *def)
+}
+
+/// Whether Jam and Dice leave value `index` of the generator `owner` be: an FFGL source's event (a
+/// button held while over a half) or a value no slider shows (text, a file).
+pub fn fixed(owner: &str, index: usize) -> bool {
+    ffgl::parse(owner).is_some()
+        && engine::lock(&SOURCE_DEFS).iter().rev().find(|(def, _)| def.name == owner).is_some_and(|(_, fixed)| fixed.contains(&index))
+}
+
 impl App {
     /// The FFGL effects Jam may offer (user, 2026-12-04: like built-in effects, once measured): each
     /// usable, measured one that is not stopped, at its defaults, with its cost at `show`'s size.
     pub(crate) fn offered_plugins(&self, show: &engine::Show) -> Vec<(engine::Effect, f32)> {
+        self.offered(show, PluginKind::Effect, ffgl::effect)
+    }
+
+    /// The FFGL sources Jam may offer, as `offered_plugins` the effects: as generators (`source_def`).
+    pub(crate) fn offered_sources(&self, show: &engine::Show) -> Vec<(&'static GeneratorDef, f32)> {
+        self.offered(show, PluginKind::Source, |file, info| source_def(&ffgl::kind(&info.name, file), info))
+    }
+
+    /// Each usable, measured plugin of `kind` that is not stopped, made by `make`, with its cost at
+    /// `show`'s size.
+    fn offered<T>(&self, show: &engine::Show, kind: PluginKind, make: impl Fn(&str, &ffgl::PluginInfo) -> T) -> Vec<(T, f32)> {
         let scale = show.width as f32 * show.height as f32 / (MEASURED_AT.0 as f32 * MEASURED_AT.1 as f32);
         let stopped = ffgl::problems();
         (ffgl::found().iter())
             .filter_map(|found| {
-                let info = found.info.as_ref().ok().filter(|info| info.kind == PluginKind::Effect)?;
+                let info = found.info.as_ref().ok().filter(|info| info.kind == kind)?;
                 let file = found.file();
                 let Ok(ms) = self.plugins.cost(&file)? else { return None };
-                (!stopped.iter().any(|problem| problem.file == file)).then(|| (ffgl::effect(&file, info), ms * scale))
+                (!stopped.iter().any(|problem| problem.file == file)).then(|| (make(&file, info), ms * scale))
             })
             .collect()
     }
