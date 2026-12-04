@@ -34,39 +34,39 @@ pub fn library() -> Vec<FixtureDef> {
 
 /// The Lightboks as the user's Boks Remote app's DMX bridge reads it (`boks-remote`,
 /// `dmx/LightboksPersonality.kt` and `docs/DMX.md` there; user, 2026-11-21): Simple 5 ch (dimmer, mode, one
-/// colour for all four palette slots) or Full 15 ch (dimmer, mode, four palette colours, FX). Every
-/// palette colour is the picture's (cell 0), so the light shows it whichever slot it plays.
-fn lightboks() -> FixtureDef {
+/// colour for all four palette slots) or Full 15 ch (dimmer, mode, four palette colours, FX). Full's four
+/// colours are four cells, the quarters of the light's spot (`dmx/cells.rs`; user, 2026-12-04).
+pub(crate) fn lightboks() -> FixtureDef {
     use Feature::*;
-    // Uplight is the light's static colour: at rest it shows the picture, not its own show
+    // Chill blends the light through its four colours; Uplight, a static colour, shows only one
+    // (user, 2026-12-04)
     let mode = Channel {
-        home: 192,
         slots: vec![slot(0, 63, "Chill"), slot(64, 127, "Dance"), slot(128, 191, "Rave"), slot(192, 255, "Uplight")],
         ..channel(Other("Mode".into()))
     };
-    // the bridge's FX run while held; its strobe speed isn't known, so the cap holds it at Off (`dmx/live.rs`)
+    // the bridge's FX run while held. Its strobe is the light's own, at a speed the light sets: named
+    // "Flash" so the cap, which holds an unknown-speed "strobe" at Off, lets it play (user, 2026-12-04);
+    // Strobes off and Blackout still stop it
     let fx = Channel {
         slots: vec![
             slot(0, 31, "Off"),
-            slot(32, 87, "Strobe"),
+            slot(32, 87, "Flash"),
             slot(88, 143, "Blackout"),
             slot(144, 199, "Chase"),
             slot(200, 255, "Sparkle"),
         ],
         ..channel(Strobe)
     };
-    let rgb = || plain(&[Red, Green, Blue]);
-    let simple = [plain(&[Dimmer]), vec![mode.clone()], rgb()].concat();
-    let full = [plain(&[Dimmer]), vec![mode], rgb(), rgb(), rgb(), rgb(), vec![fx]].concat();
+    let rgb = |cell| [Red, Green, Blue].map(|f| Channel { cell, ..channel(f) }).to_vec();
+    let simple = [plain(&[Dimmer]), vec![mode.clone()], rgb(0)].concat();
+    let full = [plain(&[Dimmer]), vec![mode], rgb(0), rgb(1), rgb(2), rgb(3), vec![fx]].concat();
     FixtureDef {
         key: "boks-remote/lightboks".into(),
         maker: "Boks Remote".into(),
         name: "Lightboks".into(),
         kind: LightKind::Par,
         modes: vec![Mode { name: "Simple · 5 ch".into(), channels: simple }, Mode { name: "Full · 15 ch".into(), channels: full }],
-        // the bridge sends a colour only after 150 ms exactly still and at most every 250 ms (each may be
-        // a flash write): a moving picture would never settle, so the colour holds 0.3 s (guess)
-        colour_hold: Some(0.3),
+        // no colour_hold: the bridge sends the newest colour at most every 250 ms by itself (user, 2026-12-04)
         ..FixtureDef::default()
     }
 }
@@ -604,7 +604,7 @@ fn slug(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fixture, LightsLive, Rig, Stage, last_stage};
+    use crate::{Fixture, LightsLive, Rig, Sample, Stage, last_stage};
 
     fn sample(file: &str) -> FixtureDef {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ofl").join(file);
@@ -685,8 +685,8 @@ mod tests {
         assert_eq!(pixel_bar(999).modes[0].channels.len(), 510, "fits a universe");
     }
 
-    /// The Lightboks' two Boks Remote layouts: channel for channel, resting in Uplight with FX off, and
-    /// its FX strobe (speed unknown) held off by the cap while Chase passes.
+    /// The Lightboks' two Boks Remote layouts: channel for channel, Full's four colours from the four
+    /// quarters of its spot, resting in Chill with FX off, and its FX Flash passing the cap like Chase.
     #[test]
     fn the_lightboks_has_its_two_boks_remote_layouts() {
         let lightboks = library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap();
@@ -704,12 +704,29 @@ mod tests {
         ]
         .concat();
         assert_eq!((lightboks.modes[1].name.as_str(), features(&lightboks.modes[1])), ("Full · 15 ch", full));
-        assert!(lightboks.modes[1].channels.iter().all(|c| c.cell == 0), "every palette colour is the picture's");
-        assert_eq!((lightboks.modes[1].channels[1].home, lightboks.modes[1].channels[14].home), (192, 0), "Uplight, FX off");
-        let mut rig = rig_of(lightboks);
+        let cells: Vec<u16> = lightboks.modes[1].channels.iter().map(|c| c.cell).collect();
+        assert_eq!(cells, [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 0]);
+        assert_eq!((lightboks.modes[1].channels[1].home, lightboks.modes[1].channels[14].home), (0, 0), "Chill, FX off");
+        assert_eq!(lightboks.colour_hold, None, "the bridge paces colours itself");
+        let mut rig = rig_of(lightboks.clone());
         rig.fixtures[0].mode = "Full · 15 ch".into();
-        assert_eq!(capped(&rig, 14, 60), 0, "Strobe goes back to Off");
+        assert_eq!(capped(&rig, 14, 60), 60, "Flash plays");
         assert_eq!(capped(&rig, 14, 170), 170, "Chase stays");
+        // a point's box in quarters, row by row from the top left; Simple has one cell
+        rig.fixtures[0].sample = Sample::Point([0.5, 0.5]);
+        rig.fixtures[0].spread = 1.0;
+        let quarters: Vec<[f32; 2]> =
+            crate::cells(&rig).iter().map(|c| [c.rect[0], c.rect[1]].map(|v| (v * 1000.0).round() / 1000.0)).collect();
+        assert_eq!(quarters, [[0.45, 0.45], [0.5, 0.45], [0.45, 0.5], [0.5, 0.5]]);
+        rig.fixtures[0].mode = "Simple · 5 ch".into();
+        assert_eq!(crate::cells(&rig).len(), 1);
+        // an older rig's copy (one colour, Uplight) is brought up to date
+        let mut old = lightboks;
+        old.modes[1].channels[1].home = 192;
+        old.colour_hold = Some(0.3);
+        let mut rig = rig_of(old);
+        rig.mend();
+        assert_eq!(rig.definitions[0], library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap());
     }
 
     /// The strobe's Hz range gives the sender a way to cap it: full speed comes back at 3 a second.

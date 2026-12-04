@@ -771,7 +771,7 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("lights-node", "Node", "An Art-Net node that answered: its name, address and the ports it plays.", &[]),
-    ("lights-use-node", "Use", "Sends this bridge to that node only, instead of to everyone.", &[]),
+    ("lights-use-node", "Use", "Sends this bridge to that node only, on a port the node takes.", &[]),
     ("lights-node-address", "Node", "The node's network address, e.g. 2.0.0.10.", &[]),
     ("lights-rate", "Rate", "Frames a second sent; 44 is the most a full universe of DMX carries.", &[("Double-click", "Reset")]),
     (

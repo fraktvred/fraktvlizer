@@ -131,7 +131,13 @@ impl Lit<'_> {
         let start = self.fixture.address as usize - 1;
         for (offset, channel) in self.mode.channels.iter().enumerate() {
             let Some(slot) = channels.get_mut(start + offset) else { break };
-            let cell = cells[(channel.cell as usize).min(cells.len() - 1)];
+            let mut cell = cells[(channel.cell as usize).min(cells.len() - 1)];
+            if channel.feature == Feature::Dimmer && self.mode.channels.iter().filter(|c| c.feature == Feature::Dimmer).count() == 1 {
+                // one dimmer for several cells (the Lightboks' four colours) follows the brightest, or a
+                // dark first cell would put out the whole light; a dimmer per pixel keeps its own
+                let level = |c: &[f32; 3]| c.iter().copied().fold(0.0, f32::max);
+                cell = cells.iter().copied().fold(cell, |a, b| if level(&b) > level(&a) { b } else { a });
+            }
             let cell_pads =
                 self.pads.and_then(|p| p.cells.get(channel.cell as usize)).filter(|c| !c.levels.is_empty() || !c.colours.is_empty());
             let value = match &channel.feature {

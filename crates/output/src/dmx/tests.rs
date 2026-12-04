@@ -426,12 +426,13 @@ fn mend_cuts_a_mode_longer_than_a_universe() {
     last_stage(&rig, &mut universes, stage);
 }
 
-/// The Lightboks' bridge sends a colour only once it has held exactly still for 150 ms: a red that
-/// drifts and pulses leaves its colour channels exactly still while the dimmer follows, and a real
-/// change to blue lands once the colour has been held its 0.3 s, not before.
+/// A definition's `colour_hold` (here a Lightboks given 0.3 s, as it had before Boks Remote paced
+/// colours itself): a red that drifts and pulses leaves its colour channels exactly still while the
+/// dimmer follows, and a real change to blue lands once the colour has been held its 0.3 s, not before.
 #[test]
 fn a_held_colour_stays_exactly_still_while_the_dimmer_follows() {
-    let lightboks = crate::library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap();
+    let mut lightboks = crate::library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap();
+    lightboks.colour_hold = Some(0.3);
     let mut rig = rig(vec![linear("boks-remote/lightboks", "Simple · 5 ch", 1, Sample::Point([0.5, 0.5]))]);
     rig.definitions.push(lightboks);
     let mut values = Values::default();
@@ -453,4 +454,18 @@ fn a_held_colour_stays_exactly_still_while_the_dimmer_follows() {
     assert_eq!(early[7][0], 200, "while the dimmer is already the blue's");
     let later: Vec<[u8; 512]> = (0..8).map(|_| blue(&mut values)).collect();
     assert_eq!(&later[7][2..5], &[0, 0, 255], "past 0.3 s blue lands");
+}
+
+/// The Lightboks' Full mode: each palette colour from its own quarter, with the hue only, and the
+/// one dimmer following the brightest quarter, so a dark first quarter doesn't put the light out.
+#[test]
+fn the_lightboks_four_colours_come_from_its_quarters_and_the_dimmer_from_the_brightest() {
+    let lightboks = crate::library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap();
+    let mut rig = rig(vec![linear("boks-remote/lightboks", "Full · 15 ch", 1, Sample::Point([0.5, 0.5]))]);
+    rig.definitions.push(lightboks);
+    let sent = universes(&rig, picture(&[[0, 0, 0], [200, 0, 0], [0, 100, 0], [0, 0, 50]]), &mut Values::default(), 0.0);
+    let u = &sent[0].1;
+    assert_eq!(u[0], 200, "the brightest quarter");
+    assert_eq!((&u[5..8], &u[8..11], &u[11..14]), (&[255, 0, 0][..], &[0, 255, 0][..], &[0, 0, 255][..]));
+    assert_eq!(&u[2..5], &[0, 0, 0], "the dark quarter stays dark");
 }
