@@ -322,7 +322,9 @@ fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files
         (Show::welcome(), None, "Opened the welcome show".into())
     } else {
         match Show::load_with_tempo(&path) {
-            Ok((show, bpm)) => (show, bpm, format!("Loaded {}", path.display())),
+            Ok((show, bpm)) => {
+                (crate::media::with_whole_paths(show, &crate::files::show_dir(&path)), bpm, format!("Loaded {}", path.display()))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Show::welcome(), None, format!("New show, saves to {}", path.display())),
             Err(e) => {
                 failed = true;

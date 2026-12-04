@@ -411,6 +411,11 @@ fn full(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The folder a show file's relative media paths start from (`media::with_paths_relative_to`).
+pub fn show_dir(show_path: &Path) -> PathBuf {
+    full(show_path).parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
 fn name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
@@ -597,7 +602,8 @@ impl App {
         if self.no_file {
             return self.save_show_as(show, setup);
         }
-        let said = match show.save_with_tempo(&self.path, self.bpm_now()) {
+        let written = crate::media::with_paths_relative_to(show, &show_dir(&self.path));
+        let said = match written.save_with_tempo(&self.path, self.bpm_now()) {
             Ok(()) => {
                 self.mark_saved(show);
                 self.forget_autosave();
@@ -647,6 +653,7 @@ impl App {
         engine::trail::note(format!("opening show {}", path.display()));
         match Show::load_with_tempo(&path) {
             Ok((loaded, bpm)) => {
+                let loaded = crate::media::with_whole_paths(loaded, &show_dir(&path));
                 self.replace_show(show, loaded, Cause::Load(Load::Opened { bpm }));
                 (self.path, self.no_file) = (path.clone(), false);
                 self.remember(&path);
