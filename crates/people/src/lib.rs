@@ -25,6 +25,10 @@ const SCORE: f32 = 0.5;
 /// (78 cells across the picture) still covers the body's, which the depth check then trims. Guesses.
 const CORE: f32 = 0.5;
 const REACH: f32 = 0.3;
+/// How far each person's mask is grown, as a share of the picture's width (13 pixels at the wide mode's 512): the
+/// mask comes a frame or two late, and a quick arm left its edge behind, so the body came through choppy (user,
+/// 2026-12-04). The depth check (`person_in`) still keeps the wall behind out. A guess.
+const GROW: f32 = 1.0 / 40.0;
 
 /// The model, loaded once.
 pub struct Finder {
@@ -71,7 +75,8 @@ impl Finder {
                 upsampled(mask, cells, size)
             })
             .collect();
-        Ok(Found { middles: middles(&maps, depth), people: maps.len() })
+        let reach = (size.0 as f32 * GROW).round() as usize;
+        Ok(Found { middles: grown(&middles(&maps, depth), size, reach), people: maps.len() })
     }
 }
 
@@ -150,6 +155,32 @@ fn middles(maps: &[Vec<f32>], depth: &[u16]) -> Vec<u16> {
         .collect()
 }
 
+/// `middles` with every nobody's pixel (0) within `reach` pixels of a person's (a square around it) taking the
+/// nearest person's middle: across each row, then down each column.
+fn grown(middles: &[u16], (width, height): (usize, usize), reach: usize) -> Vec<u16> {
+    // one line of `count` pixels `step` apart from `start`: each 0 takes the nearest non-0 within `reach`
+    let grow_line = |values: &mut [u16], start: usize, step: usize, count: usize| {
+        let line: Vec<u16> = (0..count).map(|i| values[start + i * step]).collect();
+        for i in (0..count).filter(|i| line[*i] == 0) {
+            let near = (1..=reach).find_map(|d| {
+                let before = i.checked_sub(d).map(|j| line[j]).filter(|v| *v != 0);
+                before.or_else(|| line.get(i + d).copied().filter(|v| *v != 0))
+            });
+            if let Some(middle) = near {
+                values[start + i * step] = middle;
+            }
+        }
+    };
+    let mut out = middles.to_vec();
+    for row in 0..height {
+        grow_line(&mut out, row * width, 1, width);
+    }
+    for column in 0..width {
+        grow_line(&mut out, column, width, height);
+    }
+    out
+}
+
 /// `grid` (`width` × `height`, rows first) at `u`, `v` (0..1), bilinear, edges held.
 fn bilinear(grid: &[f32], (width, height): (usize, usize), u: f32, v: f32) -> f32 {
     let x = (u * width as f32 - 0.5).clamp(0.0, (width - 1) as f32);
@@ -180,6 +211,16 @@ mod tests {
         let depth = [1000, 0, 2000, 2100, 3000];
         // the far one's two readings: the upper middle
         assert_eq!(middles(&[near, far], &depth), vec![1000, 1000, 2100, 2100, 0]);
+    }
+
+    // a person in the middle of a 5 × 3 picture grows two pixels each way, a square: everything but nothing
+    #[test]
+    fn a_mask_grows_by_its_reach_each_way() {
+        let mut middles = vec![0; 5 * 3];
+        middles[5 + 2] = 1000;
+        assert_eq!(grown(&middles, (5, 3), 1), vec![0, 1000, 1000, 1000, 0, 0, 1000, 1000, 1000, 0, 0, 1000, 1000, 1000, 0]);
+        assert_eq!(grown(&middles, (5, 3), 2), vec![1000; 15]);
+        assert_eq!(grown(&[0; 4], (2, 2), 3), vec![0; 4], "nobody stays nobody");
     }
 
     #[test]
