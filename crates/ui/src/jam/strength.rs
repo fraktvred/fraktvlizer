@@ -447,6 +447,21 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("People", 0.0),
         ],
     ),
+    (
+        "Depth streaks",
+        &[
+            ("Near", 0.0),
+            ("Far", 0.0),
+            ("Trail", 0.0),
+            ("Size", 0.0),
+            ("Reach", 0.0),
+            ("Density", 0.0),
+            ("Colour", 0.0),
+            ("Fill", 0.0),
+            ("Mirror", 0.0),
+            ("People", 0.0),
+        ],
+    ),
     // black without a Kinect too; Jam never offers it (`EffectDef::reads_depth`)
     (
         "Depth lines",

@@ -220,6 +220,7 @@ pub(crate) const LOOKS: &[(&str, f32, f32)] = &[
     ("Depth dust", 0.0, 0.0),
     ("Depth coral", 0.0, 0.0),
     ("Depth trails", 0.0, 0.0),
+    ("Depth streaks", 0.0, 0.0),
 ];
 
 /// Every generator's fine detail and motion at its defaults, as Jam's tiles are measured
@@ -317,6 +318,7 @@ pub(crate) const BUSY: &[(&str, f32, f32)] = &[
     ("Depth dust", 0.0, 0.0),
     ("Depth coral", 0.0, 0.0),
     ("Depth trails", 0.0, 0.0),
+    ("Depth streaks", 0.0, 0.0),
 ];
 
 /// How busy a generator is next to the others, 0 (the calmest) to 1: the mean of its rank by

@@ -474,3 +474,70 @@ fn depth_trails_leave_lines_behind_a_move() {
     assert!(just_left > 20, "lines left behind by the move: {just_left}");
     assert!(long_gone == 0 && none == 0, "faded {long_gone}, seeing nothing {none}");
 }
+
+/// Depth streaks: dots on a body that moves across the picture leave lines along its way, which fade over Trail; a
+/// Kinect that sees nothing draws nothing.
+#[test]
+fn depth_streaks_draw_lines_along_a_move() {
+    // a body 1 m away, 4 of a 32 × 16 depth picture's columns wide, its left edge at column `at`
+    let body = |at: usize| {
+        let block: Vec<u16> = (0..32 * 16).map(|i| if (at..at + 4).contains(&(i % 32)) { 1000 } else { 0 }).collect();
+        engine::put_test_depth((32, 16), &block, Some("test kinect for streaks"))
+    };
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for streaks"));
+    let streaks = |device: &str| {
+        let mut clip = Clip::new("Depth streaks");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[8] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Streaks", 1) }];
+        Show { width: 1280, height: 720, ..show(layers) }
+    };
+    // 720p: at `engine()`'s 64 × 36 the lines blur into a wash
+    let engine = || {
+        let (device, queue) = gpu();
+        Engine::new(device, queue, 1280, 720)
+    };
+    // lit pixels in the middle fifth across, which the body crosses, as drawn last on `e`
+    let middle = |e: &mut engine::Engine, name: &str| {
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("streaks {name}.png")), &pixels);
+        }
+        let width = PREVIEW_SIZE.0 as usize;
+        pixels.chunks(4).enumerate().filter(|(at, pixel)| (at % width) * 5 / width == 2 && pixel[0] > 60).count()
+    };
+    let mut e = engine();
+    let shown = streaks("test kinect for streaks");
+    let mut frame = 0;
+    let mut run = |e: &mut engine::Engine, frames: usize| {
+        for _ in 0..frames {
+            let seconds = frame as f32 / 30.0;
+            e.render(&shown, seconds, &Signals { seconds, ..Signals::default() });
+            frame += 1;
+        }
+    };
+    body(2);
+    run(&mut e, 30);
+    let before = middle(&mut e, "before");
+    // one column every second frame, as a quick step across (about 1.5 screen heights a second)
+    for at in 3..=26 {
+        body(at);
+        run(&mut e, 2);
+    }
+    let crossed = middle(&mut e, "just crossed");
+    run(&mut e, 300);
+    let faded = middle(&mut e, "long after");
+    let mut empty = engine();
+    let nothing = streaks("test kinect seeing nothing for streaks");
+    for frame in 0..30 {
+        let seconds = frame as f32 / 30.0;
+        empty.render(&nothing, seconds, &Signals { seconds, ..Signals::default() });
+    }
+    let none = middle(&mut empty, "seeing nothing");
+    println!("streaks in the middle: {before} before, {crossed} just crossed, {faded} long after; {none} seeing nothing");
+    assert!(before == 0 && crossed > 50, "lines along the move: {before} before, {crossed} after");
+    assert!(faded == 0 && none == 0, "faded {faded}, seeing nothing {none}");
+}

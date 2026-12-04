@@ -413,6 +413,38 @@ struct DotV { @builtin(position) pos: vec4f, @location(0) corner: vec2f, @locati
     return vec4f(p.colour * fall * fall * min(3.0 * (1.0 - u.opacity), 1.0), 1.0);
 }";
 
+/// `PARTICLE_DRAW` for a particle generator that says where each dot was (`GeneratorDef::streaks`, its
+/// `particle_from(state, index)`): each dot drawn as a line from there to where it is, so a fast dot leaves an unbroken
+/// line in the trail instead of a row of beads. Round at the dot's end only: the next frame's line starts where this
+/// one ends, and two round ends there doubled up into a bead; one that hardly moved is a round dot.
+pub(crate) const PARTICLE_STREAK_DRAW: &str = "
+struct StreakV {
+    @builtin(position) pos: vec4f, @location(0) corner: vec2f, @location(1) colour: vec3f, @location(2) @interpolate(flat) half: f32
+}
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> StreakV {
+    let size = textureDimensions(hist);
+    let s = textureLoad(hist, vec2u(i % size.x, i / size.x), 0, 0);
+    let d = particle(s, i);
+    // in screen heights, as a dot
+    let a = particle_from(s, i) * vec2f(u.aspect, 1.0);
+    let b = d.at * vec2f(u.aspect, 1.0);
+    let span = length(b - a);
+    let along = select(vec2f(1.0, 0.0), (b - a) / span, span > 1e-6);
+    // half the line's length in dot radii
+    let half = 0.5 * span / max(d.size, 1e-9);
+    var corners = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
+    let c = vec2f(corners[v].x * (half + 1.0), corners[v].y);
+    let at = ((a + b) * 0.5 + (along * c.x + vec2f(-along.y, along.x) * c.y) * d.size) / vec2f(u.aspect, 1.0);
+    return StreakV(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), c, d.colour, half);
+}
+@fragment fn fs(p: StreakV) -> @location(0) vec4f {
+    // cut off where the line starts once it is longer than a dot: the last line's round end covers that
+    let open = p.half > 0.5 && p.corner.x < -p.half;
+    let off = vec2f(max(abs(p.corner.x) - p.half, 0.0), p.corner.y);
+    let fall = select(max(1.0 - dot(off, off), 0.0), 0.0, open);
+    return vec4f(p.colour * fall * fall * min(3.0 * (1.0 - u.opacity), 1.0), 1.0);
+}";
+
 /// `PARTICLE_DRAW`'s trail weight, which a beam (`GeneratorDef::beam`) leaves out: its brightest dot wins.
 pub(crate) const PARTICLE_TRAIL_WEIGHT: &str = " * min(3.0 * (1.0 - u.opacity), 1.0)";
 

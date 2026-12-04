@@ -122,6 +122,12 @@ impl GeneratorDef {
         self.wgsl.contains("fn particle(")
     }
 
+    /// A particle generator whose dots are drawn as lines from where `particle_from` says each was
+    /// (`PARTICLE_STREAK_DRAW` in the engine), so a fast dot leaves an unbroken line (Depth streaks).
+    pub fn streaks(&self) -> bool {
+        self.wgsl.contains("fn particle_from(")
+    }
+
     /// The height of a simulation's state that is no particles: `SIM_HEIGHT`, but twice that for Depth coral, whose
     /// Grain goes finer than the others' patterns (user, 2026-12-04: too blotchy, no room for detail). Heavier.
     pub(crate) fn sim_height(&self) -> u32 {
@@ -166,6 +172,8 @@ impl GeneratorDef {
             "Swarm" => 0.08,
             // a tube's phosphor: 1.4 * Trail² seconds
             "Scope" => 1.4 * params[4] * params[4],
+            // Trail: 0.2 to 4 seconds
+            "Depth streaks" => 0.2 + 3.8 * params[2],
             _ => 0.0,
         }
     }
@@ -254,6 +262,8 @@ impl GeneratorDef {
             ("Depth coral", 8..=10) => Steps::names(&["Off", "On"]),
             ("Depth trails", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth trails", 6..=8) => Steps::names(&["Off", "On"]),
+            ("Depth streaks", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth streaks", 7..=9) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1689,6 +1699,32 @@ pub const GENERATORS: &[GeneratorDef] = &[
          people, once the people finder runs.",
         about: "Line trails tracing every move of whoever an Azure Kinect sees between *Near* and *Far*.",
         wgsl: include_str!("generators/depth_trails.wgsl"),
+    },
+    // Depth streaks (user, 2026-12-04): dots on the body that become lines as it moves; values are guesses, untried
+    GeneratorDef {
+        name: "Depth streaks",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Trail", 0.25),
+            ("Size", 0.3),
+            ("Reach", 0.5),
+            ("Density", 0.5),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Fine white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
+         on a dance floor); when someone moves, the dots follow them and draw thin lines along the move, so dancing \
+         leaves a mass of streaks that fade. Black without a depth camera or with nobody in range. Near and Far in \
+         metres (0 to 6); Trail how long the lines last, 0.2 to 4 seconds; Size how thick the dots and lines are; \
+         Reach how fast a move the dots can follow; Density how many dots, 4 thousand at 0 to 65 thousand at 1, \
+         smoothly, so it can be played; Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
+         depth as a Depth clip with the same values does; People on keeps only people, once the people finder runs. \
+         Heavy on the GPU.",
+        about: "Dots on whoever an Azure Kinect sees between *Near* and *Far* that turn into lines as they move.",
+        wgsl: include_str!("generators/depth_streaks.wgsl"),
     },
 ];
 

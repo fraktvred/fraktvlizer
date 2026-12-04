@@ -178,6 +178,21 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "On traces only people: walls and tables don't.",
         ],
     ),
+    (
+        "Depth streaks",
+        &[
+            "The nearest distance that makes dots, in metres.",
+            "The farthest that makes dots; keep it short of the walls.",
+            "How long the lines last, 0.2 to 4 seconds.",
+            "How thick the dots and lines are.",
+            "How fast a move the dots can follow.",
+            "How many dots: 4 thousand to 65 thousand.",
+            "0 is white; up brings neon colours.",
+            "On fills the screen, cutting the edges; Off shows it whole.",
+            "Mirrors the depth, so people see themselves as in a mirror.",
+            "On keeps only people: walls and tables stay dark.",
+        ],
+    ),
     ("LED wall", &["Makes the dots smaller and more.", "Which beat pattern the dots light in.", "How much the unlit dots glow; 0 is off."]),
     (
         "Clovers",

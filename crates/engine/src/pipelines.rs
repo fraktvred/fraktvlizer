@@ -5,8 +5,8 @@
 use crate::{
     BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
     KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
-    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, depth_read,
-    depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
+    PARTICLE_STREAK_DRAW, PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state,
+    depth_read, depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
 };
 
 /// `depth_at` for the passes of a generator that reads the depth only in its steps (`GeneratorDef::reads_depth`).
@@ -455,7 +455,7 @@ impl Pipelines {
             // its own vertex stage and additive blending (a beam's brightest-wins), so not through the shared build below
             Key::Particles(index) => {
                 let beam = GENERATORS[index].beam();
-                let mut draw = PARTICLE_DRAW.to_string();
+                let mut draw = if GENERATORS[index].streaks() { PARTICLE_STREAK_DRAW } else { PARTICLE_DRAW }.to_string();
                 if beam {
                     draw = draw.replace(PARTICLE_TRAIL_WEIGHT, "");
                     assert_ne!(draw, PARTICLE_DRAW, "PARTICLE_DRAW's trail weight changed");
