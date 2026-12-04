@@ -558,7 +558,17 @@ fn a_depth_band_tints_what_is_in_it_and_dims_the_rest() {
 /// Depth coral grows a pattern out of a body in range and stays black where the Kinect sees nothing.
 #[test]
 fn depth_coral_grows_out_of_a_body() {
-    let body = |depth: u16| engine::put_test_depth((2, 1), &[depth, 0], Some("test kinect for coral"));
+    // a dome on the left half, 0.9 m in its middle to 1.3 m at its rim, so the light has a slope to follow
+    let body = |near: u16| {
+        let dome: Vec<u16> = (0..32)
+            .map(|at| {
+                let (x, y) = ((at % 8) as f32, (at / 8) as f32);
+                let off = ((x - 1.5).powi(2) + (y - 1.5).powi(2)).sqrt() / 2.2;
+                if x < 4.0 && near > 0 { near + (400.0 * off.min(1.0)) as u16 } else { 0 }
+            })
+            .collect();
+        engine::put_test_depth((8, 4), &dome, Some("test kinect for coral"))
+    };
     engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for coral"));
     // the lit pixels of a Depth coral on `device` after running from `from` to `to` seconds on `e`
     let lit = |e: &mut engine::Engine, device: &str, (from, to): (f32, f32), name: &str| {
@@ -579,14 +589,14 @@ fn depth_coral_grows_out_of_a_body() {
         }
         pixels.chunks(4).filter(|pixel| pixel[0] > 100).count()
     };
-    body(1000);
+    body(900);
     let mut e = engine();
-    let early = lit(&mut e, "test kinect for coral", (0.0, 2.0), "at 2 s");
-    let later = lit(&mut e, "test kinect for coral", (2.0, 8.0), "at 8 s");
+    let early = lit(&mut e, "test kinect for coral", (0.0, 0.4), "at 0.4 s");
+    let later = lit(&mut e, "test kinect for coral", (0.4, 8.0), "at 8 s");
     body(0);
     let gone = lit(&mut e, "test kinect for coral", (8.0, 30.0), "22 s after");
     let none = lit(&mut engine(), "test kinect seeing nothing for coral", (0.0, 2.0), "seeing nothing");
-    println!("coral: {early} lit at 2 s, {later} at 8 s, {gone} 22 s after the body left, {none} seeing nothing");
+    println!("coral: {early} lit at 0.4 s, {later} at 8 s, {gone} 22 s after the body left, {none} seeing nothing");
     assert!(early > 100 && none == 0, "lit pixels with a body {early}, without {none}");
     assert!(later as f32 > early as f32 * 1.3, "it grows: {early} then {later}");
     assert!((gone as f32) < later as f32 * 0.5, "and dies back once the body has gone: {later} then {gone}");
