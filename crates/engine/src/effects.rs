@@ -937,8 +937,8 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         name: "ASCII",
         params: &[("Size", 0.4), ("Colour", 1.0), ("Contrast", 0.5)],
-        look: "Redraws the picture as a grid of text characters on black, denser characters (. : - + = * @ #) where it is \
-                bright, steady; no off value. Size is 90 rows of characters (0) to 20 (1); Colour 0 white characters, 1 \
+        look: "Redraws the picture as a grid of text characters on black, denser characters (. , : ; - ~ + = c x * o 8 % H N \
+                0 @ # B, two alike per shade, mixed cell by cell) where it is bright, steady; no off value. Size is 90 rows of characters (0) to 20 (1); Colour 0 white characters, 1 \
                 characters in the picture's colours; Contrast pushes more cells to blank or full.",
         about: "Redraws the picture as text characters on black, denser where it is bright. *Size* sets how big.",
         wgsl: include_str!("effects/ascii.wgsl"),
