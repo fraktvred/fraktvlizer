@@ -81,6 +81,15 @@ pub(crate) fn device_menu(
     response
 }
 
+/// In the warning colour, when the Kinect `device` is not plugged in and the first one stands in for it
+/// (`engine::kinect_stands_in`): not what the show asks.
+pub(crate) fn stand_in_note(ui: &mut Ui, device: Option<&str>) {
+    if engine::kinect_stands_in(device) {
+        let text = "This Kinect is not plugged in: showing the first one.";
+        ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
+    }
+}
+
 /// An effect chain: each effect in a card (drag the grip to reorder, the dot turns it on and off),
 /// then "+ Add effect". `target` names a parameter for mapping.
 #[allow(clippy::too_many_arguments)]
@@ -134,6 +143,7 @@ pub(crate) fn chain(
                         let def = EFFECTS.iter().find(|def| def.name == effect.kind);
                         if def.is_some_and(|def| def.reads_depth()) {
                             device_menu(ui, engine::Feed::Depth, &mut effect.device, None, inner);
+                            stand_in_note(ui, effect.device.as_deref());
                         }
                         let live: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
                         for (p, (param_ref, (name, default))) in effect.params.iter_mut().zip(defaults).enumerate() {
@@ -331,6 +341,9 @@ impl App {
                     "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. Each Kinect sends one \
                      View at a time: while any layer plays a Narrow clip of it, its clips all show Narrow.",
                 ),
+            }
+            if !matches!(feed, engine::Feed::Camera) {
+                stand_in_note(ui, device);
             }
             if matches!(feed, engine::Feed::Camera) && Button::new("Camera settings").quiet().show(ui).clicked() {
                 (self.settings_open, self.settings_category) = (true, crate::settings::Category::Inputs);

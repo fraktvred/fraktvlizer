@@ -462,6 +462,11 @@ fn clips_draw_the_camera_and_kinect_they_name() {
     near(red_at_centre(on(Clip::camera(), "test camera blue")), 0);
     near(red_at_centre(on(Clip::infrared(), "test kinect bright")), 255);
     near(red_at_centre(on(Clip::infrared(), "test kinect dark")), 0);
+    // a Kinect named but not plugged in: the first stands in (the infrared every test puts in is bright)
+    engine::put_test_infrared((2, 1), &[2048, 2048], None);
+    assert!(engine::kinect_stands_in(Some("test kinect from another gig")));
+    assert!(!engine::kinect_stands_in(Some("test kinect dark")));
+    near(red_at_centre(on(Clip::infrared(), "test kinect from another gig")), 255);
     // a patch's Camera node, by the camera it names
     let camera_patch = |device: &str| {
         let mut patch = Patch::starter();

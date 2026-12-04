@@ -140,12 +140,21 @@ pub fn kinects() -> Vec<String> {
 }
 
 /// The stream a clip naming `device` reads: its own, or for None the first Kinect's ("" while none is
-/// plugged in).
+/// plugged in). A Kinect named but not plugged in (a show from a gig with another Kinect) is the first
+/// too, so the clip still shows a picture (user, 2026-12-04: two Kinects are rare); a stream that runs
+/// (a test's frames) keeps its name.
 fn stream_key(device: Option<&str>) -> String {
+    let first = || kinects().into_iter().next().unwrap_or_default();
     match device {
-        Some(device) => device.to_string(),
-        None => kinects().into_iter().next().unwrap_or_default(),
+        Some(device) if kinects().iter().any(|serial| serial == device) => device.to_string(),
+        Some(device) if crate::lock(&STATE).streams.get(device).is_some_and(|stream| stream.running) => device.to_string(),
+        _ => first(),
     }
+}
+
+/// Whether a clip naming the Kinect `device` shows the first one instead, its own not being plugged in.
+pub fn kinect_stands_in(device: Option<&str>) -> bool {
+    device.is_some_and(|device| stream_key(Some(device)) != device)
 }
 
 /// Why the Kinect `device` (None: the first) gives no picture, when it tried and failed.
@@ -239,7 +248,8 @@ pub fn put_test_cloud(size: (usize, usize), depth: &[u16]) {
 /// `device` (None: the first) and hold off a real stream: for tests, which must never open a Kinect.
 #[doc(hidden)]
 pub fn put_test_depth(size: (u32, u32), depth: &[u16], device: Option<&str>) {
-    with_stream(&stream_key(device), |stream, serial| {
+    // a made-up name as it is: none is plugged in, and the stream it makes runs from here on
+    with_stream(&device.map_or_else(|| stream_key(None), String::from), |stream, serial| {
         stream.running = true;
         *serial += 1;
         stream.depth = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(packed(depth))) });
@@ -249,7 +259,7 @@ pub fn put_test_depth(size: (u32, u32), depth: &[u16], device: Option<&str>) {
 /// Put `infrared` of `size` in as the newest infrared frame, as `put_test_depth` does the depth.
 #[doc(hidden)]
 pub fn put_test_infrared(size: (u32, u32), infrared: &[u16], device: Option<&str>) {
-    with_stream(&stream_key(device), |stream, serial| {
+    with_stream(&device.map_or_else(|| stream_key(None), String::from), |stream, serial| {
         stream.running = true;
         *serial += 1;
         stream.infrared = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(packed_infrared(infrared))) });

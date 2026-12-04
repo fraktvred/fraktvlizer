@@ -693,6 +693,7 @@ impl App {
                             Some(error) => crate::widgets::note(ui, &error),
                             None => crate::widgets::note(ui, "An Azure Kinect on USB 3: what it sees, made into a surface each frame."),
                         }
+                        crate::view::stand_in_note(ui, object.device.as_deref());
                         fader
                     })
                     .inner

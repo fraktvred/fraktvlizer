@@ -213,10 +213,13 @@ fn kinect_serial(name: &str) -> Option<&str> {
 }
 
 /// The camera `name` as ffmpeg's input knows it: a Kinect's colour camera by its system's own address
-/// (`kinect::Kinect::colour_camera`), any other camera by its name.
+/// (`kinect::Kinect::colour_camera`), any other camera by its name. A Kinect's that is not plugged in is the
+/// first Kinect's, as its depth is (`depth.rs` `stream_key`).
 fn system_name(name: Option<&str>) -> Result<Option<String>, String> {
     let Some(serial) = name.and_then(kinect_serial) else { return Ok(name.map(String::from)) };
-    match kinect::Kinect::colour_camera(serial) {
+    let found = kinect::Kinect::colour_camera(serial)
+        .or_else(|| kinect::Kinect::colour_serials().first().and_then(|first| kinect::Kinect::colour_camera(first)));
+    match found {
         Some(system) => Ok(Some(system)),
         // the shortcut at `colour_camera`: by name, the first Kinect's
         None if cfg!(windows) => Ok(Some(KINECT_CAMERA.into())),
