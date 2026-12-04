@@ -431,4 +431,88 @@ mod tests {
         let agree = pairs.iter().filter(|(a, b)| (score(&house, a) > score(&house, b)) == (score(&shape, a) > score(&shape, b))).count();
         assert!(agree > 1400, "the house's order kept in {agree} of 2000 pairs");
     }
+
+    /// A pick's (or vote's) log chance with `own` on top of the house taste.
+    fn chance(pick: &Pick, own: &[f32]) -> f32 {
+        let options = pick.options();
+        let base = (pick.scores.iter().zip(&options))
+            .map(|(score, lit)| score + lit.iter().map(|at| SHAPE[at / BINS].2[at % BINS] + own[*at]).sum::<f32>())
+            .collect();
+        let chosen = Chosen { base, options, picked: pick.picked, sign: if pick.down { -1.0 } else { 1.0 } };
+        let scores = chosen.scores(&vec![0.0; own.len()]);
+        let top = scores.iter().copied().fold(f32::MIN, f32::max);
+        scores[pick.picked] - top - scores.iter().map(|score| (score - top).exp()).sum::<f32>().ln()
+    }
+
+    /// `SHAPE` baked again: the table plus what the log's picks and votes add to it (`Shape::own`,
+    /// learnt as live, House taste on, `SHRINK` 30, from the logged measures), each measure centred;
+    /// the cuts stay. The log's picks before 2026-11-18 have no logged measures and are in the table
+    /// already, so the residual is baked, never a fresh fit. Judged first: fitted on the log's first
+    /// four fifths, the new table against the old on the picks and votes of the last fifth.
+    /// `cargo test -p fraktvlizer bake_the_house_taste -- --ignored --nocapture` (`FRAKTVLIZER_LOG`: another folder)
+    #[test]
+    #[ignore]
+    fn bake_the_house_taste() {
+        use crate::jam::profile::Learner;
+        let dir = std::env::var_os("FRAKTVLIZER_LOG").map(std::path::PathBuf::from).or_else(crate::files::settings_dir).expect("a folder");
+        let favourites: Vec<crate::favourites::Favourite> = crate::files::read_setting(Some(&dir), crate::favourites::FILE);
+        let lines = crate::jam::log::read(&dir);
+        // where two thirds of what the shape learns from is learnt (the log's last fifth held 95 of 1604)
+        let whole = Learner::rebuilt(&favourites, &lines).profile.shape.picks.len();
+        let mut learner = Learner::rebuilt(&favourites, &[]);
+        let split = (lines.iter().position(|line| {
+            learner.take(&favourites, line);
+            learner.profile.shape.picks.len() * 3 >= whole * 2
+        }))
+        .map_or(lines.len(), |at| at + 1);
+        learner.profile.shape.fit();
+        let fitted = learner.profile.shape.own.clone();
+        let mut learnt = learner.profile.shape.picks.len();
+        let (mut gains, mut down_gains) = (Vec::new(), Vec::new());
+        for line in &lines[split..] {
+            learner.take(&favourites, line);
+            let picks = &learner.profile.shape.picks;
+            // a pick or vote learnt from this line (a vote taken back shortens the list: nothing to judge)
+            if picks.len() > learnt
+                && let Some(pick) = picks.back()
+            {
+                let gain = chance(pick, &fitted) - chance(pick, &vec![0.0; fitted.len()]);
+                if pick.down { down_gains.push(gain) } else { gains.push(gain) }
+            }
+            learnt = picks.len();
+        }
+        let mean = |values: &[f32]| {
+            let n = values.len().max(1) as f32;
+            let mean = values.iter().sum::<f32>() / n;
+            let spread = values.iter().map(|value| (value - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
+            format!("{mean:+.4} ± {:.4} over {}", (spread / n).sqrt(), values.len())
+        };
+        let all: Vec<f32> = gains.iter().chain(&down_gains).copied().collect();
+        println!(
+            "held out, new table against old, log chance: picks {}, votes down {}, both {}",
+            mean(&gains),
+            mean(&down_gains),
+            mean(&all)
+        );
+
+        let mut learner = Learner::rebuilt(&favourites, &lines);
+        let shape = &mut learner.profile.shape;
+        assert!(shape.house, "the log turned House taste off: the residual would be a fresh fit");
+        assert!(shape.picks.len() < PICKS, "the oldest picks were dropped");
+        shape.fit();
+        let downs = shape.picks.iter().filter(|pick| pick.down).count();
+        println!("// fitted on the table of 2026-11-18 plus {} picks and {downs} votes down", shape.picks.len() - downs);
+        println!("pub(crate) const SHAPE: &[(&str, [f32; BINS - 1], [f32; BINS])] = &[");
+        for (at, (name, cuts, weights)) in SHAPE.iter().enumerate() {
+            let weights: Vec<f32> = (0..BINS).map(|bin| weights[bin] + shape.own[at * BINS + bin]).collect();
+            let mean = weights.iter().sum::<f32>() / BINS as f32;
+            let list = |values: &mut dyn Iterator<Item = f32>| values.map(|value| format!("{value:.4}")).collect::<Vec<_>>().join(", ");
+            println!(
+                "    (\"{name}\", [{}], [{}]),",
+                list(&mut cuts.iter().copied()),
+                list(&mut weights.iter().map(|weight| weight - mean))
+            );
+        }
+        println!("];");
+    }
 }
