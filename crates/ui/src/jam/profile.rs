@@ -29,7 +29,7 @@ pub use learner::{Judge, Replay, replay, replay_with};
 
 pub const FILE: &str = "taste.json";
 /// Raised when `features` or the learning changes what the weights mean: an older file is made again from the log.
-pub const FORMAT: u32 = 14;
+pub const FORMAT: u32 = 15;
 
 /// Hand picks a section's own vibe and each other vibe count before any are made (`vibe_share`):
 /// 40 / 20 / 20 / 20 for a new user, a lean towards the music that a night of picks outweighs. Guesses.
