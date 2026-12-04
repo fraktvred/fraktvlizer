@@ -3,25 +3,56 @@
 //! settings folder, so a show's plugins play at start before the look ends. That file names this
 //! computer's plugins: Move to another computer never carries it (`settings/carry.rs`).
 use crate::App;
+use crate::benchmark::Computer;
 use crate::style::{ORANGE, RED};
 use eframe::egui::Color32;
+use eframe::wgpu;
 use engine::ffgl::{self, Found, PluginKind};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub const FILE: &str = "plugins.json";
+/// What each plugin costs this GPU (`Costs`), measured when first found; never carried either.
+pub const COSTS: &str = "plugin_costs.json";
+/// The size plugins are measured at; Jam scales a cost to the show's by pixels, as the Benchmark's.
+pub const MEASURED_AT: (u32, u32) = (1920, 1080);
 
 #[derive(Default)]
 pub struct Plugins {
     /// A look through the folders is under way.
     looking: Arc<AtomicBool>,
+    costs: Arc<Mutex<Costs>>,
+    /// The file of the plugin being measured now.
+    measuring: Arc<Mutex<Option<String>>>,
 }
 
 impl Plugins {
     pub fn looking(&self) -> bool {
         self.looking.load(Ordering::Relaxed)
     }
+
+    /// The plugin `file`'s GPU ms a frame at `MEASURED_AT`, or why it was not measured; None until it was.
+    pub fn cost(&self, file: &str) -> Option<Result<f32, String>> {
+        engine::lock(&self.costs).of.get(file).cloned()
+    }
+
+    pub fn measuring(&self) -> Option<String> {
+        engine::lock(&self.measuring).clone()
+    }
+}
+
+/// What plugins cost the computer they were measured on (`App::computer`): a new GPU, driver or app
+/// version measures them again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Costs {
+    pub computer: Computer,
+    /// By file: GPU ms a frame at `MEASURED_AT`, or why it could not be measured (it never keeps up,
+    /// so Jam never offers it; Look again does not measure it again).
+    pub of: BTreeMap<String, Result<f32, String>>,
 }
 
 /// Every folder looked in, each once: the default ones (Resolume's, then the settings folder's own),
@@ -111,6 +142,18 @@ impl App {
         {
             ffgl::set_found(found);
         }
+        let computer = self.computer();
+        if kept
+            && let Some(dir) = &dir
+            && let Ok(text) = std::fs::read_to_string(dir.join(COSTS))
+            && let Ok(costs) = serde_json::from_str::<Costs>(&text)
+            && costs.computer == computer
+        {
+            *engine::lock(&self.plugins.costs) = costs;
+        }
+        engine::lock(&self.plugins.costs).computer = computer;
+        let gpu = self.gpu.as_ref().map(|gpu| (gpu.device.clone(), gpu.queue.clone()));
+        let (costs, measuring) = (self.plugins.costs.clone(), self.plugins.measuring.clone());
         let folders = folders(dir.as_deref(), added);
         let (looking, wake) = (self.plugins.looking.clone(), self.wake.clone());
         let started = std::thread::Builder::new().name("plugin look".into()).spawn(move || {
@@ -126,16 +169,70 @@ impl App {
                 engine::trail::warn(format!("the plugins found were not kept: {e}"));
             }
             engine::trail::note(format!("{} FFGL plugins found", found.len()));
-            ffgl::set_found(found);
+            ffgl::set_found(found.clone());
             looking.store(false, Ordering::Relaxed);
-            if let Some(wake) = wake {
+            if let Some(wake) = &wake {
                 wake();
+            }
+            if let Some((device, queue)) = gpu {
+                measure_new(&found, &device, &queue, &costs, &measuring, dir.as_deref(), wake.as_deref());
             }
         });
         if started.is_err() {
             self.plugins.looking.store(false, Ordering::Relaxed);
         }
     }
+}
+
+/// Measure each effect of `found` that `costs` has no cost for yet, one after another (user,
+/// 2026-12-04: in the background when first found; Jam leaves a plugin out until then), keeping the
+/// costs in `COSTS` after each.
+#[cfg(target_os = "macos")]
+fn measure_new(
+    found: &[Found],
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    costs: &Mutex<Costs>,
+    measuring: &Mutex<Option<String>>,
+    dir: Option<&Path>,
+    wake: Option<&(dyn Fn() + Send + Sync)>,
+) {
+    let new = found.iter().filter(|found| {
+        found.info.as_ref().is_ok_and(|info| info.kind == PluginKind::Effect) && !engine::lock(costs).of.contains_key(&found.file())
+    });
+    for plugin in new {
+        let file = plugin.file();
+        *engine::lock(measuring) = Some(file.clone());
+        let cost = ffgl::measure(device, queue, &plugin.path, MEASURED_AT);
+        engine::trail::note(format!("ffgl: {file} measured: {cost:?}"));
+        let kept = {
+            let mut costs = engine::lock(costs);
+            costs.of.insert(file, cost);
+            serde_json::to_string_pretty(&*costs)
+        };
+        if let Some(dir) = dir
+            && let Ok(text) = kept
+            && let Err(e) = engine::write_whole(&dir.join(COSTS), &text)
+        {
+            engine::trail::warn(format!("the plugins' costs were not kept: {e}"));
+        }
+    }
+    *engine::lock(measuring) = None;
+    if let Some(wake) = wake {
+        wake();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn measure_new(
+    _: &[Found],
+    _: &wgpu::Device,
+    _: &wgpu::Queue,
+    _: &Mutex<Costs>,
+    _: &Mutex<Option<String>>,
+    _: Option<&Path>,
+    _: Option<&(dyn Fn() + Send + Sync)>,
+) {
 }
 
 #[cfg(test)]

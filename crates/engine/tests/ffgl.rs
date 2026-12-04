@@ -28,6 +28,7 @@ mod mac {
         a_missing_plugin_is_refused_with_why();
         the_plugin_draws_each_picture_upright(&gpu, &bundle);
         the_render_side_never_waits(&gpu, &bundle);
+        a_plugin_is_measured(&gpu, &bundle);
         a_slow_plugin_is_stopped(&gpu, &bundle);
         a_crashing_plugin_is_stopped(&gpu, &bundle);
         let source = bundle.with_file_name("Gradients.bundle");
@@ -194,6 +195,16 @@ mod mac {
         );
         assert!(helper.finished as f64 > frames as f64 * 0.9, "the plugin kept up with {} of {frames} frames", helper.finished);
         assert!(worst < Duration::from_millis(4), "the render side waited {worst:?}");
+    }
+
+    fn a_plugin_is_measured(gpu: &engine::Gpu, bundle: &Path) {
+        let ms = engine::ffgl::measure(&gpu.device, &gpu.queue, bundle, (1920, 1080)).expect("the plugin is measured");
+        println!("ffgl: measured at {ms:.2} ms a frame at 1920×1080");
+        assert!(ms > 0.0 && ms < 17.0, "{ms} ms");
+        let Err(why) = engine::ffgl::measure(&gpu.device, &gpu.queue, Path::new("/nowhere/Nothing.bundle"), (64, 64)) else {
+            panic!("a missing plugin was measured")
+        };
+        println!("ffgl: a missing one is not: {why}");
     }
 
     /// Starts a helper with `knob` set in its environment.

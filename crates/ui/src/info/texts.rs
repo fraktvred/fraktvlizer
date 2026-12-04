@@ -1272,7 +1272,8 @@ pub const TEXTS: &[Text] = &[
     (
         "set-plugin",
         "FFGL plugin",
-        "A plugin found in a plugin folder: an effect in the browser, or why it cannot run on this computer.",
+        "A plugin found in a plugin folder, or why it cannot run here. An effect is measured on this GPU \
+         when first found; Jam offers it after that.",
         &[],
     ),
     ("set-folder", "Settings folder", "Holds settings, the recent list, autosaves, patch templates and crash.log. *Show* opens it.", &[]),

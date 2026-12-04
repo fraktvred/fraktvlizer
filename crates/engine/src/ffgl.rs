@@ -28,7 +28,7 @@ mod host;
 mod mach;
 
 #[cfg(target_os = "macos")]
-pub use helper::{Health, Helper};
+pub use helper::{Health, Helper, measure};
 
 /// The first argument that makes this program an FFGL helper; the second is the mach service the
 /// helper checks in under.

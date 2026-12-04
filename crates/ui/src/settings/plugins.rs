@@ -49,9 +49,23 @@ impl App {
                 if looking { "Looking in the folders…" } else { "None yet. Put plugins in a folder above, then Look again." },
             );
         }
+        let measuring = self.plugins.measuring();
         for plugin in &found {
+            let file = plugin.file();
             rows.row(ui, &crate::plugins::name(plugin), "set-plugin", |ui| match &plugin.info {
-                Ok(info) => status(ui, if info.kind == PluginKind::Source { "Source, comes later" } else { "Effect" }, focus()),
+                Ok(info) if info.kind == PluginKind::Source => status(ui, "Source, comes later", focus()),
+                Ok(_) => match self.plugins.cost(&file) {
+                    Some(Err(why)) => status(ui, &why, ORANGE),
+                    cost => {
+                        status(ui, "Effect", focus());
+                        let shown = match cost {
+                            Some(Ok(ms)) => format!("{ms:.1} ms"),
+                            _ if measuring.as_ref() == Some(&file) => "measuring…".into(),
+                            _ => "not measured yet".into(),
+                        };
+                        ui.label(egui::RichText::new(shown).font(mono(TYPE_TAG)).color(MUTE));
+                    }
+                },
                 Err(why) => status(ui, why, ORANGE),
             });
         }

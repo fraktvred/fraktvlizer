@@ -100,6 +100,8 @@ pub struct Helper {
     late: u32,
     /// Frames the plugin has finished.
     pub finished: u64,
+    /// The newest finished frame's time from `Frame` sent to its `Done`, which `measure` reads.
+    took: Option<Duration>,
 }
 
 impl Helper {
@@ -142,6 +144,7 @@ impl Helper {
             next_number: 0,
             late: 0,
             finished: 0,
+            took: None,
         };
         helper.tell(&ToHost::Load { path: bundle.to_string_lossy().into_owned() })?;
         match helper.answers.recv_timeout(START_WITHIN) {
@@ -196,6 +199,7 @@ impl Helper {
             match self.answers.try_recv() {
                 Ok((FromHost::Done { number }, at)) => {
                     let Some(away) = self.away.take_if(|away| away.number == number) else { continue };
+                    self.took = Some(at - away.sent);
                     self.late = if at - away.sent > FRAME_BUDGET { self.late + 1 } else { 0 };
                     self.newest = Some(away.slot);
                     self.finished += 1;
@@ -292,6 +296,51 @@ impl Helper {
         self.frames = Some(Frames { size: (width, height), inputs, outputs: made.collect(), ready: false });
         Ok(())
     }
+}
+
+/// Frames handed over before timing: the first sizes the surfaces and builds the plugin's own resources.
+const WARM_UP: usize = 8;
+/// Frames timed; the median is the plugin's cost (as `benchmark::measure`'s).
+const TIMED: usize = 30;
+/// How long measuring one plugin may take before it counts as one that never keeps up.
+const MEASURE_WITHIN: Duration = Duration::from_secs(20);
+
+/// What the plugin `bundle` costs a frame at `size`, in ms, at its default values: the median time
+/// from a frame handed to its helper to its answer, the time the render thread's copy and the
+/// helper's GL work take together (shortcut: wall-clock, so another program's GPU work shows in
+/// it; read the helper's GL timer queries if costs read high). Err with why when it does not start
+/// or is stopped while measured. Waits: call it on a thread of its own, one plugin at a time.
+pub fn measure(device: &wgpu::Device, queue: &wgpu::Queue, bundle: &std::path::Path, size: (u32, u32)) -> Result<f32, String> {
+    let mut helper = Helper::start(bundle)?;
+    let values: Vec<f32> = helper.info.params.iter().map(|param| param.default).collect();
+    let start = Instant::now();
+    let (mut seen, mut times) = (0, Vec::with_capacity(TIMED));
+    while times.len() < TIMED {
+        helper.poll(device);
+        if let Health::Stopped(why) = helper.health() {
+            return Err(why.clone());
+        }
+        if let Some(took) = helper.took.take() {
+            seen += 1;
+            if seen > WARM_UP {
+                times.push(took.as_secs_f32() * 1000.0);
+            }
+        }
+        if helper.input(device, size.0, size.1).is_some() {
+            // the input is left as it is: what it holds changes no plugin's work much
+            queue.submit([]);
+            let seconds = start.elapsed().as_secs_f64();
+            helper.copied(queue, values.clone(), seconds, 120.0, (seconds * 0.5).fract() as f32);
+        }
+        if start.elapsed() > MEASURE_WITHIN {
+            return Err(format!("{} did not keep up while it was measured", helper.name()));
+        }
+        // polled, never waited on: `PollType::Wait` holds the device lock the output's present needs
+        drop(device.poll(wgpu::PollType::Poll));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    times.sort_by(f32::total_cmp);
+    Ok(times[times.len() / 2])
 }
 
 /// Core Video's pixel format 'RGhA': RGBA half floats, the composition's `Rgba16Float`.
