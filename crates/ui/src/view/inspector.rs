@@ -94,19 +94,19 @@ pub(crate) fn stand_in_note(ui: &mut Ui, device: Option<&str>) {
 const DEPTH_BAND: usize = 1 << 19;
 
 /// The inspector's Near / Far preview for a source reading the depth (Depth dust and coral, Depth mask and lines),
-/// whose own picture is black until someone stands in range: while the pointer is on its Near or Far, or one is
-/// dragged, a Depth picture of the whole reach with that band tinted and the rest dimmed, so the walls Far must stay
-/// short of show at soundcheck too. A lone clip picture, never on the output and never in the show.
+/// whose own picture is black until someone stands in range: while its Near or Far is dragged, a Depth picture of
+/// the whole reach with that band tinted and the rest dimmed, so the walls Far must stay short of show at soundcheck
+/// too. A lone clip picture, never on the output and never in the show.
 pub(crate) struct DepthBand {
-    /// The Depth clip to draw this frame, set by the source being pointed at.
+    /// The Depth clip to draw this frame, set by the source whose Near or Far is dragged.
     pub asked: Option<Clip>,
     /// The picture as drawn last.
     pub shown: Option<(egui::TextureId, Rect)>,
 }
 
 impl DepthBand {
-    /// Under a source's values: asks for the preview while `near_far` (its Near and Far rows) is pointed at or
-    /// dragged, and shows it. `values` are the source's own with their `names`, read by name so every source fits.
+    /// Under a source's values: asks for the preview while `near_far` (its Near and Far rows) is dragged, and
+    /// shows it. `values` are the source's own with their `names`, read by name so every source fits.
     fn under(
         &mut self,
         ui: &mut Ui,
@@ -116,7 +116,8 @@ impl DepthBand {
         device: &Option<String>,
         width: f32,
     ) {
-        if !near_far.is_some_and(|rows| rows.contains_pointer() || rows.dragged()) {
+        // only while held: shown on hover it pushed everything below in and out as the pointer crossed the rows
+        if !near_far.is_some_and(|rows| rows.dragged()) {
             return;
         }
         let value = |name: &str| names.iter().position(|had| *had == name).and_then(|at| values.get(at)).copied().unwrap_or(0.0);
@@ -355,7 +356,7 @@ impl App {
         DepthBand { asked: None, shown: self.shown_picture((output::CLIP_SLOT, DEPTH_BAND)) }
     }
 
-    /// Asks for the band's picture when a source's Near or Far was pointed at this frame.
+    /// Asks for the band's picture when a source's Near or Far was dragged this frame.
     pub(crate) fn ask_depth_band(&self, band: DepthBand) {
         if let Some(clip) = band.asked {
             self.wanted.borrow_mut().clips.push((DEPTH_BAND, clip));
