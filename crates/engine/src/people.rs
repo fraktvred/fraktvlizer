@@ -28,7 +28,7 @@ const MODEL_SHA256: &str = "965bcc8e0d96ce0ff27376431bed2bfae2d7974d5e777cf1faec
 pub enum PeopleState {
     /// No model file yet.
     NoModel,
-    /// The model is there, not loaded: it loads when a Kinect with a source on People streams (`offer`).
+    /// The model is there, not loaded: it loads when a Kinect with a source on People streams (`offer`), or `load`.
     Idle,
     /// Downloading it: the share that has come.
     Downloading(f32),
@@ -189,28 +189,71 @@ pub(crate) fn free() -> bool {
     !BUSY.load(Ordering::Acquire)
 }
 
+/// Load the model now, before a Kinect frame asks for it: at start (Settings › Kinect › Load at start) and from
+/// Settings' Load now, which also tries again after it failed. Does nothing without the model or while it runs.
+pub fn load() {
+    let mut shared = crate::lock(&SHARED);
+    if matches!(shared.state, PeopleState::Failed(_)) {
+        shared.state = PeopleState::NoModel;
+    }
+    started(&mut shared);
+}
+
+/// Delete the model and CoreML's cache of it, letting the worker go: Settings › Kinect's Remove. Refused while it
+/// downloads or loads, which would put a state back over the removal.
+pub fn remove() -> Result<(), String> {
+    let mut shared = crate::lock(&SHARED);
+    if matches!(shared.state, PeopleState::Downloading(_) | PeopleState::Loading) {
+        return Err("Not while the people finder downloads or loads".into());
+    }
+    let Some(folder) = shared.folder.clone() else { return Ok(()) };
+    // the worker's `recv` ends with its sender; a job it is on finds no `jobs` and leaves the state alone
+    (shared.jobs, shared.state) = (None, PeopleState::NoModel);
+    BUSY.store(false, Ordering::Release);
+    let cache = folder.join(CACHE_FOLDER);
+    if cache.exists() {
+        std::fs::remove_dir_all(&cache).map_err(|e| format!("CoreML's cache could not be deleted: {e}"))?;
+    }
+    match std::fs::remove_file(folder.join(MODEL_FILE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("The model could not be deleted: {e}")),
+        _ => Ok(()),
+    }
+}
+
+/// CoreML's compiled model, beside the model in the models folder (`people::Finder::load`).
+const CACHE_FOLDER: &str = "rfdetr-seg-nano.coreml-cache";
+
+/// Start the worker (loading the model) when it is not running and the model is there; whether it runs.
+fn started(shared: &mut Shared) -> bool {
+    if shared.jobs.is_some() {
+        return true;
+    }
+    let Some(folder) = shared.folder.clone() else { return false };
+    let model = folder.join(MODEL_FILE);
+    if !model.exists() {
+        // a download running or failed says more than "no model"
+        if !matches!(shared.state, PeopleState::Downloading(_) | PeopleState::DownloadFailed(_)) {
+            shared.state = PeopleState::NoModel;
+        }
+        return false;
+    }
+    // one that failed stays failed until the person tries again (`load`): a model that does not load would retry every frame
+    if matches!(shared.state, PeopleState::Failed(_)) {
+        return false;
+    }
+    let (jobs, taken) = sync_channel(1);
+    if start(model, folder.join(CACHE_FOLDER), taken) {
+        (shared.jobs, shared.state) = (Some(jobs), PeopleState::Loading);
+    }
+    shared.jobs.is_some()
+}
+
 /// Hand a frame to the worker, starting it (and loading the model) when it is not running. Never waits: a frame
 /// that comes while it is busy is not offered (`free`).
 pub(crate) fn offer(key: &str, size: (usize, usize), ir: Vec<u16>, depth: Vec<u16>) {
     let mut shared = crate::lock(&SHARED);
-    if shared.jobs.is_none() {
-        let Some(folder) = shared.folder.clone() else { return };
-        let model = folder.join(MODEL_FILE);
-        if !model.exists() {
-            // a download running or failed says more than "no model"
-            if !matches!(shared.state, PeopleState::Downloading(_) | PeopleState::DownloadFailed(_)) {
-                shared.state = PeopleState::NoModel;
-            }
-            return;
-        }
-        // one that failed stays failed until the app starts again: a model that does not load would retry every frame
-        if matches!(shared.state, PeopleState::Failed(_)) {
-            return;
-        }
-        let (jobs, taken) = sync_channel(1);
-        if start(model, folder.join("rfdetr-seg-nano.coreml-cache"), taken) {
-            (shared.jobs, shared.state) = (Some(jobs), PeopleState::Loading);
-        }
+    if !started(&mut shared) {
+        return;
     }
     let Some(jobs) = &shared.jobs else { return };
     if BUSY.swap(true, Ordering::AcqRel) {
@@ -255,7 +298,11 @@ fn run(model: &std::path::Path, cache: &std::path::Path, jobs: &Receiver<Job>) {
                     last_seen = Some(std::time::Instant::now());
                 }
                 crate::depth::put_people(&job.key, job.size, found.middles);
-                crate::lock(&SHARED).state = PeopleState::Running(found.people);
+                let mut shared = crate::lock(&SHARED);
+                // removed meanwhile (`remove`): it says no model
+                if shared.jobs.is_some() {
+                    shared.state = PeopleState::Running(found.people);
+                }
             }
             Err(error) => return stopped(error),
         }

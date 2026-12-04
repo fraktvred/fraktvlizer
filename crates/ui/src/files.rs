@@ -193,6 +193,9 @@ pub struct Settings {
     /// The pairing token the QR code carries; empty until the companion is first switched on.
     /// This computer's, never carried (`carry.rs`): a carried one would pair phones with two computers.
     pub phone_token: String,
+    /// The people finder's model loads at start, where it is downloaded (`engine::people::load`), so People cuts
+    /// out from the first frame instead of after the load's seconds (user, 2026-12-04).
+    pub people_at_start: bool,
 }
 
 impl Default for Settings {
@@ -254,6 +257,8 @@ impl Default for Settings {
             recent_colours: Vec::new(),
             phone: false,
             phone_token: String::new(),
+            // only where the model was downloaded, which only someone who uses People did
+            people_at_start: true,
         }
     }
 }

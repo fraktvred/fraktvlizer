@@ -192,6 +192,38 @@ pub fn kinect_stands_in(device: Option<&str>) -> bool {
     device.is_some_and(|device| stream_key(Some(device)) != device)
 }
 
+/// What a plugged-in Kinect's stream does, for Settings › Kinect.
+#[derive(Clone, Debug, PartialEq)]
+pub enum KinectState {
+    /// Nothing draws it, so it is not open.
+    Idle,
+    /// Opening: a clip asked for it, no frame mode yet.
+    Starting,
+    /// Streaming, in this view ("Wide" or "Narrow").
+    Streaming(&'static str),
+    /// It tried and failed: why. Tried again while a clip asks for it.
+    Failed(String),
+}
+
+/// Every Kinect plugged in, by serial number, with what its stream does. Opens and starts nothing.
+pub fn kinect_states() -> Vec<(String, KinectState)> {
+    // listed before the lock: `kinects` takes it itself
+    let plugged = kinects();
+    let state = crate::lock(&STATE);
+    plugged
+        .into_iter()
+        .map(|serial| {
+            let said = match state.streams.get(&serial) {
+                Some(Stream { streaming: Some(mode), .. }) => KinectState::Streaming(if *mode == NARROW { VIEWS[1] } else { VIEWS[0] }),
+                Some(Stream { running: true, .. }) => KinectState::Starting,
+                Some(Stream { error: Some(error), .. }) => KinectState::Failed(error.clone()),
+                _ => KinectState::Idle,
+            };
+            (serial, said)
+        })
+        .collect()
+}
+
 /// Why the Kinect `device` (None: the first) gives no picture, when it tried and failed.
 pub fn depth_error(device: Option<&str>) -> Option<String> {
     let key = stream_key(device);
