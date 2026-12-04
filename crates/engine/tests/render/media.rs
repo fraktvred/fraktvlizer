@@ -629,14 +629,14 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     assert!(gone < 0.5, "and is gone after its Life: {gone}");
 }
 
-/// Depth dust's Density: a body covered by Very dense dots lights more of the picture than by Sparse ones, and
-/// Variety and Shrink at their ends still draw.
+/// Depth dust's Density: a body covered at Density 1 lights more of the picture than at 0; moved while it plays, the
+/// dots stay (no fresh start, which would leave a frame dark); Variety and Shrink at their ends still draw.
 #[test]
-fn depth_dust_density_sets_how_many_dots() {
+fn depth_dust_density_sets_how_many_dots_and_can_be_played() {
     let kinect = "test kinect for density";
     engine::put_test_depth((2, 1), &[1000, 1000], Some(kinect));
-    let lit = |density: f32, variety: f32| {
-        let mut e = engine();
+    let (mut e, mut seconds) = (engine(), 0.0);
+    let mut lit = |density: f32, variety: f32, frames: usize| {
         let mut clip = Clip::new("Depth dust");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
@@ -645,13 +645,18 @@ fn depth_dust_density_sets_how_many_dots() {
         (clip.params[11], clip.params[12], clip.params[13]) = (Param::new(density), Param::new(variety), Param::new(1.0));
         clip.device = Some(kinect.into());
         let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
-        for frame in 0..4 {
-            e.render(&dust, frame as f32 * 0.05, &Signals::default());
+        for _ in 0..frames {
+            seconds += 1.0 / 30.0;
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
         }
         e.read_preview().chunks(4).filter(|pixel| pixel[0] > 40).count()
     };
-    let (sparse, dense, varied) = (lit(0.0, 0.0), lit(1.0, 0.0), lit(1.0 / 3.0, 1.0));
-    assert!(dense > sparse * 2 && varied > 0, "lit by Sparse {sparse}, Very dense {dense}, Normal with Variety {varied}");
+    let sparse = lit(0.0, 0.0, 4);
+    // one frame after each move: no dark frame of a fresh start
+    let (dense, back, varied) = (lit(1.0, 0.0, 1), lit(0.5, 0.0, 1), lit(0.5, 1.0, 1));
+    assert!(dense > sparse * 2, "lit at Density 0 {sparse}, at 1 {dense}");
+    assert!(back > sparse && back < dense, "at 0.5, a frame after 1: {back}");
+    assert!(varied > 0, "with Variety and Shrink: {varied}");
 }
 
 /// Depth dust's Shed and Fall: a body standing still in the top half sheds dust that falls into the bottom half; with

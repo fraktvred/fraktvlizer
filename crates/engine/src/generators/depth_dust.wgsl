@@ -37,11 +37,24 @@ fn body_at(home: vec2f) -> f32 {
     let person = u.q[1].x < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
+// Density: whether the dot `id` is in play, a share of them from a sixteenth to all (a quarter at 0.5, one in each
+// 2 × 2, as many as before Density). Picked in a 4 × 4 Bayer order, so any share is spread evenly, and a dot's own
+// hash between the orders' steps, so it moves smoothly: a fader on it brings dots in and out, never starts afresh.
+fn bayer2(c: vec2u) -> u32 { return ((c.x ^ c.y) << 1u) | c.y; }
+fn in_play(id: vec2f) -> bool {
+    let c = vec2u(id) % 4u;
+    let order = f32(4u * bayer2(c & vec2u(1u)) + bayer2(c >> vec2u(1u)));
+    return (order + hash(vec3f(id, 5.0))) / 16.0 < exp2(4.0 * u.q[1].w - 4.0);
+}
 fn sim(uv: vec2f) -> vec4f {
     let dt = 1.0 / 60.0;
     let id = floor(uv / texel());
-    // a home of its own inside its texel, so the dots on a body show no grid
-    let home = (id + vec2f(hash(vec3f(id, 1.0)), hash(vec3f(id, 2.0)))) * texel();
+    // out of play: gone, and it costs next to nothing
+    if !in_play(id) {
+        return vec4f(0.0);
+    }
+    // a home of its own anywhere in its 2 × 2 texels, so the dots on a body show no grid
+    let home = (id + 2.0 * vec2f(hash(vec3f(id, 1.0)), hash(vec3f(id, 2.0))) - 0.5) * texel();
     let depth = body_at(home);
     let s = state(uv);
     // With Shed on, a dot that has let go (life under 1) drifts until its life is out even over a body, instead of
