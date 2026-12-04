@@ -1,6 +1,6 @@
 // One particle a texel, each with a home on the screen where it reads the depth camera (`depth_at`, placed as a Depth
 // clip with the same Fill and Mirror places it). The state is x, y on the screen, the depth as a share of
-// `DEPTH_RANGE_M`, and what is left of its life (1 on a body, 0 gone). Where something stands between Near and Far the
+// `DEPTH_RANGE_M`, and what is left of its life (1 on a body, 0 gone; `HELD` more while loose over a body). Where something stands between Near and Far the
 // particle sits on it; once that has moved away it stays behind and drifts on through curl noise, fading over Life, so a
 // dancer leaves a trail of dust. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
 fn hash(p: vec3f) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
@@ -56,17 +56,20 @@ fn sim(uv: vec2f) -> vec4f {
     // a home of its own anywhere in its 2 × 2 texels, so the dots on a body show no grid
     let home = (id + 2.0 * vec2f(hash(vec3f(id, 1.0)), hash(vec3f(id, 2.0))) - 0.5) * texel();
     let depth = body_at(home);
-    let s = state(uv);
-    // With Shed on, a dot that has let go (life under 1) drifts until its life is out even over a body, instead of
-    // snapping back to it; at Shed 0 every dot snaps back, as before Shed.
+    let kept = state(uv);
+    let s = vec4f(kept.xyz, life(kept.w));
+    // With Shed on, a dot that has let go (life under 1) drifts until its life is out over the body it came off,
+    // instead of snapping back to it; at Shed 0 every dot snaps back, as before Shed. A body that comes over its home
+    // afresh (`held` off: none was there the step before) takes it back: else an arm moved back along its own trail
+    // showed no dots, and they came back only as the trail died, the move played again a Life later (user, 2026-12-04).
     let shed = u.q[1].y;
     let loose = shed > 0.0 && u.opacity >= 0.5 && s.w > 0.0 && s.w < 1.0;
-    if depth >= 0.0 && !loose {
+    if depth >= 0.0 && !(loose && held(kept.w)) {
         // Shed: up to 3 of a body's dots in ten let go each second (a guess), four times that in the first tenth of a
         // beat, so dust comes off people who dance on the spot too (the TouchDesigner patch's feedback smeared any move)
         let rate = 0.3 * shed * select(1.0, 4.0, fract(u.beat) < 0.1) * (1.0 + u.audio.x);
         let lets_go = hash(vec3f(id, floor(u.time * 60.0))) < rate * dt;
-        return vec4f(home, depth, select(1.0, 0.999, lets_go));
+        return vec4f(home, depth, select(1.0, HELD + 0.999, lets_go));
     }
     // seeded gone: nothing shows until a body has been seen
     if u.opacity < 0.5 || s.w <= 0.0 {
@@ -85,9 +88,16 @@ fn sim(uv: vec2f) -> vec4f {
     let fade = select(dt / (0.5 + 9.5 * u.p.w), select(0.0, dt / 10.0, depth >= 0.0), forever);
     // one that drifts well off the screen is gone
     let off = any(moved.xy < vec2f(-0.1)) || any(moved.xy > vec2f(1.1));
-    return vec4f(moved, select(max(s.w - fade, 0.0), 0.0, off));
+    let left = select(max(s.w - fade, 0.0), 0.0, off);
+    return vec4f(moved, left + select(0.0, HELD, depth >= 0.0 && left > 0.0));
 }
-fn particle(s: vec4f, i: u32) -> Dot {
+// A loose dot whose home a body covers carries `HELD` on its life, so the next step can tell a body that stayed (the
+// dot drifts on) from one that has just come (it takes the dot back).
+const HELD: f32 = 2.0;
+fn held(w: f32) -> bool { return w >= HELD; }
+fn life(w: f32) -> f32 { return select(w, w - HELD, held(w)); }
+fn particle(kept: vec4f, i: u32) -> Dot {
+    let s = vec4f(kept.xyz, life(kept.w));
     // nearer is bigger, 1 at 1.5 m: at Perspective 0.5 from half to twice that, 0 all alike, 1 a quarter to four times
     let metres = max(s.z * 6.0, 0.1);
     let reach = 2.0 * u.q[2].z;

@@ -696,6 +696,42 @@ fn depth_dust_sheds_off_a_still_body_and_lets_it_fall() {
     assert!(still < 0.5 && shed > 2.0, "below the body: Shed 0 {still}, Shed 1 {shed}");
 }
 
+/// Depth dust with Shed on: a body that comes back where its own dust is still falling (an arm moved down the way
+/// it went up) is covered again at once, not only once that dust has died a Life later (user, 2026-12-04).
+#[test]
+fn depth_dust_covers_a_body_that_comes_back_over_its_own_trail() {
+    let kinect = "test kinect for coming back";
+    let top = |depth: u16| engine::put_test_depth((4, 2), &[depth, depth, depth, depth, 0, 0, 0, 0], Some(kinect));
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 1.5 m, Drift, Life 0.5 (about 5 s), Size, Colour, Fill on, Mirror off, People off, a little Shed,
+    // Fall all the way
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.5, 0.3, 0.0, 1.0, 0.0, 0.0, 0.01, 1.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    let mut top_lit = |from: f32, to: f32| {
+        let mut seconds = from;
+        while seconds < to {
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+            seconds += 1.0 / 30.0;
+        }
+        let pixels = &e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let sum: usize = (0..h * 4 / 10).flat_map(|y| (0..w).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+        sum as f32 / (w * (h * 4 / 10)) as f32
+    };
+    top(1000);
+    let covered = top_lit(0.0, 0.5);
+    // gone for a second: its dust falls a third of the way down, still alive
+    top(0);
+    let left = top_lit(0.5, 1.5);
+    top(1000);
+    let back = top_lit(1.5, 1.6);
+    assert!(left < covered * 0.5, "the dust fell away: {covered} then {left}");
+    assert!(back > covered * 0.7, "covered again at once: {covered}, back {back}");
+}
+
 /// With a Kinect plugged in and the people finder's model in `FRAKTVLIZER_MODELS`: Depth dust with People on for 60 s
 /// (the first load on a Mac compiles the model for CoreML, 30 to 50 s)
 /// at 1280×720, as the output draws it, printing the frames a second (the model shares the GPU) and what the finder
