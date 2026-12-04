@@ -35,7 +35,6 @@ impl App {
         let state = engine::people::state();
         let mut act = None;
         rows.row(ui, "People finder", "set-people", |ui| act = people_row(ui, &state));
-        rows.row(ui, "Load at start", "set-people-start", |ui| pick(ui, &["Off", "On"], &mut prefs.people_at_start));
         let removable = engine::people::model_path().is_some_and(|path| path.exists())
             && !matches!(state, PeopleState::Downloading(_) | PeopleState::Loading);
         rows.row(ui, "Model", "set-people-model", |ui| {
@@ -46,6 +45,7 @@ impl App {
             let about = format!("RF-DETR-Seg Nano, {megabytes:.0} MB");
             ui.label(eframe::egui::RichText::new(about).font(body(12.0)).color(MUTE));
         });
+        rows.row(ui, "Load at start", "set-people-start", |ui| pick(ui, &["Off", "On"], &mut prefs.people_at_start));
         match act {
             Some(Act::Download) => engine::people::download(),
             Some(Act::Load) => engine::people::load(),
@@ -92,7 +92,7 @@ fn people_line(state: &PeopleState) -> (String, eframe::egui::Color32) {
         PeopleState::NoModel => ("Not downloaded".into(), MUTE),
         PeopleState::Downloading(share) => (format!("Downloading, {:.0} %", share * 100.0), MUTE),
         PeopleState::DownloadFailed(error) | PeopleState::Failed(error) => (error.clone(), RED),
-        PeopleState::Idle => ("Downloaded, loads when People asks".into(), MUTE),
+        PeopleState::Idle => ("Downloaded, not loaded yet".into(), MUTE),
         PeopleState::Loading => ("Loading".into(), MUTE),
         PeopleState::Running(_) => ("Ready".into(), focus()),
     }

@@ -118,7 +118,7 @@ impl Category {
             Category::Output => "How the output windows draw on this computer's displays and GPU.",
             Category::AudioTempo => "Where the bands listen, and how Tap and Auto find the tempo.",
             Category::Inputs => "Control and pictures coming in from other programs and devices.",
-            Category::Kinect => "Azure Kinect depth cameras, and the people finder that People needs.",
+            Category::Kinect => "Azure Kinect depth cameras, and the model that finds people for the People switch.",
             Category::Phone => "Play Jam and the picked clip from a phone's browser on this Wi-Fi.",
             Category::Jam => "How Jam learns your taste, and how much it uses it.",
             Category::Autopilot => "What Autopilot takes from the music, how often it changes, and how Classic chooses.",

@@ -148,6 +148,10 @@ fn fetch(url: &str, folder: &Path) -> Result<(), String> {
     let (status, said) = child.wait();
     if !status.is_ok_and(|status| status.success()) {
         std::fs::remove_file(&part).ok();
+        // curl's own words for a missing file read as a bug; it means the release asset is not up (yet)
+        if said.contains("error: 404") {
+            return Err("The model is not on the download server (404)".into());
+        }
         return Err(format!("The download failed: {}", said.trim()));
     }
     let checked = check(&part);
