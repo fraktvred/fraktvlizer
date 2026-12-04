@@ -89,10 +89,15 @@ pub(crate) const MOST_IMAGES: usize = 16;
 /// Dots Particles' Count draws at most, the first of the mesh's samples.
 pub(crate) const MOST_DOTS: usize = 20_000;
 
-/// Dots a mesh carries (`dot_floats`): Particles draws the first `MOST_DOTS`, Points' Density,
-/// Beads' Spacing and Voxels' small cells more (14 MB a mesh, made on the render thread the first
-/// time one of them draws it).
-pub(crate) const MOST_SAMPLES: usize = 65_536;
+/// Dots a mesh carries (`dot_floats`): Particles draws the first `MOST_DOTS`, Points' Density and
+/// Beads' Spacing up to `MOST_SPREAD`, Voxels' smallest cells all of them (16 MB a mesh, made on the
+/// render thread the first time one of them draws it). 4× `MOST_SPREAD` since Voxels' cell went
+/// down to 0.011 (user, 2026-12-04), so a sphere's cells fill as they did at 0.022.
+pub(crate) const MOST_SAMPLES: usize = 262_144;
+
+/// Dots Points and Beads draw at most: what every mesh carried before Voxels needed more, so their
+/// looks stayed as they were.
+pub(crate) const MOST_SPREAD: usize = 65_536;
 
 /// Corners a mesh carries for Points.
 pub(crate) const MOST_CORNERS: usize = 65_536;

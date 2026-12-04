@@ -8,7 +8,7 @@
 //! The camera is fixed in front (user, 2026-11-19): the audience never sees an orbit.
 
 use super::*;
-use crate::mesh::{self, DOT_FLOATS, LINE_FLOATS, MOST_DOTS, MOST_SAMPLES, VERTEX_FLOATS};
+use crate::mesh::{self, DOT_FLOATS, LINE_FLOATS, MOST_DOTS, MOST_SAMPLES, MOST_SPREAD, VERTEX_FLOATS};
 use crate::model::MOST_NODES;
 use crate::presets::{PresetKind, preset};
 
@@ -42,10 +42,11 @@ pub(crate) fn bead_spacing(spacing: f32) -> f32 {
 }
 
 /// Voxels' cell in the unit ball, by Size: a fine scan at 0, a few big blocks across the object at 1.
-/// Moved down (user, 2026-11-20: smallest and biggest both too big) from 0.03..0.67; below about 0.022
-/// the mesh's `MOST_SAMPLES` dots no longer fill every cell of a sphere and the scan shows holes.
+/// Moved down (user, 2026-11-20: smallest and biggest both too big) from 0.03..0.67, then the smallest
+/// halved (user, 2026-12-04); much below 0.011 the mesh's `MOST_SAMPLES` dots no longer fill every cell
+/// of a sphere and the scan shows holes.
 fn voxel_size(size: f32) -> f32 {
-    0.022 + size.clamp(0.0, 1.0).powf(0.84) * 0.43
+    0.011 + size.clamp(0.0, 1.0).powf(0.84) * 0.441
 }
 
 /// Floats of a mesh pass's values (`MESH_UNIFORM`): the camera, the placement, the frame, the
