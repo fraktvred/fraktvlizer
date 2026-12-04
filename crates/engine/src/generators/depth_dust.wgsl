@@ -2,7 +2,8 @@
 // clip with the same Fill and Mirror places it). The state is x, y on the screen, the depth as a share of
 // `DEPTH_RANGE_M`, and what is left of its life (1 on a body, 0 gone; `HELD` more while loose over a body). Where something stands between Near and Far the
 // particle sits on it; once that has moved away it stays behind and drifts on through curl noise, fading over Life, so a
-// dancer leaves a trail of dust. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
+// dancer leaves a trail of dust. `u.p` Near, Far, Density, Size; `u.q[0]` Variety, Perspective, Shrink, Life; `u.q[1]` Drift,
+// Fall, Shed, Colour; `u.q[2]` Fill, Mirror, People. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
 fn hash(p: vec3f) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec3f) -> f32 {
     let i = floor(p);
@@ -33,8 +34,8 @@ fn apart(v: vec2f) -> f32 { return v.x - v.y; }
 // The depth at `home` as a share of the reach where a body stands there (something between Near and Far, and with
 // People on a person the people finder found), else -1. The one place that says what counts as a body.
 fn body_at(home: vec2f) -> f32 {
-    let d = depth_at(home, u.q[0].z, u.q[0].w);
-    let person = u.q[1].x < 0.5 || d.z > 0.5;
+    let d = depth_at(home, u.q[2].x, u.q[2].y);
+    let person = u.q[2].z < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 // Density: whether the dot `id` is in play, a share of them from a sixteenth to all (a quarter at 0.5, one in each
@@ -44,7 +45,7 @@ fn bayer2(c: vec2u) -> u32 { return ((c.x ^ c.y) << 1u) | c.y; }
 fn in_play(id: vec2f) -> bool {
     let c = vec2u(id) % 4u;
     let order = f32(4u * bayer2(c & vec2u(1u)) + bayer2(c >> vec2u(1u)));
-    return (order + hash(vec3f(id, 5.0))) / 16.0 < exp2(4.0 * u.q[1].w - 4.0);
+    return (order + hash(vec3f(id, 5.0))) / 16.0 < exp2(4.0 * u.p.z - 4.0);
 }
 fn sim(uv: vec2f) -> vec4f {
     let dt = 1.0 / 60.0;
@@ -62,7 +63,7 @@ fn sim(uv: vec2f) -> vec4f {
     // instead of snapping back to it; at Shed 0 every dot snaps back, as before Shed. A body that comes over its home
     // afresh (`held` off: none was there the step before) takes it back: else an arm moved back along its own trail
     // showed no dots, and they came back only as the trail died, the move played again a Life later (user, 2026-12-04).
-    let shed = u.q[1].y;
+    let shed = u.q[1].z;
     let loose = shed > 0.0 && u.opacity >= 0.5 && s.w > 0.0 && s.w < 1.0;
     if depth >= 0.0 && !(loose && held(kept.w)) {
         // Shed: up to 3 of a body's dots in ten let go each second (a guess), four times that in the first tenth of a
@@ -76,16 +77,16 @@ fn sim(uv: vec2f) -> vec4f {
         return vec4f(home, 0.0, 0.0);
     }
     // in screen heights a second, the bass pushes harder; depth moves at a third of that (0.15 of the reach at most)
-    let speed = (0.02 + 0.3 * u.p.z * u.p.z) * (1.0 + 1.5 * u.audio.x);
+    let speed = (0.02 + 0.3 * u.q[1].x * u.q[1].x) * (1.0 + 1.5 * u.audio.x);
     let at = vec3f(s.x * u.aspect, s.y, s.z * 3.0) * 4.0 + vec3f(0.0, 0.0, u.time * 0.1);
     // Fall: from rising like smoke (0) through none (0.5) to falling like sand (1), up to 0.3 screen heights a
     // second; uv runs downwards
-    let v = curl(at) * speed + vec3f(0.0, (u.q[1].z * 2.0 - 1.0) * 0.3, 0.0);
+    let v = curl(at) * speed + vec3f(0.0, (u.q[1].y * 2.0 - 1.0) * 0.3, 0.0);
     let moved = s.xyz + vec3f(v.x / u.aspect, v.y, v.z / 3.0) * dt;
     // Life 0.5 to 10 seconds, 1 never fades (as the TouchDesigner patch); a dot loose over a body fades over 10
     // seconds even then, or Shed would leave the body bare for good
-    let forever = u.p.w >= 0.999;
-    let fade = select(dt / (0.5 + 9.5 * u.p.w), select(0.0, dt / 10.0, depth >= 0.0), forever);
+    let forever = u.q[0].w >= 0.999;
+    let fade = select(dt / (0.5 + 9.5 * u.q[0].w), select(0.0, dt / 10.0, depth >= 0.0), forever);
     // one that drifts well off the screen is gone
     let off = any(moved.xy < vec2f(-0.1)) || any(moved.xy > vec2f(1.1));
     let left = select(max(s.w - fade, 0.0), 0.0, off);
@@ -100,14 +101,14 @@ fn particle(kept: vec4f, i: u32) -> Dot {
     let s = vec4f(kept.xyz, life(kept.w));
     // nearer is bigger, 1 at 1.5 m: at Perspective 0.5 from half to twice that, 0 all alike, 1 a quarter to four times
     let metres = max(s.z * 6.0, 0.1);
-    let reach = 2.0 * u.q[2].z;
+    let reach = 2.0 * u.q[0].y;
     let near = clamp(pow(1.5 / metres, reach), pow(0.5, reach), pow(2.0, reach));
     // Variety: each dot a size of its own, a quarter to 1.75 times; Shrink: the dust shrinks with its life
-    let own = mix(1.0, 0.25 + 1.5 * hash(vec3f(f32(i), 7.0, 3.0)), u.q[2].x);
-    let shrink = mix(1.0, s.w, u.q[2].y);
-    let hue = vivid(u.q[0].y + s.z * 2.0 + u.time * 0.02);
-    let colour = mix(vec3f(1.0), hue, u.q[0].y) * 0.5 * s.w;
-    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.q[0].x) * near * own * shrink, s.w > 0.0), colour);
+    let own = mix(1.0, 0.25 + 1.5 * hash(vec3f(f32(i), 7.0, 3.0)), u.q[0].x);
+    let shrink = mix(1.0, s.w, u.q[0].z);
+    let hue = vivid(u.q[1].w + s.z * 2.0 + u.time * 0.02);
+    let colour = mix(vec3f(1.0), hue, u.q[1].w) * 0.5 * s.w;
+    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.p.w) * near * own * shrink, s.w > 0.0), colour);
 }
 fn gen(uv: vec2f, t: f32) -> vec3f {
     // squared, as Flow field's, so faint dust sinks to black instead of a grey haze

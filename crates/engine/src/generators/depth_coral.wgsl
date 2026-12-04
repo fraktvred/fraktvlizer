@@ -2,7 +2,7 @@
 // then, so coral, a maze, spots or whorls grow over the dancers and, with Decay, die back behind them. The depth gives
 // it room: the pattern is coarser where the body is nearer, as perspective would draw it, and lit from the slope of
 // the depth, so it wraps round the body instead of lying flat on its silhouette (user, 2026-12-04).
-// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Colour, Fill, Mirror; `u.q[1]` People, Grain, Perspective. The state is A, B, the
+// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Grain, Perspective, Colour; `u.q[1]` Fill, Mirror, People. The state is A, B, the
 // light on the body there and how far it is (0 at Near, 1 at Far), the last two kept where no body stands now. Its
 // reaction is Reaction diffusion's (`reaction_diffusion.wgsl`); keep the two alike by hand.
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -17,8 +17,8 @@ fn preset() -> vec2f {
 // The depth at `uv` as a share of the reach where a body stands there (between Near and Far, and with People on a
 // person the people finder found), else -1.
 fn body_at(uv: vec2f) -> f32 {
-    let d = depth_at(uv, u.q[0].z, u.q[0].w);
-    let person = u.q[1].x < 0.5 || d.z > 0.5;
+    let d = depth_at(uv, u.q[1].x, u.q[1].y);
+    let person = u.q[1].z < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 // The light on the body at `uv`, whose depth is `centre`: its slope from the depth `e` away each way (a neighbour off
@@ -46,7 +46,7 @@ fn sim(uv: vec2f) -> vec4f {
     let far = select(now.w, clamp((depth - u.p.x) / max(u.p.y - u.p.x, 1e-4), 0.0, 1.0), fed);
     // the pattern's grain: its neighbours Grain's 1 to 4 state pixels away at Far, up to Perspective's 1 to 3 times
     // that at Near, so nearer parts grow coarser as perspective would draw them
-    let grain = mix(1.0, 4.0, u.q[1].y) * mix(mix(1.0, 3.0, u.q[1].z), 1.0, far);
+    let grain = mix(1.0, 4.0, u.q[0].y) * mix(mix(1.0, 3.0, u.q[0].z), 1.0, far);
     let k = px * grain;
     let c = now.xy;
     let edges = state(uv + vec2f(k.x, 0.0)).xy + state(uv - vec2f(k.x, 0.0)).xy + state(uv + vec2f(0.0, k.y)).xy
@@ -78,5 +78,5 @@ fn gen(uv: vec2f, t: f32) -> vec3f {
     // above Colour 0 the hue runs with the distance, so nearer and farther parts differ, and a little with the
     // concentration; nearer parts are brighter, a quarter dimmer at Far
     let hue = vivid(s.w * 1.2 + s.y * 0.3 + t * 0.02);
-    return mix(vec3f(1.0), hue, u.q[0].y) * v * s.z * mix(1.0, 0.75, s.w);
+    return mix(vec3f(1.0), hue, u.q[0].w) * v * s.z * mix(1.0, 0.75, s.w);
 }

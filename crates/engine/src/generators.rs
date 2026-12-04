@@ -246,12 +246,12 @@ impl GeneratorDef {
         let steps = match (self.name, index) {
             // as the Depth mask's: Near and Far in metres, Fill and Mirror off or on
             ("Depth dust", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
-            ("Depth dust", 6..=8) => Steps::names(&["Off", "On"]),
-            // u.q[1].z * 2 - 1: rising below 0, falling above
-            ("Depth dust", 10) => return Reading::Range { min: -1.0, max: 1.0 },
+            ("Depth dust", 12..=14) => Steps::names(&["Off", "On"]),
+            // u.q[1].y * 2 - 1: rising below 0, falling above
+            ("Depth dust", 9) => return Reading::Range { min: -1.0, max: 1.0 },
             ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
-            ("Depth coral", 6..=8) => Steps::names(&["Off", "On"]),
+            ("Depth coral", 8..=10) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1602,35 +1602,35 @@ pub const GENERATORS: &[GeneratorDef] = &[
     GeneratorDef {
         name: "Depth dust",
         params: &[
+            // the depth kit's order: range, the dots, the dust's motion, Colour, then the camera's setup with People last
+            // (user, 2026-12-04, on an unreleased branch, so saved clips were not moved over; values are guesses)
             ("Near", crate::DEPTH_PARAMS[2].1),
             ("Far", crate::DEPTH_PARAMS[3].1),
-            ("Drift", 0.4),
-            ("Life", 0.5),
+            ("Density", 0.5),
             ("Size", 0.3),
+            ("Variety", 0.0),
+            ("Perspective", 0.5),
+            ("Shrink", 0.0),
+            ("Life", 0.5),
+            ("Drift", 0.4),
+            ("Fall", 0.5),
+            ("Shed", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
             ("People", 0.0),
-            // after People, so clips saved before them keep their values in place (user, 2026-12-04; guesses)
-            ("Shed", 0.3),
-            ("Fall", 0.5),
-            // after Fall for the same reason; at these the picture is the one before them (user, 2026-12-04)
-            ("Density", 0.5),
-            ("Variety", 0.0),
-            ("Shrink", 0.0),
-            ("Perspective", 0.5),
         ],
         look: "Glowing white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
          on a dance floor); where someone moves away, the dots they leave stay behind and drift off as swirling dust, \
-         fading. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Drift how fast \
-         the dust swirls, and the bass pushes it; Life how long the dust lasts, 0.5 to 10 seconds, 1 for ever; Size of \
-         each dot, nearer ones bigger; Colour 0 white, up to 1 neon colours by depth; Fill and Mirror place the depth as \
-         a Depth clip with the same values does; People on keeps only people between Near and Far (walls, tables and \
-         the booth stay dark), once the people finder runs; Shed how much dust comes off people who stand still, more \
-         on the beat (0 only when they move); Fall 0.5 none, down to 0 the dust rises like smoke, up to 1 it falls \
-         like sand; Density how many dots, 16 thousand at 0 to 260 thousand at 1, smoothly, so it can be played; \
-         Variety how much the dots' sizes differ; Shrink how much the dust shrinks as it fades; Perspective how much \
-         bigger nearer dots are, 0 all alike. Heavy on the GPU, at high Density most of all.",
+         fading. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Density how many \
+         dots, 16 thousand at 0 to 260 thousand at 1, smoothly, so it can be played; Size of each dot, nearer ones \
+         bigger; Variety how much the dots' sizes differ; Perspective how much bigger nearer dots are, 0 all alike; \
+         Shrink how much the dust shrinks as it fades; Life how long the dust lasts, 0.5 to 10 seconds, 1 for ever; \
+         Drift how fast the dust swirls, and the bass pushes it; Fall 0.5 none, down to 0 the dust rises like smoke, up \
+         to 1 it falls like sand; Shed how much dust comes off people who stand still, more on the beat (0 only when \
+         they move); Colour 0 white, up to 1 neon colours by depth; Fill and Mirror place the depth as a Depth clip with \
+         the same values does; People on keeps only people between Near and Far (walls, tables and the booth stay \
+         dark), once the people finder runs. Heavy on the GPU, at high Density most of all.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
          move.",
         wgsl: include_str!("generators/depth_dust.wgsl"),
@@ -1644,22 +1644,22 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Pattern", 0.0),
             ("Speed", 0.5),
             ("Decay", 0.5),
+            // Grain and Perspective guesses; People last, as Depth dust (user, 2026-12-04, saved clips not moved over)
+            ("Grain", 0.17),
+            ("Perspective", 0.5),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
             ("People", 0.0),
-            // after People, so saved clips keep their values in place (user, 2026-12-04; guesses)
-            ("Grain", 0.17),
-            ("Perspective", 0.5),
         ],
         look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing over whatever an Azure Kinect \
          depth camera sees between Near and Far (people on a dance floor), on black, shaded by the body's shape. Black \
          without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, \
          Spots or Fingerprint; Speed how fast it grows; Decay 0 creeps on from the dancers until the frame is full, \
-         higher keeps it to them and lets it die back where they have left, within seconds at 0.5; Colour 0 white, up \
-         to 1 neon colours by distance, nearer parts brighter; Fill and Mirror place the depth as a Depth clip with the \
-         same values does; People on grows only from people, once the people finder runs; Grain how coarse the pattern \
-         is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike. Heavy on the GPU.",
+         higher keeps it to them and lets it die back where they have left, within seconds at 0.5; Grain how coarse the \
+         pattern is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike; Colour 0 white, up to 1 neon \
+         colours by distance, nearer parts brighter; Fill and Mirror place the depth as a Depth clip with the same \
+         values does; People on grows only from people, once the people finder runs. Heavy on the GPU.",
         about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
         wgsl: include_str!("generators/depth_coral.wgsl"),
     },

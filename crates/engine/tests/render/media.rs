@@ -575,7 +575,8 @@ fn depth_coral_grows_out_of_a_body() {
         let mut clip = Clip::new("Depth coral");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
-        clip.params[7] = Param::new(0.0);
+        // Mirror off
+        clip.params[9] = Param::new(0.0);
         clip.device = Some(device.into());
         let coral = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Coral", 1) }]);
         for frame in (from * 30.0) as usize..(to * 30.0) as usize {
@@ -612,8 +613,9 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     let mut e = engine();
     let mut clip = Clip::new("Depth dust");
     let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
-    // Near, Far, Drift, Life 0 (half a second), Size, Colour, Fill on, Mirror off, People off, Shed 0, no Fall
-    let values = [0.5, 1.5, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5];
+    // Near, Far, Density, Size, Variety, Perspective, Shrink, Life 0 (half a second), Drift, no Fall, Shed 0, Colour,
+    // Fill on, Mirror off, People off
+    let values = [0.5, 1.5, 0.5, 0.3, 0.0, 0.5, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0];
     clip.params = values.iter().map(|value| Param::new(*value)).collect();
     (clip.params[0], clip.params[1]) = (metres(0.5), metres(1.5));
     clip.device = Some(kinect.into());
@@ -650,9 +652,10 @@ fn depth_dust_density_sets_how_many_dots_and_can_be_played() {
         let mut clip = Clip::new("Depth dust");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
-        clip.params[7] = Param::new(0.0);
-        clip.params[9] = Param::new(0.0);
-        (clip.params[11], clip.params[12], clip.params[13]) = (Param::new(density), Param::new(variety), Param::new(1.0));
+        // Mirror off, Shed 0; Density, Variety, Shrink
+        clip.params[13] = Param::new(0.0);
+        clip.params[10] = Param::new(0.0);
+        (clip.params[2], clip.params[4], clip.params[6]) = (Param::new(density), Param::new(variety), Param::new(1.0));
         clip.device = Some(kinect.into());
         let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
         for _ in 0..frames {
@@ -678,8 +681,9 @@ fn depth_dust_sheds_off_a_still_body_and_lets_it_fall() {
     let mut e = engine();
     let mut bottom = |shed: f32| {
         let mut clip = Clip::new("Depth dust");
-        // Near 0.5 m, Far 1.5 m, Drift, Life, Size, Colour, Fill on, Mirror off, People off, Shed, Fall all the way
-        let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.5, 0.3, 0.0, 1.0, 0.0, 0.0, shed, 1.0];
+        // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life, Drift, Fall all the way, Shed,
+        // Colour, Fill on, Mirror off, People off
+        let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.3, 1.0, shed, 0.0, 1.0, 0.0, 0.0];
         clip.params = values.iter().map(|value| Param::new(*value)).collect();
         clip.device = Some(kinect.into());
         let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
@@ -704,9 +708,9 @@ fn depth_dust_covers_a_body_that_comes_back_over_its_own_trail() {
     let top = |depth: u16| engine::put_test_depth((4, 2), &[depth, depth, depth, depth, 0, 0, 0, 0], Some(kinect));
     let mut e = engine();
     let mut clip = Clip::new("Depth dust");
-    // Near 0.5 m, Far 1.5 m, Drift, Life 0.5 (about 5 s), Size, Colour, Fill on, Mirror off, People off, a little Shed,
-    // Fall all the way
-    let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.5, 0.3, 0.0, 1.0, 0.0, 0.0, 0.01, 1.0];
+    // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life 0.5 (about 5 s), Drift, Fall all the
+    // way, a little Shed, Colour, Fill on, Mirror off, People off
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.3, 1.0, 0.01, 0.0, 1.0, 0.0, 0.0];
     clip.params = values.iter().map(|value| Param::new(*value)).collect();
     clip.device = Some(kinect.into());
     let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
@@ -744,7 +748,7 @@ fn depth_dust_finds_people_on_a_real_kinect() {
     let mut e = engine();
     let mut clip = Clip::new("Depth dust");
     // Near 0.5 m, Far 4 m, the rest as it starts, Narrow's reach, People on
-    let values = [0.5 / 6.0, 4.0 / 6.0, 0.4, 0.5, 0.3, 0.0, 1.0, 1.0, 1.0];
+    let values = [0.5 / 6.0, 4.0 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.4, 0.5, 0.3, 0.0, 1.0, 1.0, 1.0];
     clip.params = values.iter().map(|value| Param::new(*value)).collect();
     let dust =
         Show { width: 1280, height: 720, ..show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]) };
@@ -778,8 +782,9 @@ fn depth_dust_with_people_keeps_only_the_people() {
     let wall = || engine::put_test_depth((4, 2), &[1000; 8], Some(kinect));
     let mut e = engine();
     let mut clip = Clip::new("Depth dust");
-    // Near 0.5 m, Far 1.5 m, Drift, Life 0, Size, Colour, Fill on, Mirror off, People on
-    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0, 1.0];
+    // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life 0, Drift, Fall, Shed, Colour, Fill on,
+    // Mirror off, People on
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.0, 0.5, 0.5, 0.3, 0.0, 1.0, 0.0, 1.0];
     clip.params = values.iter().map(|value| Param::new(*value)).collect();
     clip.device = Some(kinect.into());
     let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
