@@ -826,6 +826,11 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
 
+        // winit activates the app at launch, before eframe shows the window (after its first paint);
+        // macOS 14+ activation is cooperative and the late window opened behind the others (user, 2026-12-04)
+        if cfg!(target_os = "macos") && self.frame == 1 && self.screenshot.is_none() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         self.frame += 1;
         // a workspace without previews (Control) redraws only on input, so it would never get there
         if self.screenshot.is_some() {
