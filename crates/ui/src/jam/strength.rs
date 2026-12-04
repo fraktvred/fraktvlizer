@@ -429,6 +429,8 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Fill", 0.0),
             ("Mirror", 0.0),
             ("People", 0.0),
+            ("Grain", 0.0),
+            ("Perspective", 0.0),
         ],
     ),
     // black without a Kinect too; Jam never offers it (`EffectDef::reads_depth`)

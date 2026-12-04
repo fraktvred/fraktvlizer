@@ -122,6 +122,15 @@ impl GeneratorDef {
         self.wgsl.contains("fn particle(")
     }
 
+    /// The height of a simulation's state that is no particles: `SIM_HEIGHT`, but twice that for Depth coral, whose
+    /// Grain goes finer than the others' patterns (user, 2026-12-04: too blotchy, no room for detail). Heavier.
+    pub(crate) fn sim_height(&self) -> u32 {
+        match self.name {
+            "Depth coral" => crate::frames::SIM_HEIGHT * 2,
+            _ => crate::frames::SIM_HEIGHT,
+        }
+    }
+
     /// A particle generator's state, one particle a texel: Depth dust's is twice `PARTICLE_STATE` each way, of which
     /// its Density puts a share in play (`in_play` in its WGSL), so Density can be played without a new state, which
     /// would start every dot afresh (user, 2026-12-04: playable).
@@ -1639,14 +1648,18 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Fill", 1.0),
             ("Mirror", 1.0),
             ("People", 0.0),
+            // after People, so saved clips keep their values in place (user, 2026-12-04; guesses)
+            ("Grain", 0.17),
+            ("Perspective", 0.5),
         ],
         look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing over whatever an Azure Kinect \
-         depth camera sees between Near and Far (people on a dance floor), on black. Black without a depth camera or \
-         until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, Spots or Fingerprint; Speed \
-         how fast it grows; Decay 0 creeps on from the dancers until the frame is full, higher keeps it to them and \
-         lets it die back where they have left, within seconds at 0.5; Colour 0 white, up to 1 neon \
-         colours by concentration; Fill and Mirror place the depth as a Depth clip with the same values does; People \
-         on grows only from people, once the people finder runs.",
+         depth camera sees between Near and Far (people on a dance floor), on black, shaded by the body's shape. Black \
+         without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, \
+         Spots or Fingerprint; Speed how fast it grows; Decay 0 creeps on from the dancers until the frame is full, \
+         higher keeps it to them and lets it die back where they have left, within seconds at 0.5; Colour 0 white, up \
+         to 1 neon colours by distance, nearer parts brighter; Fill and Mirror place the depth as a Depth clip with the \
+         same values does; People on grows only from people, once the people finder runs; Grain how coarse the pattern \
+         is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike. Heavy on the GPU.",
         about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
         wgsl: include_str!("generators/depth_coral.wgsl"),
     },

@@ -100,7 +100,8 @@ impl Engine {
         let size = if particles {
             GENERATORS[key.2].particle_state()
         } else {
-            (((SIM_HEIGHT * self.size.0) as f32 / self.size.1.max(1) as f32).round().max(1.0) as u32, SIM_HEIGHT)
+            let height = GENERATORS[key.2].sim_height();
+            (((height * self.size.0) as f32 / self.size.1.max(1) as f32).round().max(1.0) as u32, height)
         };
         let time = values.time();
         if self.sims.get(&key).is_none_or(|sim| sim.size != size) {

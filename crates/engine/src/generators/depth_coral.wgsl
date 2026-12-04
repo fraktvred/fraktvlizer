@@ -2,7 +2,7 @@
 // then, so coral, a maze, spots or whorls grow over the dancers and, with Decay, die back behind them. The depth gives
 // it room: the pattern is coarser where the body is nearer, as perspective would draw it, and lit from the slope of
 // the depth, so it wraps round the body instead of lying flat on its silhouette (user, 2026-12-04).
-// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Colour, Fill, Mirror; `u.q[1].x` People. The state is A, B, the
+// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Colour, Fill, Mirror; `u.q[1]` People, Grain, Perspective. The state is A, B, the
 // light on the body there and how far it is (0 at Near, 1 at Far), the last two kept where no body stands now. Its
 // reaction is Reaction diffusion's (`reaction_diffusion.wgsl`); keep the two alike by hand.
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -44,8 +44,10 @@ fn sim(uv: vec2f) -> vec4f {
     let fed = depth >= 0.0;
     // how far, 0 at Near to 1 at Far: here now, or as it was where the body has left
     let far = select(now.w, clamp((depth - u.p.x) / max(u.p.y - u.p.x, 1e-4), 0.0, 1.0), fed);
-    // the pattern's grain: its neighbours two state pixels away at Near, one at Far
-    let k = px * mix(2.0, 1.0, far);
+    // the pattern's grain: its neighbours Grain's 1 to 4 state pixels away at Far, up to Perspective's 1 to 3 times
+    // that at Near, so nearer parts grow coarser as perspective would draw them
+    let grain = mix(1.0, 4.0, u.q[1].y) * mix(mix(1.0, 3.0, u.q[1].z), 1.0, far);
+    let k = px * grain;
     let c = now.xy;
     let edges = state(uv + vec2f(k.x, 0.0)).xy + state(uv - vec2f(k.x, 0.0)).xy + state(uv + vec2f(0.0, k.y)).xy
         + state(uv - vec2f(0.0, k.y)).xy;
@@ -55,13 +57,14 @@ fn sim(uv: vec2f) -> vec4f {
     let abb = c.x * c.y * c.y;
     let a = c.x + lap.x - abb + fk.x * (1.0 - c.x);
     var b = c.y + 0.5 * lap.y + abb - (fk.x + fk.y) * c.y;
-    // Drops: four times a second, a sixth of the 16-pixel cells a body covers gets a round drop of B for the first
-    // quarter of that time, somewhere new each time; held for good in fixed cells they showed as squares
-    let cell = floor(uv / px / 16.0);
+    // Drops: four times a second, a sixth of the 24-pixel cells a body covers gets a round drop of B for the first
+    // quarter of that time, somewhere new each time, as big as the grain; held for good in fixed cells they showed as
+    // squares
+    let cell = floor(uv / px / 24.0);
     let slot = floor(u.time * 4.0);
-    let middle = (cell + vec2f(hash2(cell + slot * 1.3), hash2(cell + slot * 2.7 + 5.0))) * 16.0 * px;
+    let middle = (cell + vec2f(hash2(cell + slot * 1.3), hash2(cell + slot * 2.7 + 5.0))) * 24.0 * px;
     let dropping = fract(u.time * 4.0) < 0.25 && hash2(cell + slot * 0.7 + 11.0) < 0.17;
-    if fed && dropping && length((uv - middle) / px) < 2.5 * mix(2.0, 1.0, far) { b = max(b, 0.5); }
+    if fed && dropping && length((uv - middle) / px) < 2.5 * grain { b = max(b, 0.5); }
     // away from a body Decay drains B a little every step: a pattern keeps itself alive anywhere, so without this it
     // filled the frame and churned on after the dancers had gone (2026-12-04); near them the growth outpaces it
     if !fed { b -= 0.004 * u.q[0].x; }
@@ -70,8 +73,10 @@ fn sim(uv: vec2f) -> vec4f {
 }
 fn gen(uv: vec2f, t: f32) -> vec3f {
     let s = state(uv);
-    let v = smoothstep(0.1, 0.3, s.y);
-    // above Colour 0 the hue runs with the concentration and the distance, nearer and farther parts apart
-    let hue = vivid(s.y * 1.5 + s.w * 0.6 + t * 0.02);
-    return mix(vec3f(1.0), hue, u.q[0].y) * v * s.z;
+    // a crisp edge: a wide one let the faint B round the pattern show as a soft haze in the body's shape
+    let v = smoothstep(0.17, 0.23, s.y);
+    // above Colour 0 the hue runs with the distance, so nearer and farther parts differ, and a little with the
+    // concentration; nearer parts are brighter, a quarter dimmer at Far
+    let hue = vivid(s.w * 1.2 + s.y * 0.3 + t * 0.02);
+    return mix(vec3f(1.0), hue, u.q[0].y) * v * s.z * mix(1.0, 0.75, s.w);
 }
