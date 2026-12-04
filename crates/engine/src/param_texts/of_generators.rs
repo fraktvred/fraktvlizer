@@ -151,7 +151,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "The farthest that grows it; keep it short of the walls.",
             "Which pattern grows: coral, maze, spots or whorls.",
             "How fast the pattern grows.",
-            "0 grows until the frame is full; up, lines die back.",
+            "0 creeps until the frame is full; up, dies where they left.",
             "0 is white; up brings colours by concentration.",
             "On fills the screen, cutting the edges; Off shows it whole.",
             "Mirrors the depth, so people see themselves as in a mirror.",

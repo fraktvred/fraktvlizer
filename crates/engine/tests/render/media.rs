@@ -558,29 +558,38 @@ fn a_depth_band_tints_what_is_in_it_and_dims_the_rest() {
 /// Depth coral grows a pattern out of a body in range and stays black where the Kinect sees nothing.
 #[test]
 fn depth_coral_grows_out_of_a_body() {
-    engine::put_test_depth((2, 1), &[1000, 0], Some("test kinect for coral"));
+    let body = |depth: u16| engine::put_test_depth((2, 1), &[depth, 0], Some("test kinect for coral"));
     engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for coral"));
-    let lit = |device: &str| {
-        let mut e = engine();
+    // the lit pixels of a Depth coral on `device` after running from `from` to `to` seconds on `e`
+    let lit = |e: &mut engine::Engine, device: &str, (from, to): (f32, f32), name: &str| {
         let mut clip = Clip::new("Depth coral");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
         clip.params[7] = Param::new(0.0);
         clip.device = Some(device.into());
         let coral = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Coral", 1) }]);
-        for frame in 0..60 {
+        for frame in (from * 30.0) as usize..(to * 30.0) as usize {
             let seconds = frame as f32 / 30.0;
             e.render(&coral, seconds, &Signals { seconds, ..Signals::default() });
         }
         let pixels = e.read_preview();
-        // with `FRAKTVLIZER_SHOT`, the picture to look at
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
         if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
-            save_shot(std::path::Path::new(&dir).join(format!("{device}.png")), &pixels);
+            save_shot(std::path::Path::new(&dir).join(format!("coral {name}.png")), &pixels);
         }
         pixels.chunks(4).filter(|pixel| pixel[0] > 100).count()
     };
-    let (grown, none) = (lit("test kinect for coral"), lit("test kinect seeing nothing for coral"));
-    assert!(grown > 100 && none == 0, "lit pixels with a body {grown}, without {none}");
+    body(1000);
+    let mut e = engine();
+    let early = lit(&mut e, "test kinect for coral", (0.0, 2.0), "at 2 s");
+    let later = lit(&mut e, "test kinect for coral", (2.0, 8.0), "at 8 s");
+    body(0);
+    let gone = lit(&mut e, "test kinect for coral", (8.0, 30.0), "22 s after");
+    let none = lit(&mut engine(), "test kinect seeing nothing for coral", (0.0, 2.0), "seeing nothing");
+    println!("coral: {early} lit at 2 s, {later} at 8 s, {gone} 22 s after the body left, {none} seeing nothing");
+    assert!(early > 100 && none == 0, "lit pixels with a body {early}, without {none}");
+    assert!(later as f32 > early as f32 * 1.3, "it grows: {early} then {later}");
+    assert!((gone as f32) < later as f32 * 0.5, "and dies back once the body has gone: {later} then {gone}");
 }
 
 /// Depth dust: dots cover what stands between Near and Far (the left half) and nothing else; once it has gone, the

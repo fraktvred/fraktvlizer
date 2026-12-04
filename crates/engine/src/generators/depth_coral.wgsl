@@ -1,5 +1,5 @@
 // Reaction diffusion fed by the depth camera: where a body stands between Near and Far it keeps dropping B in
-// scattered squares, so coral, a maze, spots or whorls grow out of the dancers and, with Decay, die back behind them.
+// scattered squares, so coral, a maze, spots or whorls grow over the dancers and, with Decay, die back behind them.
 // `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Colour, Fill, Mirror; `u.q[1].x` People. Its step is Reaction
 // diffusion's (`reaction_diffusion.wgsl`) with the beat's drops swapped for the bodies; keep the two alike by hand.
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -32,7 +32,11 @@ fn sim(uv: vec2f) -> vec4f {
     let a = c.x + lap.x - abb + fk.x * (1.0 - c.x);
     var b = c.y + 0.5 * lap.y + abb - (fk.x + fk.y) * c.y;
     // a body feeds B in a tenth of the squares of 10 state pixels it covers, as Reaction diffusion's seed scatters them
-    if body_at(uv) && hash2(floor(uv / px / 10.0)) < 0.1 { b = max(b, 0.5); }
+    let fed = body_at(uv);
+    if fed && hash2(floor(uv / px / 10.0)) < 0.1 { b = max(b, 0.5); }
+    // away from a body Decay drains B a little every step: a pattern keeps itself alive anywhere, so without this it
+    // filled the frame and churned on after the dancers had gone (2026-12-04); near them the growth outpaces it
+    if !fed { b -= 0.004 * u.q[0].x; }
     // Decay, as Reaction diffusion's: a lit pixel's age in seconds, past its lifetime B is drained
     var fine = now.z + 1.0 / (120.0 + 840.0 * u.p.w);
     var age = now.w;

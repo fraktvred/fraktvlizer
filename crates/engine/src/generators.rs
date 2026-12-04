@@ -1623,11 +1623,11 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Mirror", 1.0),
             ("People", 0.0),
         ],
-        look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing out of whatever an Azure Kinect \
-         depth camera sees between Near and Far (people on a dance floor) and creeping on over black from where they \
-         stood. Black without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern \
-         Coral, Maze, Spots or Fingerprint; Speed how fast it grows; Decay 0 grows until the frame is full, higher \
-         gives every line a lifetime, so the pattern dies back behind the dancers; Colour 0 white, up to 1 neon \
+        look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing over whatever an Azure Kinect \
+         depth camera sees between Near and Far (people on a dance floor), on black. Black without a depth camera or \
+         until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, Spots or Fingerprint; Speed \
+         how fast it grows; Decay 0 creeps on from the dancers until the frame is full, higher keeps it to them and \
+         lets it die back where they have left, within seconds at 0.5; Colour 0 white, up to 1 neon \
          colours by concentration; Fill and Mirror place the depth as a Depth clip with the same values does; People \
          on grows only from people, once the people finder runs.",
         about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
