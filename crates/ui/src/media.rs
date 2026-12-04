@@ -204,9 +204,17 @@ pub fn with_paths_relative_to(show: &Show, dir: &Path) -> Show {
 /// The show file read from `dir`, its relative media paths made whole again (`with_paths_relative_to`).
 pub fn with_whole_paths(show: Show, dir: &Path) -> Show {
     rebased(&show, |path| {
-        let relative = !path.is_empty() && Path::new(path).is_relative();
-        relative.then(|| path.split('/').fold(dir.to_path_buf(), |whole, part| whole.join(part)).to_string_lossy().into_owned())
+        written_relative(path)
+            .then(|| path.split('/').fold(dir.to_path_buf(), |whole, part| whole.join(part)).to_string_lossy().into_owned())
     })
+}
+
+/// Whether a path in a show file is one `with_paths_relative_to` wrote. Not `Path::is_relative`, which
+/// asks this system: a Mac's `/Users/…` has no drive on Windows and `C:\…` no root on a Mac, and either
+/// would be joined into the show's folder, then saved relative from there for good.
+fn written_relative(path: &str) -> bool {
+    let drive = path.as_bytes().get(1) == Some(&b':');
+    !path.is_empty() && !path.starts_with(['/', '\\']) && !drive
 }
 
 /// `show` with each media path that `to` gives a new one for relinked to it.
@@ -544,6 +552,12 @@ mod tests {
         let read = with_whole_paths(written, &there);
         assert_eq!(video(&read, 0), there.join("media").join("loop.mov").to_string_lossy());
         assert_eq!(video(&read, 1), far);
+        // another system's whole paths stay whole: `Path::is_relative` would join them into the folder
+        for other in ["/Users/vj/far.mov", "C:\\VJ\\far.mov", "\\\\server\\share\\far.mov"] {
+            let mut theirs = Show::demo();
+            theirs.layers[0].clips[4] = Some(engine::Clip::video(Path::new(other)));
+            assert_eq!(video(&with_whole_paths(theirs, &there), 0), other);
+        }
     }
 
     #[test]
