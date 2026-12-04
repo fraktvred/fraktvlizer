@@ -183,7 +183,7 @@ fn check(path: &Path) -> Result<(), String> {
 }
 
 /// Add `CACHE_KEY` to the ONNX file at `path` as its `COREML_CACHE_KEY` metadata. An ONNX file is one protobuf
-/// `ModelProto`, and a parser merges a field appended to a message's end into it, so the entry (`metadata_props`,
+/// `ModelProto`, and a parser merges a field appended to a message's end into it, so the entry (metadata_props,
 /// field 14: a key, field 1, and a value, field 2) is appended without an ONNX library.
 fn with_cache_key(path: &Path) -> Result<(), String> {
     use std::io::Write;
