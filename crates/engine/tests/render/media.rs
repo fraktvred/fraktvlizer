@@ -506,6 +506,43 @@ fn a_depth_mask_reads_the_kinect_it_names() {
     near(red_at_centre("test kinect seeing nothing"), 255);
 }
 
+/// Depth dust: dots cover what stands between Near and Far (the left half) and nothing else; once it has gone, the
+/// dots it left stay a while and drift, then fade away over Life.
+#[test]
+fn depth_dust_covers_a_body_and_drifts_off_after_it() {
+    let kinect = "test kinect for depth dust";
+    let half = |depth: u16| engine::put_test_depth((4, 2), &[depth, depth, 0, 0, depth, depth, 0, 0], Some(kinect));
+    half(1000);
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+    // Near, Far, Drift, Life 0 (half a second), Size, Colour, Fill on, Mirror off
+    let values = [0.5, 1.5, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    (clip.params[0], clip.params[1]) = (metres(0.5), metres(1.5));
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    // the mean red of the columns from `from` to `to` (shares of the width)
+    let mut lit = |seconds: f32, from: f32, to: f32| {
+        e.render(&dust, seconds, &Signals::default());
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let columns = (from * w as f32) as usize..(to * w as f32) as usize;
+        let sum: usize = (0..h).flat_map(|y| columns.clone().map(move |x| (y * w + x) * 4)).map(|at| pixels[at] as usize).sum();
+        (sum as f32 / (h * columns.len()) as f32, pixels)
+    };
+    lit(0.0, 0.0, 0.5);
+    let (body, on_body) = lit(0.1, 0.05, 0.45);
+    let (beside, _) = lit(0.15, 0.55, 0.95);
+    assert!(body > 20.0 && beside < 1.0, "dots on the body {body}, beside it {beside}");
+    half(0);
+    let (left, drifted) = lit(0.3, 0.05, 0.45);
+    assert!(left > 5.0, "the dust stays a while: {left}");
+    assert_ne!(drifted, on_body, "and drifts");
+    let (gone, _) = lit(1.5, 0.0, 1.0);
+    assert!(gone < 0.5, "and is gone after its Life: {gone}");
+}
+
 /// A black layer with a Depth mask over white: black stays where something is between Near and
 /// Far, the white below shows where it is nearer, farther or not measured.
 #[test]

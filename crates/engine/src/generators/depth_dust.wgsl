@@ -1,0 +1,76 @@
+// One particle a texel, each with a home on the screen where it reads the depth camera (`depth_at`, placed as a Depth
+// clip with the same Fill and Mirror places it). The state is x, y on the screen, the depth as a share of
+// `DEPTH_RANGE_M`, and what is left of its life (1 on a body, 0 gone). Where something stands between Near and Far the
+// particle sits on it; once that has moved away it stays behind and drifts on through curl noise, fading over Life, so a
+// dancer leaves a trail of dust. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
+fn hash(p: vec3f) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn noise(p: vec3f) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    // quintic, so the flow has no kinks at the cells' edges
+    let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let x0 = mix(mix(hash(i), hash(i + vec3f(1.0, 0.0, 0.0)), w.x), mix(hash(i + vec3f(0.0, 1.0, 0.0)), hash(i + vec3f(1.0, 1.0, 0.0)), w.x), w.y);
+    let x1 = mix(mix(hash(i + vec3f(0.0, 0.0, 1.0)), hash(i + vec3f(1.0, 0.0, 1.0)), w.x), mix(hash(i + vec3f(0.0, 1.0, 1.0)), hash(i + 1.0), w.x), w.y);
+    return mix(x0, x1, w.z);
+}
+// the curl of three noise fields: a flow with no sources or sinks, so the dust spreads evenly instead of clumping
+fn curl(p: vec3f) -> vec3f {
+    let e = 0.02;
+    let b = vec3f(31.4, 0.0, 0.0);
+    let c = vec3f(0.0, 47.1, 0.0);
+    let ax = vec2f(noise(p + vec3f(e, 0.0, 0.0)), noise(p - vec3f(e, 0.0, 0.0)));
+    let ay = vec2f(noise(p + vec3f(0.0, e, 0.0)), noise(p - vec3f(0.0, e, 0.0)));
+    let az = vec2f(noise(p + vec3f(0.0, 0.0, e)), noise(p - vec3f(0.0, 0.0, e)));
+    let bx = vec2f(noise(p + b + vec3f(e, 0.0, 0.0)), noise(p + b - vec3f(e, 0.0, 0.0)));
+    let by = vec2f(noise(p + b + vec3f(0.0, e, 0.0)), noise(p + b - vec3f(0.0, e, 0.0)));
+    let bz = vec2f(noise(p + b + vec3f(0.0, 0.0, e)), noise(p + b - vec3f(0.0, 0.0, e)));
+    let cx = vec2f(noise(p + c + vec3f(e, 0.0, 0.0)), noise(p + c - vec3f(e, 0.0, 0.0)));
+    let cy = vec2f(noise(p + c + vec3f(0.0, e, 0.0)), noise(p + c - vec3f(0.0, e, 0.0)));
+    let cz = vec2f(noise(p + c + vec3f(0.0, 0.0, e)), noise(p + c - vec3f(0.0, 0.0, e)));
+    return vec3f(apart(cy) - apart(bz), apart(az) - apart(cx), apart(bx) - apart(ay)) / (2.0 * e);
+}
+fn apart(v: vec2f) -> f32 { return v.x - v.y; }
+// The depth at `home` as a share of the reach where a body stands there (something between Near and Far), else -1.
+// The one place that says what counts as a body.
+fn body_at(home: vec2f) -> f32 {
+    let d = depth_at(home, u.q[0].z, u.q[0].w);
+    return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y);
+}
+fn sim(uv: vec2f) -> vec4f {
+    let dt = 1.0 / 60.0;
+    let id = floor(uv / texel());
+    // a home of its own inside its texel, so the dots on a body show no grid
+    let home = (id + vec2f(hash(vec3f(id, 1.0)), hash(vec3f(id, 2.0)))) * texel();
+    let depth = body_at(home);
+    if depth >= 0.0 {
+        return vec4f(home, depth, 1.0);
+    }
+    let s = state(uv);
+    // seeded gone: nothing shows until a body has been seen
+    if u.opacity < 0.5 || s.w <= 0.0 {
+        return vec4f(home, 0.0, 0.0);
+    }
+    // in screen heights a second, the bass pushes harder; depth moves at a third of that (0.15 of the reach at most)
+    let speed = (0.02 + 0.3 * u.p.z * u.p.z) * (1.0 + 1.5 * u.audio.x);
+    let at = vec3f(s.x * u.aspect, s.y, s.z * 3.0) * 4.0 + vec3f(0.0, 0.0, u.time * 0.1);
+    let v = curl(at) * speed;
+    let moved = s.xyz + vec3f(v.x / u.aspect, v.y, v.z / 3.0) * dt;
+    // Life 0.5 to 10 seconds, 1 never fades (as the TouchDesigner patch)
+    let fade = select(dt / (0.5 + 9.5 * u.p.w), 0.0, u.p.w >= 0.999);
+    // one that drifts well off the screen is gone
+    let off = any(moved.xy < vec2f(-0.1)) || any(moved.xy > vec2f(1.1));
+    return vec4f(moved, select(max(s.w - fade, 0.0), 0.0, off));
+}
+fn particle(s: vec4f, i: u32) -> Dot {
+    // nearer is bigger: 1 at 1.5 m, from half to twice that
+    let metres = max(s.z * 6.0, 0.1);
+    let near = clamp(1.5 / metres, 0.5, 2.0);
+    let hue = vivid(u.q[0].y + s.z * 2.0 + u.time * 0.02);
+    let colour = mix(vec3f(1.0), hue, u.q[0].y) * 0.5 * s.w;
+    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.q[0].x) * near, s.w > 0.0), colour);
+}
+fn gen(uv: vec2f, t: f32) -> vec3f {
+    // squared, as Flow field's, so faint dust sinks to black instead of a grey haze
+    let lit = 1.0 - exp(-2.5 * dots(uv));
+    return lit * lit;
+}

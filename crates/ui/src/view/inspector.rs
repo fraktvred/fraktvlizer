@@ -488,6 +488,10 @@ impl App {
                 .find(|def| def.name == clip.generator && !clip.fx && clip.patch.is_none() && clip.video.is_none() && clip.object.is_none())
             {
                 section_named(ui, "Clip", &title);
+                if def.reads_depth() {
+                    self.device_picker(ui, engine::Feed::Depth, &mut clip.device, width);
+                    stand_in_note(ui, clip.device.as_deref());
+                }
                 // a clip saved before generators had parameters gets them the first time it is inspected
                 for (index, (_, default)) in def.params.iter().enumerate().skip(clip.params.len()) {
                     clip.params.insert(index, Param::new(*default));

@@ -310,7 +310,11 @@ impl Engine {
                 // pictures simulate too: the state is a texture of its own, not a cell of the atlas
                 // turned first: a particle generator's dots pass may turn too (Scope)
                 let values = values.turned(self.turn(generator, slot, &all, signals));
-                self.queue_sim(key, values, &all, remember);
+                let kinect = GENERATORS[generator].reads_depth().then(|| clip.device.clone()).flatten();
+                if GENERATORS[generator].reads_depth() {
+                    self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
+                }
+                self.queue_sim(key, values, &all, remember, kinect);
                 self.step(Step::Generator(generator, Some(key)), values);
             } else if GENERATORS[generator].memory() && remember {
                 // without `remember` (a picture) its frames are `render_pictures`'s to set

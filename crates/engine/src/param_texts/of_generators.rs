@@ -128,6 +128,19 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "0 is white; up brings colours along the bands.",
         ],
     ),
+    (
+        "Depth dust",
+        &[
+            "The nearest distance that makes dots, in metres.",
+            "The farthest that makes dots, in metres; keep it short of the walls.",
+            "How fast the dust left behind swirls away; the bass pushes it.",
+            "How long the dust lasts, half a second to 10; 1 keeps it for ever.",
+            "How big each dot is; nearer ones are bigger.",
+            "0 is white; up brings colours by depth.",
+            "On fills the screen, cutting the edges; Off shows it whole.",
+            "Mirrors the depth, so people see themselves as in a mirror.",
+        ],
+    ),
     ("LED wall", &["Makes the dots smaller and more.", "Which beat pattern the dots light in.", "How much the unlit dots glow; 0 is off."]),
     (
         "Clovers",

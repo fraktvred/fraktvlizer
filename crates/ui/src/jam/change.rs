@@ -174,10 +174,12 @@ pub(crate) fn change(
             // a source keeps to its folder mostly: a jump to an unrelated one read "too far" (user's marks,
             // 2026-11-16); the bold tile leaves it sometimes, the hotter the likelier
             let leave = rng.next() < if bold { 0.35 + 0.65 * wild } else { wild * 0.6 };
-            // a source that would clash with the chain it inherits, or is no look alone, is not offered
+            // a source that would clash with the chain it inherits, or is no look alone, is not offered; nor one that
+            // draws only what a Kinect sees (Depth dust), black without one
             let fine = |other: &&GeneratorDef| {
                 other.name != def.name
                     && !PLAIN.contains(&other.name)
+                    && !other.reads_depth()
                     && !TEXTURES.contains(&other.name)
                     && clip.effects.iter().all(|effect| !clashes(other.name, &effect.kind))
             };

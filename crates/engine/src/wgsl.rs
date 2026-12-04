@@ -660,6 +660,13 @@ fn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f {
 }"
 );
 
+/// `DEPTH_READ` for a simulation's step (`GeneratorDef::reads_depth`): in group 1, since its state is in group 2.
+pub(crate) fn depth_read_for_steps() -> String {
+    let read = DEPTH_READ.replace("@group(2)", "@group(1)");
+    assert_eq!(read.matches("@group(1)").count(), 2, "DEPTH_READ's bindings moved");
+    read
+}
+
 /// `depth_at` in a patch, which binds no depth picture: nothing measured, so a Depth mask node passes
 /// its input on (a key effect in a patch draws its `fx` alone).
 pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f { return vec2f(0.0); }";

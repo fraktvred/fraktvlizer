@@ -116,6 +116,8 @@ pub(super) fn generator_code(def: &crate::GeneratorDef) -> String {
     } else {
         prev.to_string()
     };
+    // nor a depth picture: one that reads it in its steps sees nothing measured (`DEPTH_STUB`)
+    let prev = if def.reads_depth() { prev + crate::DEPTH_STUB } else { prev };
     // a patch keeps no turn: the rate times the beat, which jumps on a tap or a new rate
     let turned = "\nfn turn_so_far(rate: f32) -> f32 { return rate * u.beat; }";
     format!("{}{prev}{turned}\nfn node(uv: vec2f) -> vec3f {{ return gen(uv, u.time); }}", def.wgsl)

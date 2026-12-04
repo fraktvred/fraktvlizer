@@ -47,6 +47,8 @@ pub(crate) struct Sim {
     pub(crate) dots_at: f32,
     pub(crate) last: f32,
     pub(crate) seen: Instant,
+    /// The Kinect (serial; None the first) whose depth the steps read, for one that reads it (`GeneratorDef::reads_depth`).
+    pub(crate) kinect: Option<String>,
 }
 
 /// The frames an effect that reads earlier ones keeps: a ring of texture layers.
@@ -92,8 +94,8 @@ impl Engine {
     /// Queue the steps a simulating generator is due this render: one that seeds it when its state
     /// is new, else as many as its rate (`GeneratorDef::sim_rate`) gives since its last step, at most
     /// `MOST_SIM_STEPS` (`MOST_PICTURE_SIM_STEPS` for a picture, `remember` false). `values` are its
-    /// picture pass's; the newest state is then the one that pass reads.
-    pub(crate) fn queue_sim(&mut self, key: FramesKey, values: Values, params: &[f32], remember: bool) {
+    /// picture pass's; the newest state is then the one that pass reads. `kinect` is the one whose depth its steps read.
+    pub(crate) fn queue_sim(&mut self, key: FramesKey, values: Values, params: &[f32], remember: bool, kinect: Option<String>) {
         let particles = GENERATORS[key.2].particles();
         let size = if particles {
             PARTICLE_STATE
@@ -107,7 +109,16 @@ impl Engine {
             // `last` past `time` marks it new: it seeds below
             self.sims.insert(
                 key,
-                Sim { states, newest: 0, size, dots: None, dots_at: f32::INFINITY, last: f32::INFINITY, seen: Instant::now() },
+                Sim {
+                    states,
+                    newest: 0,
+                    size,
+                    dots: None,
+                    dots_at: f32::INFINITY,
+                    last: f32::INFINITY,
+                    seen: Instant::now(),
+                    kinect: None,
+                },
             );
         }
         if particles && self.sims[&key].dots.as_ref().is_none_or(|(_, size)| *size != self.size) {
@@ -117,6 +128,7 @@ impl Engine {
         }
         let sim = self.sims.get_mut(&key).expect("made above");
         sim.seen = Instant::now();
+        sim.kinect = kinect;
         let rate = GENERATORS[key.2].sim_rate(params);
         // a step can be a cycle of passes (a fluid's advection, pressure rounds and projection): the cap counts passes
         let cycle = GENERATORS[key.2].sim_cycle();
@@ -176,6 +188,9 @@ impl Engine {
                     pass.set_pipeline(self.pipelines.get(Key::Simulation(key.2)));
                     pass.set_bind_group(0, &self.uniform.1, &offset);
                     pass.set_bind_group(2, &sim.states[1 - to].1, &[]);
+                    if GENERATORS[key.2].reads_depth() {
+                        pass.set_bind_group(1, self.feed_bind(crate::Feed::Depth, sim.kinect.as_deref()), &[]);
+                    }
                     pass.draw(0..3, 0..1);
                 }
                 SimPass::Dots(afresh) => {

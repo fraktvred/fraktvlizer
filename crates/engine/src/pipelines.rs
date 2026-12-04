@@ -3,11 +3,16 @@
 //! Building one compiles its shader, which stalls for 55 to 92 ms the first time a machine sees
 //! it and on every patch edit; on the render thread that was three to five dropped frames.
 use crate::{
-    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_READ, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
-    KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
-    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, effect_history,
-    generator_history, patch_pass_source, patch_source, pipeline, shader,
+    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_READ, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT,
+    GENERATORS, KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
+    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, depth_read_for_steps,
+    effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
 };
+
+/// `depth_at` for the passes of a generator that reads the depth only in its steps (`GeneratorDef::reads_depth`).
+fn depth_stub(generator: usize) -> &'static str {
+    if GENERATORS[generator].reads_depth() { DEPTH_STUB } else { "" }
+}
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -83,6 +88,8 @@ pub(crate) struct Layouts {
     pub particle_bind: wgpu::BindGroupLayout,
     /// For a particle generator's steps and dots: its state in group 2.
     pub particle_state: wgpu::PipelineLayout,
+    /// As `particle_state`, with the depth picture in group 1 for the steps of one that reads it (Depth dust).
+    pub particle_depth: wgpu::PipelineLayout,
     /// For passes that read nothing (generators, dim).
     pub plain: wgpu::PipelineLayout,
     /// For passes that read a scratch texture (effects, composite).
@@ -303,6 +310,7 @@ impl Pipelines {
             history: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), Some(&history_bind)]),
             generator_history: pipeline_layout(&[Some(&uniform_bind), None, Some(&history_bind)]),
             particle_state: pipeline_layout(&[Some(&uniform_bind), None, Some(&particle_bind)]),
+            particle_depth: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), Some(&particle_bind)]),
             particle_bind,
             blit: pipeline_layout(&[Some(&blit_bind)]),
             mesh: pipeline_layout(&[Some(&mesh_bind), Some(&paint_bind)]),
@@ -424,9 +432,15 @@ impl Pipelines {
     fn build(&self, key: Key, wgsl: Option<&str>) -> Option<wgpu::RenderPipeline> {
         let (source, layout) = match key {
             // both read the state in group 2, where a generator with memory has its frame
-            Key::Generator(index) if GENERATORS[index].simulates() => {
-                (format!("{VERTEX}{UNIFORM}{SIM_STATE}{GENERATOR_FRAGMENT}{}", GENERATORS[index].wgsl), &self.layouts.generator_history)
-            }
+            Key::Generator(index) if GENERATORS[index].simulates() => (
+                format!("{VERTEX}{UNIFORM}{SIM_STATE}{GENERATOR_FRAGMENT}{}{}", GENERATORS[index].wgsl, depth_stub(index)),
+                &self.layouts.generator_history,
+            ),
+            // only its steps read the depth; its picture and dots passes get `depth_stub`
+            Key::Simulation(index) if GENERATORS[index].reads_depth() => (
+                format!("{VERTEX}{UNIFORM}{PARTICLE_STATE_WGSL}{}{SIM_FRAGMENT}{}", depth_read_for_steps(), GENERATORS[index].wgsl),
+                &self.layouts.particle_depth,
+            ),
             Key::Simulation(index) if GENERATORS[index].particles() => {
                 (format!("{VERTEX}{UNIFORM}{PARTICLE_STATE_WGSL}{SIM_FRAGMENT}{}", GENERATORS[index].wgsl), &self.layouts.particle_state)
             }
@@ -441,7 +455,7 @@ impl Pipelines {
                     draw = draw.replace(PARTICLE_TRAIL_WEIGHT, "");
                     assert_ne!(draw, PARTICLE_DRAW, "PARTICLE_DRAW's trail weight changed");
                 }
-                let source = format!("{UNIFORM}{PARTICLE_STATE_WGSL}{}{draw}", GENERATORS[index].wgsl);
+                let source = format!("{UNIFORM}{PARTICLE_STATE_WGSL}{}{}{draw}", GENERATORS[index].wgsl, depth_stub(index));
                 let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
                 let add = wgpu::BlendComponent {
                     src_factor: wgpu::BlendFactor::One,

@@ -396,5 +396,10 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         "Clovers",
         &[("Size", 0.231), ("Pattern", 0.044), ("Outline", 0.162), ("Base", 0.299), ("Colour", 0.147), ("Rate", 0.023), ("Ground", 0.049)],
     ),
+    // black without a Kinect, as the measuring runs; Jam never offers it
+    (
+        "Depth dust",
+        &[("Near", 0.0), ("Far", 0.0), ("Drift", 0.0), ("Life", 0.0), ("Size", 0.0), ("Colour", 0.0), ("Fill", 0.0), ("Mirror", 0.0)],
+    ),
     ("LED screen", &[("Pitch", 0.057), ("Dot", 0.528), ("Glow", 0.202), ("Turn", 0.132)]),
 ];
