@@ -366,7 +366,7 @@ impl App {
 /// Measure each effect of `found` that `costs` has no cost for yet, one after another (user,
 /// 2026-12-04: in the background when first found; Jam leaves a plugin out until then), keeping the
 /// costs in `COSTS` after each.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn measure_new(
     found: &[Found],
     device: &wgpu::Device,
@@ -402,7 +402,7 @@ fn measure_new(
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn measure_new(
     _: &[Found],
     _: &wgpu::Device,

@@ -1,29 +1,38 @@
-//! An FFGL plugin in its helper process on wgpu's frames (macOS, Windows): the picture comes back
-//! drawn by the plugin, upright and of the frame it was sent with; the render side never waits; a
-//! slow or crashing plugin is stopped while the app goes on. The test binary is its own helper
+//! An FFGL plugin in its helper process on wgpu's frames (macOS, Windows, Linux): the picture comes
+//! back drawn by the plugin, upright and of the frame it was sent with; the render side never waits;
+//! a slow or crashing plugin is stopped while the app goes on. The test binary is its own helper
 //! (`serve_if_asked`), as the app is.
 //!
 //! Needs a built plugin, so it passes without one: `FRAKTVLIZER_FFGL=<path>/AddSubtract.bundle cargo
 //! test --release -p engine --test ffgl`, the bundle built from the FFGL SDK's examples
 //! (github.com/resolume/ffgl, `build/osx`); on Windows `AddSubtract.dll`, built from `build/windows`
-//! (each `.vcxproj` with MSBuild, `/p:Configuration=Release /p:Platform=x64`). The SDK's Gradients
-//! source beside it (`Gradients.bundle`, or `Gradient.dll` as Windows names it) is tested too.
-//! `FRAKTVLIZER_FFGL_SIZE=3840x2160` sets the timed size.
+//! (each `.vcxproj` with MSBuild, `/p:Configuration=Release /p:Platform=x64`); on Linux
+//! `AddSubtract.so`, built with g++ from the SDK's `source/lib` and the plugin's file, linked to GLEW,
+//! with `InitGLExts` in `FFGL.cpp` calling `glewInit` on Linux too (the SDK calls it on Windows
+//! alone, so its GL calls stay null) and taking its answer 4 (no GLX display, under EGL) as done.
+//! The SDK's Gradients source beside it (`Gradients.bundle`, or `Gradient.dll` as Windows names it)
+//! is tested too. `FRAKTVLIZER_FFGL_SIZE=3840x2160` sets the timed size.
 
 fn main() {
     engine::ffgl::serve_if_asked();
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     with_a_plugin::run();
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod with_a_plugin {
     use engine::ffgl::{Health, Helper, ParamKind};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     /// A plugin file's extension here.
-    const EXTENSION: &str = if cfg!(windows) { "dll" } else { "bundle" };
+    const EXTENSION: &str = if cfg!(windows) {
+        "dll"
+    } else if cfg!(target_os = "linux") {
+        "so"
+    } else {
+        "bundle"
+    };
 
     pub fn run() {
         let Some(bundle) = std::env::var_os("FRAKTVLIZER_FFGL").map(PathBuf::from) else {
@@ -41,7 +50,13 @@ mod with_a_plugin {
         }
         the_plugin_draws_each_picture_upright(&gpu, &bundle);
         the_render_side_never_waits(&gpu, &bundle);
-        a_plugin_is_measured(&gpu, &bundle);
+        if gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            // Mesa's lavapipe and llvmpipe (a Linux container): a 1080p round trip on the processor is
+            // longer than a frame, so a measure says the plugin never keeps up
+            println!("ffgl: not measured on a software GPU");
+        } else {
+            a_plugin_is_measured(&gpu, &bundle);
+        }
         a_slow_plugin_is_stopped(&gpu, &bundle);
         a_crashing_plugin_is_stopped(&gpu, &bundle);
         a_picture_shows_the_plugin_once_it_answered(&gpu, &bundle);

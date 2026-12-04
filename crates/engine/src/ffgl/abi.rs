@@ -131,8 +131,8 @@ pub(super) fn binary_of(bundle: &Path) -> std::path::PathBuf {
     bundle.join("Contents/MacOS").join(stem)
 }
 
-/// A Windows plugin is its `.dll`.
-#[cfg(windows)]
+/// A Windows or Linux plugin is its `.dll` or `.so`.
+#[cfg(not(target_os = "macos"))]
 pub(super) fn binary_of(dll: &Path) -> std::path::PathBuf {
     dll.to_path_buf()
 }

@@ -8,10 +8,11 @@
 //! cross as IOSurfaces both Metal and OpenGL see as textures, handed to the helper as mach ports
 //! (`mach`; an IOSurface's global id needs the deprecated `kIOSurfaceIsGlobal`, which any process
 //! could read), and the helper's stdin and stdout carry the rest as JSON lines (`ToHost`,
-//! `FromHost`). On Windows (2026-12-04, `vulkan`, `wgl`): wgpu's Vulkan device exports each
-//! picture's memory as an NT handle, the app duplicates it into the helper (`Handover`), and the
-//! helper's OpenGL takes it in (OpenGL's EXT_memory_object_win32); the rest is as on macOS. Linux is not
-//! built yet: there `serve_if_asked` refuses.
+//! `FromHost`). On Windows and Linux (2026-12-04, `vulkan`, `memory`): wgpu's Vulkan device exports
+//! each picture's memory, as an NT handle the app duplicates into the helper (`Handover`) on
+//! Windows, as a file descriptor sent over a Unix socket (`fds`) on Linux, and the helper's OpenGL
+//! (`wgl`, `egl`) takes it in (OpenGL's EXT_memory_object); the rest is as on macOS. Elsewhere
+//! `serve_if_asked` refuses.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -19,28 +20,35 @@ use std::sync::Mutex;
 mod scan;
 pub use scan::{default_folders, not_for_this_computer, scan};
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod abi;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "linux")]
+mod egl;
+#[cfg(target_os = "linux")]
+mod fds;
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod gl;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod helper;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod host;
 #[cfg(target_os = "macos")]
 mod mach;
+#[cfg(any(windows, target_os = "linux"))]
+mod memory;
 #[cfg(target_os = "macos")]
 mod metal;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod vulkan;
 #[cfg(windows)]
 mod wgl;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use helper::{Health, Helper, measure};
 
-/// The first argument that makes this program an FFGL helper; the second is the mach service the
-/// helper checks in under (on macOS; elsewhere only a name for the helper).
+/// The first argument that makes this program an FFGL helper; the second is where the helper takes
+/// the pictures in: the mach service it checks in under on macOS, the socket it listens on on
+/// Linux (on Windows only a name for it).
 pub const HOST_FLAG: &str = "--ffgl-host";
 
 /// The effect `kind` a show keeps for the plugin `name` in the file `file` (a `.bundle`'s file name,
@@ -266,16 +274,16 @@ fn leaked(names: &[String]) -> &'static [&'static str] {
     list
 }
 
-/// What the app tells a helper, one JSON line each. (The helper and its wire are macOS's and
-/// Windows' alone so far, hence the `allow`s off them.)
+/// What the app tells a helper, one JSON line each. (The helper and its wire are built for macOS,
+/// Windows and Linux alone, hence the `allow`s off them.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
 pub(crate) enum ToHost {
-    /// Load the plugin at `path` (a `.bundle`, a `.dll`); answered by `Loaded` or `Failed`.
+    /// Load the plugin at `path` (a `.bundle`, a `.dll`, a `.so`); answered by `Loaded` or `Failed`.
     Load { path: String },
     /// `SLOTS` input then `SLOTS` output surfaces of this size: on macOS they follow as one mach
-    /// message, on Windows `handover` carries them. Answered by `Ready`; sent again when the size
-    /// changes.
+    /// message, on Linux as one socket message, on Windows `handover` carries them. Answered by
+    /// `Ready`; sent again when the size changes.
     Surfaces {
         width: u32,
         height: u32,
@@ -286,20 +294,21 @@ pub(crate) enum ToHost {
     Frame { number: u64, slot: usize, values: Vec<f32>, time: f64, bpm: f32, bar_phase: f32 },
 }
 
-/// The shared pictures as `Surfaces` hands them over where no other channel does (Windows): each
-/// picture's memory as a handle already in the helper's process, `SLOTS` inputs then `SLOTS`
-/// outputs, each allocation `bytes` long, and the app's GPU (its LUID) for the helper to check its
-/// OpenGL draws on that one. Empty on macOS.
+/// What `Surfaces` says of the shared pictures beyond their size: on Windows each picture's memory
+/// as a handle already in the helper's process, `SLOTS` inputs then `SLOTS` outputs (on Linux the
+/// socket carries them); each allocation's `bytes`; the app's GPU (`vulkan::gpu`: its LUID on
+/// Windows, its UUID on Linux; empty where unknown) for the helper to check its OpenGL draws on that
+/// one. Empty on macOS.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Handover {
     pub handles: Vec<u64>,
     pub bytes: u64,
-    pub gpu: Option<[u8; 8]>,
+    pub gpu: Vec<u8>,
 }
 
 /// What a helper answers, one JSON line each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
 pub(crate) enum FromHost {
     Loaded(PluginInfo),
     Failed(String),
@@ -313,7 +322,7 @@ pub(crate) enum FromHost {
 /// Input and output surfaces each; frame n uses slot n % SLOTS. Three, so the app copies frame n
 /// while the helper draws n − 1 and the layer shows n − 2, each in a surface of its own
 /// (`helper.rs` says why that holds).
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
 pub(crate) const SLOTS: usize = 3;
 
 /// Run as an FFGL helper and exit, when this program was started as one (`HOST_FLAG`); else return.
@@ -324,9 +333,9 @@ pub fn serve_if_asked() {
         return;
     }
     let service = args.next().unwrap_or_default();
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     std::process::exit(host::serve(&service));
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
         eprintln!("FFGL plugins are not built for this system yet (service {service})");
         std::process::exit(2);

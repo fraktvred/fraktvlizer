@@ -52,6 +52,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# FFGL plugins on Linux: the helper's OpenGL (EGL, loaded at run time) imports memory wgpu's Vulkan
+# device exported as file descriptors, sent over a Unix socket. All already in the lockfile.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+ash = "0.38"
+libc = "0.2"
+
 # The FFGL helper test starts itself as the helper (`ffgl::serve_if_asked`), which libtest's own
 # argument parsing would refuse.
 [[test]]

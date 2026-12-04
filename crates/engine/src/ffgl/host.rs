@@ -2,6 +2,8 @@
 //! lines on stdin (`ToHost`) on stdout (`FromHost`). Anything that goes wrong is said as `Failed`
 //! and ends the helper; the app then stops the plugin (`helper.rs`).
 use super::abi::Plugin;
+#[cfg(target_os = "linux")]
+use super::fds::Inbox;
 use super::gl::{self, Target};
 #[cfg(target_os = "macos")]
 use super::mach::Inbox;
@@ -11,19 +13,19 @@ use std::io::{BufRead, Write};
 use std::time::Duration;
 
 /// What keeps the shared pictures alive under their textures: the IOSurfaces on macOS, the
-/// imported memory on Windows.
+/// imported memory on Windows and Linux.
 #[cfg(target_os = "macos")]
 type Kept = objc2_core_foundation::CFRetained<objc2_io_surface::IOSurfaceRef>;
-#[cfg(windows)]
-type Kept = super::wgl::Memory;
+#[cfg(any(windows, target_os = "linux"))]
+type Kept = super::memory::Memory;
 
-/// Where the shared pictures arrive besides the `Surfaces` line: the mach inbox on macOS; on
-/// Windows the line carries them.
+/// Where the shared pictures arrive besides the `Surfaces` line: the mach inbox on macOS, the
+/// socket on Linux; on Windows the line carries them.
 #[cfg(windows)]
 struct Inbox;
 
 /// How long the surfaces may take to arrive after `Surfaces`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const SURFACES_WITHIN: Duration = Duration::from_secs(5);
 
 /// The `2 × SLOTS` shared pictures of one `Surfaces` line, as textures, and what keeps them.
@@ -34,13 +36,20 @@ fn take_in(inbox: &Inbox, context: *mut c_void, _: Handover, width: u32, height:
     Ok((targets, surfaces))
 }
 
-#[cfg(windows)]
-fn take_in(_: &Inbox, _: *mut c_void, handover: Handover, width: u32, height: u32) -> Result<(Vec<Target>, Vec<Kept>), String> {
-    super::wgl::same_gpu(handover.gpu)?;
-    if handover.handles.len() != 2 * SLOTS {
-        return Err(format!("{} of {} pictures arrived", handover.handles.len(), 2 * SLOTS));
+#[cfg(any(windows, target_os = "linux"))]
+fn take_in(inbox: &Inbox, _: *mut c_void, handover: Handover, width: u32, height: u32) -> Result<(Vec<Target>, Vec<Kept>), String> {
+    super::memory::same_gpu(&handover.gpu)?;
+    #[cfg(windows)]
+    let handles = {
+        let _ = inbox;
+        handover.handles
+    };
+    #[cfg(target_os = "linux")]
+    let handles = inbox.receive(2 * SLOTS, SURFACES_WITHIN)?;
+    if handles.len() != 2 * SLOTS {
+        return Err(format!("{} of {} pictures arrived", handles.len(), 2 * SLOTS));
     }
-    let memories: Vec<Kept> = handover.handles.iter().map(|handle| Kept::import(*handle, handover.bytes)).collect::<Result<_, _>>()?;
+    let memories: Vec<Kept> = handles.into_iter().map(|handle| Kept::import(handle, handover.bytes)).collect::<Result<_, _>>()?;
     let targets = memories.iter().map(|memory| memory.target(width, height)).collect::<Result<_, _>>()?;
     Ok((targets, memories))
 }
@@ -119,6 +128,8 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
     let (inbox, context) = (Inbox, super::wgl::make_context()?);
     #[cfg(windows)]
     let _ = service;
+    #[cfg(target_os = "linux")]
+    let (inbox, context) = (Inbox::check_in(service)?, super::egl::make_context()?);
     let knobs = Knobs::read();
     let mut plugin: Option<Plugin> = None;
     let mut frames: Option<Frames> = None;

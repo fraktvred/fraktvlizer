@@ -1411,6 +1411,7 @@ dependencies = [
  "ash",
  "gltf",
  "image",
+ "libc",
  "libloading 0.8.9",
  "lyon_tessellation",
  "mach2 0.6.0",

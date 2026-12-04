@@ -1,7 +1,8 @@
 //! The helper's OpenGL: the few calls the helper itself makes, on the context plugins draw with.
 //! On macOS that is a 4.1 core context (CGL), what FFGL 2 plugins are written against, and OpenGL
-//! binds an IOSurface only as a rectangle texture; on Windows a compatibility context (`wgl.rs`) and
-//! the shared pictures are 2D textures over memory Vulkan exported (`Target::memory`). Plugins sample
+//! binds an IOSurface only as a rectangle texture; on Windows and Linux a compatibility context
+//! (`wgl.rs`, `egl.rs`) and the shared pictures are 2D textures over memory Vulkan exported
+//! (`memory.rs`). Plugins sample
 //! `sampler2D`, so the input is blitted into a 2D texture and the plugin draws into a 2D one that is
 //! blitted back; both blits flip, as Metal's and Vulkan's rows run top down and OpenGL's bottom up
 //! (the spike, 2026-12-03, checked the plugin sees the picture upright).
@@ -31,9 +32,10 @@ const GL_COLOR_ATTACHMENT0: GLenum = 0x8CE0;
 const GL_FRAMEBUFFER_COMPLETE: GLenum = 0x8CD5;
 pub(super) const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 
-/// Declares OpenGL functions once for both systems: linked from the OpenGL framework on macOS; on
-/// Windows, where opengl32.dll exports only OpenGL 1.1, each is a pointer `load` asks the context for
-/// (one `load` per use of the macro, so a second list goes in a module of its own).
+/// Declares OpenGL functions once for every system: linked from the OpenGL framework on macOS; on
+/// Windows, where opengl32.dll exports only OpenGL 1.1, and on Linux, where the helper loads EGL at
+/// run time, each is a pointer `load` asks the context for (one `load` per use of the macro, so a
+/// second list goes in a module of its own).
 macro_rules! gl_functions {
     ($($(#[$meta:meta])* $vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)*) => {
         #[cfg(target_os = "macos")]
@@ -42,14 +44,14 @@ macro_rules! gl_functions {
             $($(#[$meta])* $vis fn $name($($arg: $ty),*) $(-> $ret)?;)*
         }
 
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         #[allow(non_upper_case_globals)]
         mod loaded {
             $(pub(super) static $name: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);)*
         }
 
         /// Finds every function of the list with `find` (null for one the context lacks).
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         pub(super) fn load(find: &dyn Fn(&std::ffi::CStr) -> usize) -> Result<(), String> {
             $(
                 let name = concat!(stringify!($name), "\0");
@@ -63,7 +65,7 @@ macro_rules! gl_functions {
         }
 
         $(
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             #[allow(non_snake_case)]
             $(#[$meta])*
             $vis unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
@@ -77,7 +79,7 @@ macro_rules! gl_functions {
         )*
     };
 }
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 pub(super) use gl_functions;
 
 gl_functions! {
@@ -228,8 +230,8 @@ impl Target {
         Target::onto(GL_TEXTURE_2D, texture)
     }
 
-    /// A new texture name, bound as a 2D texture, for `wgl.rs` to give storage.
-    #[cfg(windows)]
+    /// A new texture name, bound as a 2D texture, for `memory.rs` to give storage.
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn new_texture() -> GLuint {
         let mut texture = 0;
         // SAFETY: a context is current
@@ -241,7 +243,7 @@ impl Target {
     }
 
     /// Unbinds the 2D texture `new_texture` bound.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn unbind_texture() {
         // SAFETY: a context is current
         unsafe { glBindTexture(GL_TEXTURE_2D, 0) };

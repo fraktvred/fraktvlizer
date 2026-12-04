@@ -1,51 +1,75 @@
-//! The app's side of sharing pictures with a helper on Windows: Vulkan images of RGBA half floats,
-//! each in a dedicated allocation exported as an NT handle (`VK_KHR_external_memory_win32`, which
-//! wgpu turns on wherever the driver has it), made wgpu textures; the handles are duplicated into
-//! the helper's process and named in the `Surfaces` line (`Handover`), and its OpenGL takes them in
-//! (`wgl.rs`).
+//! The app's side of sharing pictures with a helper on Windows and Linux: Vulkan images of RGBA
+//! half floats, each in a dedicated allocation exported as an NT handle on Windows or a file
+//! descriptor on Linux (wgpu turns on VK_KHR_external_memory_win32 / _fd wherever the driver has
+//! them), made wgpu textures. On Windows the handles are duplicated into the helper's process and
+//! named in the `Surfaces` line (`Handover`); on Linux the descriptors go over a Unix socket
+//! (`fds.rs`). The helper's OpenGL takes them in (`memory.rs`).
 //!
 //! The frames are handed over as on macOS, by the CPU: the helper gets a frame only once the GPU
 //! finished the copy into it, and answers once `glFinish` returned, so no GPU semaphore is shared.
 //! shortcut: neither side tells the other an image's layout (wgpu keeps its own, OpenGL assumes
 //! one), which NVIDIA's drivers do not mind; share semaphores with layouts
-//! (OpenGL's EXT_semaphore_win32) if pictures come out garbled on AMD or Intel.
+//! (OpenGL's EXT_semaphore_win32 / _fd) if pictures come out garbled on AMD or Intel.
 use super::Handover;
 use crate::program::Child;
 use ash::vk;
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
 
-/// A name for helper `number` of this process (the helper is told it but needs none).
+#[cfg(target_os = "linux")]
+pub(super) use super::fds::service_name;
+
+#[cfg(windows)]
+const HANDLE_TYPE: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32;
+#[cfg(target_os = "linux")]
+const HANDLE_TYPE: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
+#[cfg(windows)]
+const EXTENSION: &std::ffi::CStr = ash::khr::external_memory_win32::NAME;
+#[cfg(target_os = "linux")]
+const EXTENSION: &std::ffi::CStr = ash::khr::external_memory_fd::NAME;
+
+/// A name for helper `number` of this process (the helper is told it but needs none on Windows).
+#[cfg(windows)]
 pub(super) fn service_name(number: u64) -> String {
     format!("fraktvlizer.ffgl.{}.{number}", std::process::id())
 }
 
 /// A handle this process owns, closed on drop.
-struct Owned(HANDLE);
+#[cfg(windows)]
+struct Owned(windows_sys::Win32::Foundation::HANDLE);
 
 // SAFETY: a kernel handle is a number any thread of the process may use
+#[cfg(windows)]
 unsafe impl Send for Owned {}
 
+#[cfg(windows)]
 impl Drop for Owned {
     fn drop(&mut self) {
         // SAFETY: the handle is this value's own
-        unsafe { CloseHandle(self.0) };
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 
-/// One picture both APIs see: a wgpu texture whose memory is also `memory`, an NT handle to it.
+#[cfg(target_os = "linux")]
+type Owned = std::os::fd::OwnedFd;
+
+/// One picture both APIs see: a wgpu texture whose memory is also `memory`, a handle to it.
 pub(super) struct Shared {
     pub texture: wgpu::Texture,
     memory: Owned,
     bytes: u64,
 }
 
-/// The helper's process, opened to duplicate handles into it.
+/// The way to the helper: its process, opened to duplicate handles into it (Windows), or the
+/// socket to it (Linux).
+#[cfg(windows)]
 pub(super) struct Outbox(Owned);
+#[cfg(target_os = "linux")]
+pub(super) use super::fds::Outbox;
 
-/// The way to the helper `child`: its process, opened to hand it handles.
+/// The way to the helper `child`, started under `service`.
+#[cfg(windows)]
 pub(super) fn outbox(_: &str, child: &Child, _: Duration) -> Result<Outbox, String> {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_DUP_HANDLE};
     let id = child.id().ok_or("the plugin's helper has already ended")?;
     // SAFETY: opening a process this one started, for duplicating handles only
     let process = unsafe { OpenProcess(PROCESS_DUP_HANDLE, 0, id) };
@@ -55,8 +79,17 @@ pub(super) fn outbox(_: &str, child: &Child, _: Duration) -> Result<Outbox, Stri
     Ok(Outbox(Owned(process)))
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn outbox(service: &str, child: &Child, within: Duration) -> Result<Outbox, String> {
+    let id = child.id().ok_or("the plugin's helper has already ended")?;
+    Outbox::look_up(service, id, within)
+}
+
 /// Duplicates each of `made`'s handles into the helper, for the `Surfaces` line.
+#[cfg(windows)]
 pub(super) fn hand_over(outbox: &Outbox, device: &wgpu::Device, made: &[Shared]) -> Result<Handover, String> {
+    use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut handles = Vec::with_capacity(made.len());
     for shared in made {
         let mut theirs: HANDLE = std::ptr::null_mut();
@@ -68,23 +101,59 @@ pub(super) fn hand_over(outbox: &Outbox, device: &wgpu::Device, made: &[Shared])
         }
         handles.push(theirs as usize as u64);
     }
-    Ok(Handover { handles, bytes: made.first().map_or(0, |shared| shared.bytes), gpu: luid(device) })
+    Ok(Handover { handles, bytes: made.first().map_or(0, |shared| shared.bytes), gpu: gpu(device) })
 }
 
-/// The GPU of wgpu's Vulkan device, as Windows names it (its LUID), where the driver says.
-fn luid(device: &wgpu::Device) -> Option<[u8; 8]> {
+/// Sends `made`'s descriptors to the helper in one message; the `Surfaces` line says their size.
+#[cfg(target_os = "linux")]
+pub(super) fn hand_over(outbox: &Outbox, device: &wgpu::Device, made: &[Shared]) -> Result<Handover, String> {
+    use std::os::fd::AsFd;
+    let fds: Vec<_> = made.iter().map(|shared| shared.memory.as_fd()).collect();
+    outbox.send(&fds)?;
+    Ok(Handover { handles: Vec::new(), bytes: made.first().map_or(0, |shared| shared.bytes), gpu: gpu(device) })
+}
+
+/// The GPU of wgpu's Vulkan device as the helper's OpenGL can name it too: its LUID on Windows, its
+/// UUID on Linux (`memory::same_gpu`). Empty where the driver does not say.
+fn gpu(device: &wgpu::Device) -> Vec<u8> {
     // SAFETY: reading the physical device's properties through wgpu's own instance; the ID
     // properties need Vulkan 1.1, asked for first
     unsafe {
-        let hal = device.as_hal::<wgpu::hal::api::Vulkan>()?;
+        let Some(hal) = device.as_hal::<wgpu::hal::api::Vulkan>() else { return Vec::new() };
         let shared = hal.shared_instance();
         if shared.instance_api_version() < vk::API_VERSION_1_1 {
-            return None;
+            return Vec::new();
         }
         let mut id = vk::PhysicalDeviceIDProperties::default();
         let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
         shared.raw_instance().get_physical_device_properties2(hal.raw_physical_device(), &mut properties);
-        (id.device_luid_valid == vk::TRUE).then_some(id.device_luid)
+        if cfg!(windows) {
+            if id.device_luid_valid == vk::TRUE { id.device_luid.to_vec() } else { Vec::new() }
+        } else {
+            id.device_uuid.to_vec()
+        }
+    }
+}
+
+/// The exported handle of `memory`, ours to close.
+///
+/// # Safety
+/// `memory` is an allocation of `device`, made exportable as `HANDLE_TYPE` and bound.
+unsafe fn export(instance: &ash::Instance, device: &ash::Device, memory: vk::DeviceMemory) -> Result<Owned, vk::Result> {
+    #[cfg(windows)]
+    {
+        let win32 = ash::khr::external_memory_win32::Device::new(instance, device);
+        let get = vk::MemoryGetWin32HandleInfoKHR::default().memory(memory).handle_type(HANDLE_TYPE);
+        // SAFETY: as the caller promises
+        unsafe { win32.get_memory_win32_handle(&get) }.map(|handle| Owned(handle as windows_sys::Win32::Foundation::HANDLE))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::FromRawFd;
+        let fd = ash::khr::external_memory_fd::Device::new(instance, device);
+        let get = vk::MemoryGetFdInfoKHR::default().memory(memory).handle_type(HANDLE_TYPE);
+        // SAFETY: as the caller promises; the descriptor Vulkan gives is a new one, ours
+        unsafe { fd.get_memory_fd(&get).map(|fd| Owned::from_raw_fd(fd)) }
     }
 }
 
@@ -112,12 +181,12 @@ pub(super) fn shared(device: &wgpu::Device, width: u32, height: u32) -> Result<S
     // which wgpu frees with the texture; the exported handle is kept and closed by `Shared`
     unsafe {
         let hal = device.as_hal::<wgpu::hal::api::Vulkan>().ok_or("FFGL plugins need wgpu on Vulkan")?;
-        if !hal.enabled_device_extensions().contains(&ash::khr::external_memory_win32::NAME) {
-            return Err("this GPU's Vulkan driver cannot share pictures with OpenGL (VK_KHR_external_memory_win32)".into());
+        if !hal.enabled_device_extensions().contains(&EXTENSION) {
+            return Err(format!("this GPU's Vulkan driver cannot share pictures with OpenGL ({})", EXTENSION.to_string_lossy()));
         }
         let raw = hal.raw_device();
         let instance = hal.shared_instance().raw_instance();
-        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
+        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(HANDLE_TYPE);
         let info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(vk::Format::R16G16B16A16_SFLOAT)
@@ -145,12 +214,12 @@ pub(super) fn shared(device: &wgpu::Device, width: u32, height: u32) -> Result<S
             raw.destroy_image(image, None);
             return Err("no GPU memory for a shared picture".into());
         };
-        let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
+        let mut export_info = vk::ExportMemoryAllocateInfo::default().handle_types(HANDLE_TYPE);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
         let allocate = vk::MemoryAllocateInfo::default()
             .allocation_size(needs.size)
             .memory_type_index(kind as u32)
-            .push_next(&mut export)
+            .push_next(&mut export_info)
             .push_next(&mut dedicated);
         let memory = match raw.allocate_memory(&allocate, None) {
             Ok(memory) => memory,
@@ -159,14 +228,9 @@ pub(super) fn shared(device: &wgpu::Device, width: u32, height: u32) -> Result<S
                 return Err(format!("no GPU memory for a shared picture ({e})"));
             }
         };
-        let exported = raw.bind_image_memory(image, memory, 0).and_then(|()| {
-            let win32 = ash::khr::external_memory_win32::Device::new(instance, raw);
-            let get =
-                vk::MemoryGetWin32HandleInfoKHR::default().memory(memory).handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
-            win32.get_memory_win32_handle(&get)
-        });
+        let exported = raw.bind_image_memory(image, memory, 0).and_then(|()| export(instance, raw, memory));
         let handle = match exported {
-            Ok(handle) => Owned(handle as HANDLE),
+            Ok(handle) => handle,
             Err(e) => {
                 raw.destroy_image(image, None);
                 raw.free_memory(memory, None);

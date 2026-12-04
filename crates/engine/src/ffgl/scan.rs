@@ -86,6 +86,12 @@ pub fn not_for_this_computer(path: &Path) -> Option<String> {
         }
         return not_for_this_windows(path);
     }
+    if cfg!(target_os = "linux") {
+        if system != "Linux" {
+            return Some(format!("A plugin for {system}, which cannot run on Linux"));
+        }
+        return not_for_this_linux(path);
+    }
     if !cfg!(target_os = "macos") {
         return Some("FFGL plugins do not run on this system yet".into());
     }
@@ -150,6 +156,44 @@ fn pe_machine(bytes: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes(bytes.get(at + 4..at + 6)?.try_into().ok()?))
 }
 
+/// Why the `.so` at `path` cannot run in this app, read from its ELF header; None when it can.
+fn not_for_this_linux(path: &Path) -> Option<String> {
+    let Ok(bytes) = read_head(path) else {
+        return Some("The plugin's file could not be read".into());
+    };
+    let Some((bits, machine)) = elf_machine(&bytes) else {
+        return Some("Not an FFGL plugin: not a Linux program library".into());
+    };
+    let here = if cfg!(target_arch = "aarch64") { ELF_ARM64 } else { ELF_X64 };
+    if bits == 64 && machine == here {
+        return None;
+    }
+    Some(match (bits, machine) {
+        (32, _) => "A 32-bit plugin, which cannot run in a 64-bit app: ask its maker for a 64-bit version".into(),
+        (_, ELF_X64) => "Built for Intel and AMD processors only".into(),
+        (_, ELF_ARM64) => "Built for Arm processors only".into(),
+        _ => "Built for another kind of processor".into(),
+    })
+}
+
+const ELF_X64: u16 = 0x3e;
+const ELF_ARM64: u16 = 0xb7;
+
+/// Whether an ELF file (a Linux `.so`) is 32- or 64-bit, and the processor it is built for (the
+/// header's machine at 18, little-endian as on every processor the app runs on); None for anything
+/// else.
+fn elf_machine(bytes: &[u8]) -> Option<(u8, u16)> {
+    if bytes.get(..4)? != b"\x7fELF" {
+        return None;
+    }
+    let bits = match bytes.get(4)? {
+        1 => 32,
+        2 => 64,
+        _ => return None,
+    };
+    Some((bits, u16::from_le_bytes(bytes.get(18..20)?.try_into().ok()?)))
+}
+
 /// The first bytes of `path`: enough for a Mach-O header and a fat header's slices.
 fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
@@ -198,7 +242,7 @@ pub fn scan(folders: &[PathBuf], known: &[Found]) -> Vec<Found> {
         .collect()
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn describe(path: &Path) -> Result<PluginInfo, String> {
     let helper = super::Helper::start(path)?;
     match helper.info.kind {
@@ -207,7 +251,7 @@ fn describe(path: &Path) -> Result<PluginInfo, String> {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn describe(_: &Path) -> Result<PluginInfo, String> {
     Err("FFGL plugins do not run on this system yet".into())
 }
@@ -246,6 +290,39 @@ mod tests {
         assert_eq!(pe_machine(&pe(PE_X86)), Some(PE_X86));
         assert_eq!(pe_machine(b"MZ"), None);
         assert_eq!(pe_machine(&[0xcf, 0xfa, 0xed, 0xfe]), None);
+    }
+
+    /// An ELF header's start: the magic, the class (1 for 32-bit, 2 for 64), little-endian, the
+    /// machine at 18.
+    fn elf(class: u8, machine: u16) -> Vec<u8> {
+        let mut bytes = vec![0; 64];
+        bytes[..4].copy_from_slice(b"\x7fELF");
+        bytes[4] = class;
+        bytes[5] = 1;
+        bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_linux_plugins_processor_is_read_from_its_header() {
+        assert_eq!(elf_machine(&elf(2, ELF_X64)), Some((64, ELF_X64)));
+        assert_eq!(elf_machine(&elf(1, 3)), Some((32, 3)));
+        assert_eq!(elf_machine(&pe(PE_X64)), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_32_bit_linux_plugin_says_so() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-ffgl-scan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Old.so"), elf(1, 3)).unwrap();
+        std::fs::write(dir.join("Win.dll"), pe(PE_X64)).unwrap();
+        let found = scan(std::slice::from_ref(&dir), &[]);
+        let whys: Vec<_> = found.iter().map(|found| (found.file(), found.info.clone().err().unwrap_or_default())).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(whys.len(), 2, "{whys:?}");
+        assert!(whys[0].0 == "Old.so" && whys[0].1.starts_with("A 32-bit plugin"), "{whys:?}");
+        assert!(whys[1].0 == "Win.dll" && whys[1].1.contains("for Windows"), "{whys:?}");
     }
 
     #[test]

@@ -15,10 +15,10 @@
 //! times running (user, 2026-12-04), when it says it failed, or when the helper ends (a crash).
 //!
 //! The shared pictures themselves are each system's (`share`: `metal.rs` on macOS, `vulkan.rs` on
-//! Windows); everything here is the same on both.
+//! Windows and Linux); everything here is the same on all three.
 #[cfg(target_os = "macos")]
 use super::metal as share;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use super::vulkan as share;
 use super::{FromHost, PluginInfo, SLOTS, ToHost};
 use crate::completion::Done;
