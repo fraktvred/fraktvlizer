@@ -23,6 +23,18 @@ pub fn fps_colour(fps: f32, target: u32, ok: Color32) -> Color32 {
 fn readout(ui: &mut Ui, text: &str, width: usize, colour: Color32) -> egui::Response {
     ui.add(egui::Label::new(egui::RichText::new(format!("{text:>width$}")).font(mono(11.0)).color(colour)).selectable(false))
 }
+/// The show's frame rates under an fps readout, on a click or a right-click.
+fn rate_menu(response: &egui::Response, show: &mut Show) {
+    let rates = |ui: &mut Ui, show: &mut Show| {
+        for fps in crate::deck::RATES {
+            if crate::menu::choice(ui, &fps.to_string(), "fps", fps == show.fps) {
+                show.fps = fps;
+            }
+        }
+    };
+    egui::Popup::menu(response).width(crate::menu::WIDTH).show(|ui| rates(ui, show));
+    crate::menu::context(response, |ui| rates(ui, show));
+}
 /// How long a MIDI or OSC light stays lit after a message.
 const LIGHT: f64 = 0.15;
 
@@ -166,7 +178,7 @@ fn status_text(ui: &mut Ui, text: &str, colour: Color32, hint: impl FnOnce() -> 
 }
 
 impl App {
-    pub(super) fn status_bar(&mut self, ui: &mut Ui, show: &Show, setup: &Setup) {
+    pub(super) fn status_bar(&mut self, ui: &mut Ui, show: &mut Show, setup: &Setup) {
         let now = self.start.elapsed().as_secs_f64();
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
@@ -279,7 +291,8 @@ impl App {
                         };
                         // padded like the other readouts, so the numbers don't jitter the bar
                         let text = format!("{text:>width$}", width = width - 4);
-                        crate::meta::Meta::new().keyed(&format!("Screen {}", index + 1), text, colour).show(ui).hint(ui, "fps");
+                        let response = crate::meta::Meta::new().keyed(&format!("Screen {}", index + 1), text, colour).show(ui);
+                        rate_menu(&response.interact(Sense::click()).hint(ui, "fps"), show);
                     }
                     if setup.show_mode {
                         ui.add(
@@ -301,7 +314,7 @@ impl App {
                     } else {
                         ("Out hidden".to_string(), MUTE)
                     };
-                    readout(ui, &text, width, colour).hint(ui, "fps");
+                    rate_menu(&readout(ui, &text, width, colour).interact(Sense::click()).hint(ui, "fps"), show);
                 }
                 let osc = format!("OSC :{}", self.osc_port);
                 match self.osc_refused() {

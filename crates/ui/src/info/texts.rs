@@ -524,7 +524,7 @@ pub const TEXTS: &[Text] = &[
         "Output frame rate",
         "Counts new pictures a second on each output against the show's rate: orange below 90 %, red below half.\n- *not sent* \
          the screen's Send to is Nowhere\n- *hidden* a window covers it",
-        &[],
+        &[("Click", "Frame rate")],
     ),
     ("chip", "Output is not the show", "The output shows something other than the show right now.", &[("Click", "Turn off")]),
     // Control
