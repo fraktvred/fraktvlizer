@@ -301,10 +301,16 @@ fn start_the_watchdog() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
         let _ = std::thread::Builder::new().name("watchdog".into()).spawn(|| {
+            let mut memory = crate::memory::Guard::default();
             loop {
                 let slept = Instant::now();
                 std::thread::sleep(LOOK_EVERY);
                 let held = slept.elapsed().saturating_sub(LOOK_EVERY);
+                match crate::memory::held().and_then(|bytes| memory.look(bytes)) {
+                    Some(crate::memory::Said::Warn(warning)) => crate::trail::warn_with_trail(warning),
+                    Some(crate::memory::Said::Note(note)) => crate::trail::note(note),
+                    None => {}
+                }
                 let watched: Vec<Arc<Entry>> = crate::lock(&WORKERS).iter().filter(|entry| entry.stuck_after.is_some()).cloned().collect();
                 for entry in watched {
                     let running = matches!(*crate::lock(&entry.state), State::Running);

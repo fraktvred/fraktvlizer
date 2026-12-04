@@ -25,6 +25,7 @@ pub mod hap;
 mod look;
 mod lowering;
 mod media;
+pub mod memory;
 mod mesh;
 mod mips;
 mod model;

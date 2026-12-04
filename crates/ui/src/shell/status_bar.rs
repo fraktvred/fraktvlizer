@@ -400,6 +400,16 @@ impl App {
                 ),
             });
         }
+        if let Some(bytes) = engine::memory::warned() {
+            problems.push((
+                format!(
+                    "The app holds {} of memory and grows: save and restart before the computer runs out \
+                     (crash.log in the settings folder has what it did)",
+                    engine::memory::gb(bytes)
+                ),
+                true,
+            ));
+        }
         problems.extend(self.gpu_problems.iter().cloned());
         let names = self.output.as_ref().map(|output| output.borrow().display_names().to_vec());
         for (index, screen) in setup.screens.iter().enumerate() {
