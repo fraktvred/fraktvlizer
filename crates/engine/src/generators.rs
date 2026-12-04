@@ -212,6 +212,8 @@ impl GeneratorDef {
             }
             // turn_so_far(u.p.z * 0.45)
             "Scope" => Some(params[2] * 0.45),
+            // Spin: u.q[0].x * 1.6 radians a beat
+            "Depth chrome" => Some(params[4] * 1.6),
             _ => None,
         }
     }
@@ -264,6 +266,8 @@ impl GeneratorDef {
             ("Depth trails", 6..=8) => Steps::names(&["Off", "On"]),
             ("Depth streaks", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth streaks", 7..=9) => Steps::names(&["Off", "On"]),
+            ("Depth chrome", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth chrome", 6..=8) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1725,6 +1729,31 @@ pub const GENERATORS: &[GeneratorDef] = &[
          Heavy on the GPU.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far* that turn into lines as they move.",
         wgsl: include_str!("generators/depth_streaks.wgsl"),
+    },
+    // Depth chrome (user, 2026-12-05: people chrome, like the Terminator, all shiny); values are guesses, untried
+    GeneratorDef {
+        name: "Depth chrome",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Smooth", 0.4),
+            ("Shine", 0.6),
+            ("Spin", 0.25),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Whoever an Azure Kinect depth camera sees between Near and Far (people on a dance floor) as polished \
+         chrome on black, liquid metal like the T-1000: rounded silver bodies mirroring a bright sky, a dark floor, a \
+         hard horizon line and softboxes that sweep across them. Black without a depth camera or with nobody in range. \
+         Near and Far in metres (0 to 6); Smooth how far the rounding reaches in from the outline, and how much of the \
+         camera's noise it smooths away; Shine 0 soft satin, 1 a hard mirror; Spin how fast the reflected room turns, \
+         0 still, 1 a quarter turn a beat; Colour 0 silver, up to 1 tinted neon metal by distance; Fill and Mirror \
+         place the depth as a Depth clip with the same values does; People on keeps only people, once the people \
+         finder runs. Heavy on the GPU.",
+        about: "Whoever an Azure Kinect sees between *Near* and *Far* as shiny liquid chrome.",
+        wgsl: include_str!("generators/depth_chrome.wgsl"),
     },
 ];
 

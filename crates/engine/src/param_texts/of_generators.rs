@@ -179,6 +179,20 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Depth chrome",
+        &[
+            "The nearest distance turned to chrome, in metres.",
+            "The farthest turned to chrome; keep it short of the walls.",
+            "How round the bodies are; smooths the camera's noise.",
+            "0 soft satin, 1 a hard mirror.",
+            "How fast the reflected room turns; 0 still.",
+            "0 is silver; up tints the metal by distance.",
+            "On fills the screen, cutting the edges; Off shows it whole.",
+            "Mirrors the depth, so people see themselves as in a mirror.",
+            "On keeps only people: walls and tables stay dark.",
+        ],
+    ),
+    (
         "Depth streaks",
         &[
             "The nearest distance that makes dots, in metres.",

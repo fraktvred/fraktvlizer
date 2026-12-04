@@ -541,3 +541,52 @@ fn depth_streaks_draw_lines_along_a_move() {
     assert!(before == 0 && crossed > 50, "lines along the move: {before} before, {crossed} after");
     assert!(faded == 0 && none == 0, "faded {faded}, seeing nothing {none}");
 }
+
+/// Depth chrome: a body in range is drawn as metal, light and dark reflections across it (not one flat grey), the
+/// background black; a Kinect that sees nothing draws nothing.
+#[test]
+fn depth_chrome_shades_a_body_as_metal() {
+    // a round body 1 m away in the middle of a 32 × 16 depth picture, its middle a little nearer
+    let round: Vec<u16> = (0..32 * 16)
+        .map(|i| {
+            let (x, y) = ((i % 32) as f32 - 15.5, ((i / 32) as f32 - 7.5) * 2.0);
+            let r = (x * x + y * y).sqrt();
+            if r < 10.0 { 1000 - (100.0 * (1.0 - r / 10.0)) as u16 } else { 0 }
+        })
+        .collect();
+    engine::put_test_depth((32, 16), &round, Some("test kinect for chrome"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for chrome"));
+    let pixels = |device: &str, name: &str| {
+        let mut clip = Clip::new("Depth chrome");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[7] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Chrome", 1) }];
+        let chrome = Show { width: 1280, height: 720, ..show(layers) };
+        let (device, queue) = gpu();
+        let mut e = Engine::new(device, queue, 1280, 720);
+        for frame in 0..20 {
+            let seconds = frame as f32 / 30.0;
+            e.render(&chrome, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("chrome {name}.png")), &pixels);
+        }
+        pixels
+    };
+    let body = pixels("test kinect for chrome", "body");
+    let (width, height) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+    let at = |x: usize, y: usize| body[(y * width + x) * 4] as u32;
+    let corner = at(2, 2);
+    // the body's grey along a row through its middle: a mirror shows bright and dark, a flat shade would not
+    let row: Vec<u32> = (width * 3 / 10..width * 7 / 10).map(|x| at(x, height / 2)).collect();
+    let (dark, bright) = (*row.iter().min().unwrap(), *row.iter().max().unwrap());
+    let none = pixels("test kinect seeing nothing for chrome", "seeing nothing").chunks(4).filter(|p| p[0] > 10).count();
+    println!("chrome: corner {corner}, across the body {dark} to {bright}; {none} lit seeing nothing");
+    assert!(corner == 0, "black off the body: {corner}");
+    assert!(bright > 150 && bright - dark > 60, "reflections across the body: {dark} to {bright}");
+    assert_eq!(none, 0, "seeing nothing");
+}
