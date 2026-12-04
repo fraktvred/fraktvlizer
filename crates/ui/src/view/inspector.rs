@@ -42,6 +42,45 @@ pub(crate) fn mappable(response: &egui::Response, target: Target, spots: &mut Ve
     });
 }
 
+/// The camera or Kinect `device` that something reading `feed` draws from: the default, or one found. Listed
+/// only while open: `cameras` as ffmpeg found them (None: still looking), Kinects by USB, which opens none.
+/// Only devices that can give `feed` are offered.
+pub(crate) fn device_menu(
+    ui: &mut Ui,
+    feed: engine::Feed,
+    device: &mut Option<String>,
+    cameras: Option<Vec<String>>,
+    width: f32,
+) -> egui::Response {
+    let kinect = !matches!(feed, engine::Feed::Camera);
+    let (label, default) = if kinect { ("Kinect", "First Kinect") } else { ("Camera", "Camera in Settings") };
+    let current = device.clone().unwrap_or_else(|| default.into());
+    let mut chosen = None;
+    let response = crate::widgets::picker(ui, label, &current, width, |ui| {
+        if crate::menu::choice(ui, default, "", device.is_none()) {
+            chosen = Some(None);
+        }
+        let found = if kinect { Some(engine::kinects()) } else { cameras };
+        match found {
+            None => crate::menu::disabled(ui, "Looking…", "", "ffmpeg is listing the cameras."),
+            Some(names) if names.is_empty() => {
+                crate::menu::disabled(ui, &format!("No {} found", label.to_lowercase()), "", "None is connected.")
+            }
+            Some(names) => {
+                for name in names {
+                    if crate::menu::choice(ui, &name, "", device.as_ref() == Some(&name)) {
+                        chosen = Some(Some(name));
+                    }
+                }
+            }
+        }
+    });
+    if let Some(name) = chosen {
+        *device = name;
+    }
+    response
+}
+
 /// An effect chain: each effect in a card (drag the grip to reorder, the dot turns it on and off),
 /// then "+ Add effect". `target` names a parameter for mapping.
 #[allow(clippy::too_many_arguments)]
@@ -93,6 +132,9 @@ pub(crate) fn chain(
                             effect.params.push(engine::Param::new(*default));
                         }
                         let def = EFFECTS.iter().find(|def| def.name == effect.kind);
+                        if def.is_some_and(|def| def.reads_depth()) {
+                            device_menu(ui, engine::Feed::Depth, &mut effect.device, None, inner);
+                        }
                         let live: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
                         for (p, (param_ref, (name, default))) in effect.params.iter_mut().zip(defaults).enumerate() {
                             let about = crate::params::about_value(&effect.kind, p, engine::about(&effect.kind));
@@ -231,39 +273,12 @@ impl App {
         }
     }
 
-    /// The camera or Kinect a Live clip of `feed` (or the 3D depth camera) plays: the default, or one
-    /// found. Listed only while open: cameras by ffmpeg on a thread (`look_for_cameras`, asked again at
-    /// each click), Kinects by USB, which opens none. Only devices that can give `feed` are offered.
+    /// `device_menu` for a Live clip, the 3D depth camera or a patch's Camera node, the cameras listed by ffmpeg
+    /// on a thread (`look_for_cameras`, asked again at each click).
     pub(crate) fn device_picker(&mut self, ui: &mut Ui, feed: engine::Feed, device: &mut Option<String>, width: f32) {
-        let kinect = !matches!(feed, engine::Feed::Camera);
-        let (label, default) = if kinect { ("Kinect", "First Kinect") } else { ("Camera", "Camera in Settings") };
-        let current = device.clone().unwrap_or_else(|| default.into());
-        let cameras = (!kinect).then(|| engine::lock(&self.cameras).clone()).flatten();
-        let mut chosen = None;
-        let response = crate::widgets::picker(ui, label, &current, width, |ui| {
-            if crate::menu::choice(ui, default, "", device.is_none()) {
-                chosen = Some(None);
-            }
-            let found = if kinect { Some(engine::kinects()) } else { cameras };
-            match found {
-                None => crate::menu::disabled(ui, "Looking…", "", "ffmpeg is listing the cameras."),
-                Some(names) if names.is_empty() => {
-                    crate::menu::disabled(ui, &format!("No {} found", label.to_lowercase()), "", "None is connected.")
-                }
-                Some(names) => {
-                    for name in names {
-                        if crate::menu::choice(ui, &name, "", device.as_ref() == Some(&name)) {
-                            chosen = Some(Some(name));
-                        }
-                    }
-                }
-            }
-        });
-        if response.clicked() && !kinect {
+        let cameras = engine::lock(&self.cameras).clone();
+        if device_menu(ui, feed, device, cameras, width).clicked() && matches!(feed, engine::Feed::Camera) {
             self.look_for_cameras();
-        }
-        if let Some(name) = chosen {
-            *device = name;
         }
     }
 

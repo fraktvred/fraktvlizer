@@ -243,7 +243,7 @@ impl Engine {
                     // a source is always a picture's first pass, where no effect is: its level keeps the keys apart
                     wanted[0].push((plan, level, (*slot, level, *generator)));
                 }
-                if let Step::Effect(effect, None) = step {
+                if let Step::Effect(effect, None, _) = step {
                     match EFFECTS[*effect].memory() {
                         Memory::None => {}
                         Memory::Output => wanted[0].push((plan, level, (*slot, level, *effect))),

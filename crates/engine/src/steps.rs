@@ -10,8 +10,9 @@ use super::*;
 pub(crate) enum Step {
     /// A generator, with the frames it keeps if it reads its own last one (`GeneratorDef::memory`).
     Generator(usize, Option<FramesKey>),
-    /// A patch, with what its nodes that keep frames copy into them this render (empty in pictures, as one shader).
-    Patch(u64, Vec<PatchRemember>),
+    /// A patch, with what its nodes that keep frames copy into them this render (empty in pictures, as one shader),
+    /// and the camera its Camera node shows (None: the one Settings chose).
+    Patch(u64, Vec<PatchRemember>, Option<String>),
     /// A source step (an image, a clear for nothing to show) drawn into a layer of the next patch's media
     /// (`Patch::media_layers`) instead of the layer so far.
     IntoMedia(Box<Step>, usize),
@@ -27,8 +28,9 @@ pub(crate) enum Step {
     Camera(crate::Feed, Option<String>),
     /// A 3D clip: the picture its mesh pass drew this frame, by the pass's place (`three/draw.rs`).
     Object(usize),
-    /// An effect, with the frames it keeps if it reads earlier ones.
-    Effect(usize, Option<FramesKey>),
+    /// An effect, with the frames it keeps if it reads earlier ones, and the Kinect it reads the depth of
+    /// (`EffectDef::reads_depth`; None: the first).
+    Effect(usize, Option<FramesKey>, Option<String>),
     /// A run of point-wise effects drawn as one pass (`fused.rs`): its pipeline's key and the effects, in order.
     Fused(u64, Vec<usize>),
     /// Copy the layer so far into a layer of an effect's frames.
@@ -66,7 +68,7 @@ impl Step {
             Step::Text(_) => "Text".into(),
             Step::Camera(feed, _) => feed.name().into(),
             Step::Object(_) => "3D".into(),
-            Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
+            Step::Effect(index, ..) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
             Step::Remember((_, GENERATOR_PLACE, index), _) => format!("Keep frame for {}", GENERATORS[*index].name),
             Step::Remember((_, _, index), _) => format!("Keep frame for {}", EFFECTS[*index].name),
@@ -258,8 +260,9 @@ impl Engine {
             if remember {
                 graph = self.patch_keeping_frames(slot, graph);
             }
-            if patch.nodes.iter().any(|node| node.kind == crate::CAMERA_NODE) {
-                self.update_feed(crate::Feed::Camera, None, None);
+            let camera = patch.nodes.iter().find(|node| node.kind == crate::CAMERA_NODE).map(|node| node.device.clone());
+            if let Some(camera) = &camera {
+                self.update_feed(crate::Feed::Camera, None, camera.as_deref());
             }
             if remember {
                 // a Video node follows the clip's own play state: its launch, hold and retrigger
@@ -272,7 +275,7 @@ impl Engine {
             if remember {
                 self.patch_way_steps(graph, patch, values, signals);
             }
-            self.step(Step::Patch(graph, remembers), values);
+            self.step(Step::Patch(graph, remembers, camera.flatten()), values);
         } else {
             // a show file can name a generator or effect this build does not have: draw nothing for it
             let Some(generator) = GENERATORS.iter().position(|def| def.name == clip.generator) else { return false };
@@ -349,8 +352,9 @@ impl Engine {
         if !self.pipelines.ready(Key::Effect(index)) {
             return;
         }
+        let kinect = EFFECTS[index].reads_depth().then(|| effect.device.clone()).flatten();
         if EFFECTS[index].reads_depth() {
-            self.update_feed(crate::Feed::Depth, None, None);
+            self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
         }
         // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
         let mut all = [0.0; 12];
@@ -372,12 +376,12 @@ impl Engine {
             let key = (chain, place, index);
             self.carry_into_fade(key);
             let values = self.trace_values(key, values, &all);
-            self.step(Step::Effect(index, Some(key)), values);
+            self.step(Step::Effect(index, Some(key), kinect), values);
             return;
         }
         // without `at` (a picture) a motion effect's frames are `render_pictures`'s to set
         let Some((chain, place)) = at.filter(|_| memory != Memory::None) else {
-            self.step(Step::Effect(index, None), values);
+            self.step(Step::Effect(index, None, kinect), values);
             return;
         };
         let key = (chain, place, index);
@@ -392,9 +396,9 @@ impl Engine {
         // the output after, so `prev` is the effect's own last frame
         if memory == Memory::Input {
             self.step(Step::Remember(key, next), self.frame);
-            self.step(Step::Effect(index, Some(key)), values.frames((kept + 1).min(count), next));
+            self.step(Step::Effect(index, Some(key), kinect), values.frames((kept + 1).min(count), next));
         } else {
-            self.step(Step::Effect(index, Some(key)), values.frames(kept, newest));
+            self.step(Step::Effect(index, Some(key), kinect), values.frames(kept, newest));
             self.step(Step::Remember(key, next), self.frame);
         }
     }

@@ -42,7 +42,7 @@ impl Engine {
             // each other's reads (White rush took 807 ms a picture and froze the app, 2026-12-02): the slot keeps the
             // graph it last drew in passes meanwhile, and one that has none waits
             let mut waits = false;
-            if let (Some(Step::Patch(graph, _)), Some(patch)) = (steps.first_mut(), &clip.patch) {
+            if let (Some(Step::Patch(graph, ..)), Some(patch)) = (steps.first_mut(), &clip.patch) {
                 if self.split_pending(*graph, patch) {
                     match self.picture_split.get(slot).filter(|had| self.patch_split.contains_key(had)) {
                         Some(had) => *graph = *had,
@@ -89,12 +89,12 @@ impl Engine {
                 // over the ring's cell, so RGB delay's later frames read a black corner (red tiles)
                 // (a Scope trace's phosphor too, which is at the engine's size)
                 let keeps_frames = steps.iter().any(
-                    |step| matches!(step, Step::Effect(effect, _) if EFFECTS[*effect].memory() != Memory::None || trace::is_trace(*effect)),
+                    |step| matches!(step, Step::Effect(effect, ..) if EFFECTS[*effect].memory() != Memory::None || trace::is_trace(*effect)),
                 );
                 let half = self.objects_at_half && matches!(steps.first(), Some(Step::Object(_))) && !keeps_frames;
                 (0..steps.len())
                     .map(|level| {
-                        let keeps_input = matches!(steps.get(level + 1), Some(Step::Effect(effect, _))
+                        let keeps_input = matches!(steps.get(level + 1), Some(Step::Effect(effect, ..))
                             if matches!(EFFECTS[*effect].memory(), Memory::Input));
                         let scale = self.step_scale(&steps[level], None);
                         if keeps_input {
@@ -125,7 +125,7 @@ impl Engine {
         let splits: Vec<Option<(u64, usize)>> = plans
             .iter()
             .map(|(_, steps, _, _)| match steps.first() {
-                Some(Step::Patch(graph, _)) => self.patch_split.get(graph).map(|count| (*graph, *count)),
+                Some(Step::Patch(graph, ..)) => self.patch_split.get(graph).map(|count| (*graph, *count)),
                 _ => None,
             })
             .collect();
@@ -166,7 +166,7 @@ impl Engine {
                     // a Scope trace's copy and pen go before the level's pass, from the picture the level reads, as on the output
                     let mut phosphors: Vec<Option<wgpu::BindGroup>> = vec![None; plans.len()];
                     for (index, (_, steps, first, _)) in plans.iter().enumerate() {
-                        if let Some(Step::Effect(effect, Some(key))) = steps.get(level)
+                        if let Some(Step::Effect(effect, Some(key), _)) = steps.get(level)
                             && trace::is_trace(*effect)
                         {
                             phosphors[index] = self.feed_trace(&mut encoder, key, &offset(first + level), &textures[1 - level % 2].1, None);
@@ -191,7 +191,10 @@ impl Engine {
                             }
                             // drawn after this pass, through its passes (below)
                             Some(Step::Patch(..)) if splits[index].is_some() => continue,
-                            Some(Step::Patch(key, _)) => (self.pipelines.get(Key::Patch(*key)), Some(&self.camera.2), Some(&self.glyphs)),
+                            Some(Step::Patch(key, _, camera)) => {
+                                let camera = self.feed_bind(crate::Feed::Camera, camera.as_deref());
+                                (self.pipelines.get(Key::Patch(*key)), Some(camera), Some(&self.glyphs))
+                            }
                             Some(Step::Camera(feed, which)) => {
                                 (self.feed_pipeline(*feed), Some(self.feed_bind(*feed, which.as_deref())), None)
                             }
@@ -201,11 +204,11 @@ impl Engine {
                                 Some((text, _)) => (&self.text_pipeline, Some(text), None),
                                 None => continue,
                             },
-                            Some(Step::Effect(effect, Some(_))) if trace::is_trace(*effect) => match &phosphors[index] {
+                            Some(Step::Effect(effect, Some(_), _)) if trace::is_trace(*effect) => match &phosphors[index] {
                                 Some(phosphor) => (self.trace_show(), Some(&textures[1 - level % 2].1), Some(phosphor)),
                                 None => continue,
                             },
-                            Some(Step::Effect(effect, _)) => {
+                            Some(Step::Effect(effect, _, kinect)) => {
                                 let ring = match EFFECTS[*effect].memory() {
                                     Memory::None => None,
                                     Memory::Output => self.picture_rings[0].as_ref(),
@@ -213,7 +216,7 @@ impl Engine {
                                 };
                                 // a Depth mask's group 2 is the depth picture (`EffectDef::reads_depth`)
                                 let group_2 = match EFFECTS[*effect].reads_depth() {
-                                    true => Some(self.feed_bind(crate::Feed::Depth, None)),
+                                    true => Some(self.feed_bind(crate::Feed::Depth, kinect.as_deref())),
                                     false => ring.map(|ring| &ring.bind),
                                 };
                                 (self.pipelines.get(Key::Effect(*effect)), Some(&textures[1 - level % 2].1), group_2)
@@ -299,7 +302,7 @@ impl Engine {
     ) {
         let (width, height) = (self.size.0 as f32, self.size.1 as f32);
         for (index, (_, steps, first, _)) in plans.iter().enumerate() {
-            let (Some(Step::Patch(..)), Some((graph, count))) = (steps.get(level), splits[index]) else { continue };
+            let (Some(Step::Patch(_, _, camera)), Some((graph, count))) = (steps.get(level), splits[index]) else { continue };
             let offset = [((base + first + level) as u64 * self.uniform_stride) as u32];
             for at in 0..=count {
                 let label = || if at < count { format!("Picture patch pass {}", at + 1) } else { "Picture patch".into() };
@@ -316,7 +319,7 @@ impl Engine {
                 }
                 drawing.set_pipeline(self.pipelines.get(key));
                 drawing.set_bind_group(0, &self.uniform.1, &offset);
-                drawing.set_bind_group(1, &self.camera.2, &[]);
+                drawing.set_bind_group(1, self.feed_bind(crate::Feed::Camera, camera.as_deref()), &[]);
                 drawing.set_bind_group(2, &self.glyphs, &[]);
                 drawing.set_bind_group(3, &targets.reads[at], &[]);
                 drawing.draw(0..3, 0..1);

@@ -15,6 +15,8 @@ use crate::frame::Mode;
 
 const VENDOR: u16 = 0x045E;
 const DEPTH_PRODUCT: u16 = 0x097C;
+/// The colour camera, a UVC webcam the system drives; it carries the depth camera's serial number.
+const COLOUR_PRODUCT: u16 = 0x097D;
 const INTERFACE: u8 = 0;
 const COMMAND_OUT: u8 = 0x02;
 const COMMAND_IN: u8 = 0x81;
@@ -67,16 +69,61 @@ pub struct Kinect {
     streaming: Option<Mode>,
 }
 
+/// The serial numbers of the Kinect parts with `product` plugged in, without opening them.
+fn serials_of(product: u16) -> Vec<String> {
+    let Ok(list) = nusb::list_devices().wait() else { return Vec::new() };
+    list.filter(|d| d.vendor_id() == VENDOR && d.product_id() == product)
+        .map(|d| d.serial_number().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// The first video node under the USB device at sysfs path `device`: a UVC camera's picture, the next
+/// node being its metadata.
+#[cfg(target_os = "linux")]
+fn video_node(device: &std::path::Path) -> Option<String> {
+    let device = device.canonicalize().ok()?;
+    let mut nodes: Vec<String> = std::fs::read_dir("/sys/class/video4linux")
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().join("device").canonicalize().is_ok_and(|path| path.starts_with(&device)))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    // video10 after video9
+    nodes.sort_by_key(|name| (name.len(), name.clone()));
+    nodes.first().map(|name| format!("/dev/{name}"))
+}
+
 impl Kinect {
     /// The serial numbers of the depth cameras plugged in, without opening them, in the system's order.
     /// shortcut: a Kinect whose serial the system did not read at enumeration (Windows can leave it to
     /// a request) is listed as "" and only opened as the first; ask the opened device for its serial
     /// string if two Kinects show up so on Windows.
     pub fn serials() -> Vec<String> {
-        let Ok(list) = nusb::list_devices().wait() else { return Vec::new() };
-        list.filter(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT)
-            .map(|d| d.serial_number().unwrap_or_default().to_string())
-            .collect()
+        serials_of(DEPTH_PRODUCT)
+    }
+
+    /// The serial numbers of the Kinects whose colour cameras are plugged in, as `serials`.
+    pub fn colour_serials() -> Vec<String> {
+        serials_of(COLOUR_PRODUCT)
+    }
+
+    /// The colour camera of the Kinect with serial number `serial`, as ffmpeg's camera input names it on
+    /// this system: AVFoundation's unique ID (its USB location and ids) on macOS, its first /dev/video
+    /// node on Linux. None where it is not plugged in.
+    /// shortcut: None on Windows, where the camera is then opened by name, which both Kinects share;
+    /// DirectShow's alternative name (the device path) would tell them apart when two run there.
+    pub fn colour_camera(serial: &str) -> Option<String> {
+        let mut list = nusb::list_devices().wait().ok()?;
+        let info = list.find(|d| d.vendor_id() == VENDOR && d.product_id() == COLOUR_PRODUCT && d.serial_number() == Some(serial))?;
+        #[cfg(target_os = "macos")]
+        return Some(format!("0x{:x}{VENDOR:04x}{COLOUR_PRODUCT:04x}", info.location_id()));
+        #[cfg(target_os = "linux")]
+        return video_node(info.sysfs_path());
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            let _ = info;
+            None
+        }
     }
 
     /// Opens the depth camera with serial number `serial`, or the first attached for None.
@@ -221,5 +268,22 @@ impl Kinect {
 impl Drop for Kinect {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// With a Kinect plugged in: its colour camera is found by the depth camera's serial, without opening
+    /// either. Run alone with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "needs an Azure Kinect"]
+    fn the_colour_camera_is_found_by_serial() {
+        let serial = super::Kinect::serials().into_iter().next().expect("a Kinect is plugged in");
+        assert!(super::Kinect::colour_serials().contains(&serial), "its colour camera carries the depth camera's serial");
+        let camera = super::Kinect::colour_camera(&serial);
+        println!("colour camera of {serial}: {camera:?}");
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            assert!(camera.is_some());
+        }
     }
 }

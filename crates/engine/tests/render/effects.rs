@@ -102,7 +102,7 @@ fn effects_chain_clip_first_then_layer() {
     near(centre(&mut e, vec![grey.clone()]), 128);
     grey.effects[0].params[0].value = 0.5; // half inverted black: 0.5, at half opacity
     near(centre(&mut e, vec![grey.clone()]), 64);
-    grey.effects.push(Effect { kind: "No such effect".into(), params: vec![], enabled: true, colours: vec![] }); // skipped
+    grey.effects.push(Effect { kind: "No such effect".into(), params: vec![], enabled: true, colours: vec![], device: None }); // skipped
     near(centre(&mut e, vec![grey]), 64);
     for def in EFFECTS {
         // an invalid shader panics inside wgpu; twice, so an effect that reads earlier frames reads one

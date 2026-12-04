@@ -348,7 +348,7 @@ impl Engine {
             }
             // a patch's group 3 comes from its size's targets in passes or not, since they hold its media too
             if pass.what == What::Step
-                && let Step::Patch(graph, _) = &plan.steps[pass.step].0
+                && let Step::Patch(graph, ..) = &plan.steps[pass.step].0
             {
                 let count = self.patch_split.get(graph).copied().unwrap_or(0);
                 self.patch_targets_for(pass.size, count, 0);
@@ -392,7 +392,9 @@ impl Engine {
                 }
                 // a patch drawn in passes: each of its pass nodes into a texture first, at the patch's size
                 What::PatchPass(index) => {
-                    let Step::Patch(graph, remembers) = &plan.steps[pass.step].0 else { unreachable!("lay_out makes these for a patch") };
+                    let Step::Patch(graph, remembers, camera) = &plan.steps[pass.step].0 else {
+                        unreachable!("lay_out makes these for a patch")
+                    };
                     // a node keeping frames reads its ring: a group 3 of its own, made each frame, since the ring is
                     // the slot's and the pass textures are remade when a patch with more passes comes
                     let own = remembers.iter().find(|remember| remember.pass == index).map(|remember| {
@@ -402,7 +404,7 @@ impl Engine {
                     let mut drawing = begin_over(encoder, self.view_at(pass.into), writes);
                     drawing.set_pipeline(self.pipelines.get(Key::PatchPass(*graph, index)));
                     drawing.set_bind_group(0, &self.uniform.1, &offset);
-                    drawing.set_bind_group(1, &self.camera.2, &[]);
+                    drawing.set_bind_group(1, self.feed_bind(crate::Feed::Camera, camera.as_deref()), &[]);
                     drawing.set_bind_group(2, &self.glyphs, &[]);
                     drawing.set_bind_group(3, own.as_ref().unwrap_or(&self.patch_targets[&pass.size].reads[index]), &[]);
                     drawing.draw(0..3, 0..1);
@@ -426,7 +428,7 @@ impl Engine {
             };
             // chains of passes of their own: on the layer, from one scratch texture into the other; in a patch, from
             // the node's input into its pass
-            if let Step::Effect(effect, None) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }) = step
+            if let Step::Effect(effect, None, _) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }) = step
                 && is_chain(*effect)
             {
                 let from = pass.from.expect("a chain reads the picture so far");
@@ -445,7 +447,7 @@ impl Engine {
                 drawing.draw(0..3, 0..1);
                 continue;
             }
-            if let (Step::Effect(effect, Some(key)), Place::Scratch(into)) = (step, pass.into)
+            if let (Step::Effect(effect, Some(key), _), Place::Scratch(into)) = (step, pass.into)
                 && trace::is_trace(*effect)
             {
                 self.encode_trace(encoder, key, &offset, into, slot);
@@ -465,10 +467,10 @@ impl Engine {
                 }
                 Step::Image(_) => &self.image_pipeline,
                 Step::Text(_) => &self.text_pipeline,
-                Step::Patch(key, _) => self.patch_pipeline(*key),
+                Step::Patch(key, ..) => self.patch_pipeline(*key),
                 Step::Camera(feed, _) => self.feed_pipeline(*feed),
                 Step::Object(_) => &self.three.pipeline,
-                Step::Effect(effect, _) => self.pipelines.get(Key::Effect(*effect)),
+                Step::Effect(effect, ..) => self.pipelines.get(Key::Effect(*effect)),
                 Step::Fused(key, _) => self.pipelines.get(Key::Fused(*key)),
                 Step::Remember(..) => &self.three.remember,
                 Step::Composite(blend, _) => self.pipelines.composite(*blend),
@@ -494,8 +496,8 @@ impl Engine {
                 }
                 Step::Text(key) => Some(&self.texts[key].0),
                 Step::Object(index) => Some(self.three.picture(*index)),
-                // a patch's group 1 is the camera, at any size
-                Step::Patch(..) => Some(&self.camera.2),
+                // a patch's group 1 is its camera, at any size
+                Step::Patch(_, _, camera) => Some(self.feed_bind(crate::Feed::Camera, camera.as_deref())),
                 Step::Camera(feed, which) => Some(self.feed_bind(*feed, which.as_deref())),
                 Step::Effect(..) | Step::Fused(..) | Step::Transition | Step::Composite(..) => pass.from.map(|from| self.bind_at(from)),
                 _ => None,
@@ -525,7 +527,7 @@ impl Engine {
             {
                 drawing.set_bind_group(2, self.bind_of(*base), &[]);
             }
-            if let Step::Patch(graph, _) = step {
+            if let Step::Patch(graph, ..) = step {
                 // the output of a patch: the shader that samples its passes, or the whole patch as one, with its media
                 let count = self.patch_split.get(graph).copied().unwrap_or(0);
                 let reads = &self.patch_targets[&pass.size].reads[count];
@@ -542,13 +544,13 @@ impl Engine {
             if let Step::Transition = step {
                 drawing.set_bind_group(2, &self.fade.1, &[]);
             }
-            if let Step::Effect(_, Some(key)) | Step::Generator(_, Some(key)) = step {
+            if let Step::Effect(_, Some(key), _) | Step::Generator(_, Some(key)) = step {
                 drawing.set_bind_group(2, self.memory_bind(key), &[]);
             }
-            if let Step::Effect(effect, None) = step
+            if let Step::Effect(effect, None, kinect) = step
                 && EFFECTS[*effect].reads_depth()
             {
-                drawing.set_bind_group(2, self.feed_bind(crate::Feed::Depth, None), &[]);
+                drawing.set_bind_group(2, self.feed_bind(crate::Feed::Depth, kinect.as_deref()), &[]);
             }
             drawing.draw(0..3, 0..1);
             drop(drawing);
@@ -729,14 +731,14 @@ impl Engine {
             {
                 GENERATORS[*generator].heavy_scale()
             }
-            Step::Effect(effect, None) if self.heavy_at_half && EFFECTS[*effect].half_size() => 0.5,
+            Step::Effect(effect, None, _) if self.heavy_at_half && EFFECTS[*effect].half_size() => 0.5,
             _ => 1.0,
         };
         let lowers = match step {
             Step::Generator(_, None) | Step::Fused(..) => true,
             // a patch whose nodes keep frames is not, as a clip effect keeping them is not
-            Step::Patch(_, remembers) => remembers.is_empty(),
-            Step::Effect(effect, None) => !is_chain(*effect),
+            Step::Patch(_, remembers, _) => remembers.is_empty(),
+            Step::Effect(effect, None, _) => !is_chain(*effect),
             _ => false,
         };
         let lowered = layer.filter(|_| lowers).map_or(1.0, |layer| self.lowering.scale(layer));

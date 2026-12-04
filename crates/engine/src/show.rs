@@ -621,6 +621,10 @@ pub struct Effect {
     /// colour sliders choose from; empty keeps the built-in one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colours: Vec<crate::Colour>,
+    /// The Kinect, by serial number, an effect reading the depth draws from (`EffectDef::reads_depth`); None
+    /// is the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 fn on() -> bool {
@@ -639,6 +643,7 @@ impl Effect {
             params: def.params.iter().map(|(_, default)| Param::new(*default)).collect(),
             enabled: true,
             colours: Vec::new(),
+            device: None,
         })
     }
 

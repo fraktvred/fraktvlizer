@@ -28,8 +28,13 @@ impl Engine {
     /// (`clip_steps` runs them after the mesh, before the clip's own effects).
     pub(crate) fn post_effects(&self, id: u32) -> Vec<(u32, crate::Effect)> {
         let Some(object) = self.three.object(id) else { return Vec::new() };
-        let effect =
-            |child: &Child| crate::Effect { kind: child.kind.clone(), params: child.params.clone(), enabled: true, colours: Vec::new() };
+        let effect = |child: &Child| crate::Effect {
+            kind: child.kind.clone(),
+            params: child.params.clone(),
+            enabled: true,
+            colours: Vec::new(),
+            device: None,
+        };
         (object.children.iter())
             .filter(|child| child.enabled && kind_of(child) == Some(PresetKind::Post))
             .map(|child| (child.id, effect(child)))

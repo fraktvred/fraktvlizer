@@ -462,6 +462,43 @@ fn clips_draw_the_camera_and_kinect_they_name() {
     near(red_at_centre(on(Clip::camera(), "test camera blue")), 0);
     near(red_at_centre(on(Clip::infrared(), "test kinect bright")), 255);
     near(red_at_centre(on(Clip::infrared(), "test kinect dark")), 0);
+    // a patch's Camera node, by the camera it names
+    let camera_patch = |device: &str| {
+        let mut patch = Patch::starter();
+        patch.nodes.retain(|node| node.kind == OUTPUT);
+        let node = patch.add(engine::CAMERA_NODE, [0.0; 2]);
+        patch.nodes.iter_mut().find(|n| n.id == node).unwrap().device = Some(device.into());
+        let output = patch.nodes[0].id;
+        patch.connect(node, output, 0);
+        Clip { patch: Some(patch), ..Clip::patch() }
+    };
+    near(red_at_centre(camera_patch("test camera red")), 255);
+    near(red_at_centre(camera_patch("test camera blue")), 0);
+}
+
+/// A Depth mask reads the Kinect it names: over white, a black layer stays where that Kinect sees something
+/// between Near and Far, and the white shows where another sees nothing.
+#[test]
+fn a_depth_mask_reads_the_kinect_it_names() {
+    engine::put_test_depth((2, 1), &[1000, 1000], Some("test kinect at one metre"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing"));
+    let mut e = engine();
+    let mut red_at_centre = |device: &str| {
+        let mut mask = Effect::new("Depth mask").unwrap();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        mask.params = vec![metres(0.5), metres(1.5), Param::new(0.0), Param::new(1.0), Param::new(0.0)];
+        mask.device = Some(device.into());
+        let solid = |level: f32, effects: Vec<Effect>| {
+            let mut clip = Clip::new("Solid");
+            clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+            clip.effects = effects;
+            Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+        };
+        e.render(&show(vec![solid(1.0, vec![]), solid(0.0, vec![mask])]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    near(red_at_centre("test kinect at one metre"), 0);
+    near(red_at_centre("test kinect seeing nothing"), 255);
 }
 
 /// A black layer with a Depth mask over white: black stays where something is between Near and

@@ -198,19 +198,36 @@ pub(crate) fn newest(device: Option<&str>) -> Option<Frame> {
     capture.frame.clone()
 }
 
-/// The camera's newest frame, starting it, while the camera chosen in Settings is an Azure Kinect's
-/// colour camera: the depth camera's cloud takes its colours from it (`depth.rs` `colour_of`); another
-/// camera's would land in the wrong places. None chosen is the system's first, asked of ffmpeg once.
-/// shortcut: told by the name AVFoundation and DirectShow give ("Azure Kinect 4K Camera"); on Linux a
-/// camera is a /dev path, so the cloud stays white there; read the V4L2 card name if that is wanted.
-pub(crate) fn kinect_colour() -> Option<Frame> {
-    static FIRST_IS_KINECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let chosen = crate::lock(&STATE).chosen.clone();
-    let kinect = match chosen {
-        Some(name) => name.contains("Azure Kinect"),
-        None => *FIRST_IS_KINECT.get_or_init(|| cameras().first().is_some_and(|name| name.contains("Azure Kinect"))),
-    };
-    if kinect { newest(None) } else { None }
+/// The name AVFoundation and DirectShow give every Azure Kinect's colour camera.
+const KINECT_CAMERA: &str = "Azure Kinect 4K Camera";
+
+/// How the colour camera of the Kinect with serial number `serial` is listed and named by clips: told
+/// apart by the serial, which it shares with the depth camera, and opened by `system_name`.
+fn kinect_camera(serial: &str) -> String {
+    format!("{KINECT_CAMERA} ({serial})")
+}
+
+/// The serial number in a name `kinect_camera` made.
+fn kinect_serial(name: &str) -> Option<&str> {
+    name.strip_prefix(KINECT_CAMERA)?.strip_prefix(" (")?.strip_suffix(')')
+}
+
+/// The camera `name` as ffmpeg's input knows it: a Kinect's colour camera by its system's own address
+/// (`kinect::Kinect::colour_camera`), any other camera by its name.
+fn system_name(name: Option<&str>) -> Result<Option<String>, String> {
+    let Some(serial) = name.and_then(kinect_serial) else { return Ok(name.map(String::from)) };
+    match kinect::Kinect::colour_camera(serial) {
+        Some(system) => Ok(Some(system)),
+        // the shortcut at `colour_camera`: by name, the first Kinect's
+        None if cfg!(windows) => Ok(Some(KINECT_CAMERA.into())),
+        None => Err(format!("The colour camera of the Azure Kinect {serial} is not plugged in")),
+    }
+}
+
+/// The newest frame of the colour camera of the Kinect with serial number `serial`, starting it: the
+/// depth camera's cloud takes its colours from it (`depth.rs` `colour_of`). None for "" (no serial read).
+pub(crate) fn kinect_colour(serial: &str) -> Option<Frame> {
+    if serial.is_empty() { None } else { newest(Some(&kinect_camera(serial))) }
 }
 
 /// Put `rgba` of `size` in as the newest frame of the camera `device` (None: the one Settings chose)
@@ -238,12 +255,17 @@ fn start_capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
     let stopped = name.clone();
     // run once: a stopped worker never runs it again
     let mut once = Some(move || {
+        let system = match system_name(name.as_deref()) {
+            Ok(system) => system,
+            Err(error) => return captured(&name, run, Err(error)),
+        };
+        let system = system.as_deref();
         // without a height asked for, the largest size at full rate: a camera's own pick is its largest, which can
         // be slow (an Azure Kinect's 4096 × 3072 at 15 fps), and every frame is scaled to `MAX_WIDTH` anyway
-        let size = height.map(|h| (h * 16 / 9, h)).or_else(|| largest_at_full_rate(name.as_deref()));
+        let size = height.map(|h| (h * 16 / 9, h)).or_else(|| largest_at_full_rate(system));
         // a size the camera refuses ends ffmpeg at once: then its own size
-        let result =
-            capture_frames(run, &name, size).or_else(|error| if size.is_some() { capture_frames(run, &name, None) } else { Err(error) });
+        let result = capture_frames(run, (&name, system), size)
+            .or_else(|error| if size.is_some() { capture_frames(run, (&name, system), None) } else { Err(error) });
         captured(&name, run, result);
     });
     crate::worker::named("camera", crate::worker::After::Stop)
@@ -272,12 +294,13 @@ fn captured(name: &Option<String>, run: u64, result: Result<(), String>) {
     });
 }
 
-/// Run ffmpeg on the camera `name` until nothing wants it, another size is asked for, or it ends.
-fn capture_frames(run: u64, name: &Option<String>, size: Option<(u32, u32)>) -> Result<(), String> {
+/// Run ffmpeg on the camera `name` (`system` to ffmpeg, `system_name`) until nothing wants it, another
+/// size is asked for, or it ends.
+fn capture_frames(run: u64, (name, system): (&Option<String>, Option<&str>), size: Option<(u32, u32)>) -> Result<(), String> {
     let mut command = program::command(Program::Ffmpeg);
     command
         .args(["-v", "error", "-nostdin"])
-        .args(input(name.as_deref(), size)?)
+        .args(input(system, size)?)
         // passthrough: at its own size a Mac camera (1552 × 1552, macOS 26) reports a rate of 1000k, and
         // ffmpeg's constant-rate output then repeated the first frame for ever
         .args(["-fps_mode", "passthrough"])
@@ -410,7 +433,18 @@ pub fn cameras() -> Vec<String> {
     else {
         return Vec::new();
     };
-    devices(&String::from_utf8_lossy(&out.stderr))
+    with_kinects(devices(&String::from_utf8_lossy(&out.stderr)), &kinect::Kinect::colour_serials())
+}
+
+/// `found` with the Kinects' colour cameras, which all share one name, listed once per Kinect by its
+/// `serials` (`kinect_camera`); as found while none has a serial to tell it by.
+fn with_kinects(found: Vec<String>, serials: &[String]) -> Vec<String> {
+    let serials: Vec<&String> = serials.iter().filter(|serial| !serial.is_empty()).collect();
+    let Some(at) = found.iter().position(|name| name == KINECT_CAMERA).filter(|_| !serials.is_empty()) else { return found };
+    let mut listed: Vec<String> = found.into_iter().filter(|name| name != KINECT_CAMERA).collect();
+    let at = at.min(listed.len());
+    listed.splice(at..at, serials.iter().map(|serial| kinect_camera(serial)));
+    listed
 }
 
 /// The video devices in ffmpeg's `-list_devices` log, AVFoundation's or DirectShow's.
@@ -477,6 +511,19 @@ fn read_pam(reader: &mut impl BufRead) -> Option<((u32, u32), Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two Kinects' colour cameras, one name to the system, are listed once each by serial in their place,
+    /// and their names give the serial back.
+    #[test]
+    fn kinect_colour_cameras_are_told_apart_by_serial() {
+        let found = vec!["FaceTime HD Camera".to_string(), KINECT_CAMERA.into(), KINECT_CAMERA.into(), "Capture screen 0".into()];
+        let listed = with_kinects(found.clone(), &["0001".into(), "0002".into()]);
+        assert_eq!(listed, ["FaceTime HD Camera", "Azure Kinect 4K Camera (0001)", "Azure Kinect 4K Camera (0002)", "Capture screen 0"]);
+        assert_eq!(kinect_serial(&listed[2]), Some("0002"));
+        assert_eq!(kinect_serial(KINECT_CAMERA), None);
+        // without a serial to tell them by, as found
+        assert_eq!(with_kinects(found.clone(), &["".into()]), found);
+    }
 
     /// AVFoundation's modes as an Azure Kinect's colour camera lists them (macOS 26), and DirectShow's.
     #[test]

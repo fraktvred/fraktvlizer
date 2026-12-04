@@ -358,8 +358,8 @@ fn stream_mode(
             let Some(depth) = read.unwrap_or_else(|| Some(depth.clone())) else {
                 return Err("The depth camera's frames could not be read back from the GPU".into());
             };
-            // the colour camera's newest picture, while the Camera source is this Kinect's (`kinect_colour`)
-            let colour_frame = colours_wanted.then(crate::camera::kinect_colour).flatten();
+            // this Kinect's own colour camera's newest picture (`kinect_colour`)
+            let colour_frame = colours_wanted.then(|| crate::camera::kinect_colour(key)).flatten();
             let colours = colour_frame.as_ref().and_then(|frame| colour_of(json, frame, &mut lens));
             let colours = colours.as_ref().map(|colour| colour as &dyn Fn([f32; 3]) -> Option<[f32; 3]>);
             let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, colours));
@@ -609,7 +609,7 @@ fn packed_one(share: f32, measured: bool) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
-    /// With a Kinect plugged in and its colour camera the system's first: what the colour camera sees at each
+    /// With a Kinect plugged in: what its colour camera sees at each
     /// depth pixel, with the depth's edges (a jump of 5% to a neighbour, or a reading beside none) in red,
     /// written as `registered.png` to `FRAKTVLIZER_SHOT`, beside the colour frame (`colour.png`). The red
     /// lines must hug the outlines in the colours, near and far: an offset the same everywhere is the 16:9
@@ -619,19 +619,21 @@ mod tests {
     fn the_colours_line_up_with_the_depth() {
         let dir = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_SHOT").expect("FRAKTVLIZER_SHOT"));
         let mode = super::WIDE;
-        let mut kinect = kinect::Kinect::open(None).unwrap();
+        let serial = super::stream_key(None);
+        let mut kinect = kinect::Kinect::open(Some(&serial)).unwrap();
         let json = kinect.calibration_json().unwrap();
         let block = kinect.start(mode, super::FPS).unwrap();
         let mut decoder = kinect::Decoder::new(mode, &block, &json).unwrap();
         let (width, height) = mode.size();
         let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
-        // the colour camera through the Camera source, as the cloud takes it
+        // its own colour camera, as the cloud takes it
         let start = std::time::Instant::now();
         let colour_frame = loop {
-            if let Some(frame) = crate::camera::kinect_colour() {
+            if let Some(frame) = crate::camera::kinect_colour(&serial) {
                 break frame;
             }
-            assert!(start.elapsed().as_secs() < 15, "no colour frame: {:?}", crate::camera::camera_error(None));
+            let name = format!("Azure Kinect 4K Camera ({serial})");
+            assert!(start.elapsed().as_secs() < 15, "no colour frame: {:?}", crate::camera::camera_error(Some(&name)));
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
         // a few frames in, so the temperature has settled
