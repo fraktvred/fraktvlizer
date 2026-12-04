@@ -647,29 +647,35 @@ fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
 /// The depth camera's picture (`depth.rs` `packed`) in group 2, for an effect that reads it
 /// (`EffectDef::reads_depth`), and `depth_at(uv, fill, mirror)` placed as a Depth clip with that
 /// Fill and Mirror places it: x the distance as a share of `DEPTH_RANGE_M`, y the share of the
-/// pixels around that were measured (1 inside a silhouette, 0 outside it).
-pub(crate) const DEPTH_READ: &str = concat!(
-    feed_place!(),
-    "
+/// pixels around that were measured (1 inside a silhouette, 0 outside it), z 1 where the people finder
+/// says a person stands (`person_in`; everywhere while it has no mask, so People falls back to Near / Far).
+pub(crate) fn depth_read() -> String {
+    concat!(
+        feed_place!(),
+        "
 @group(2) @binding(0) var depth_tex: texture_2d<f32>;
 @group(2) @binding(1) var depth_smp: sampler;
-fn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f {
+fn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
     let p = feed_place(uv, vec2f(textureDimensions(depth_tex)), fill, mirror);
     let c = select(vec4f(0.0), textureSampleLevel(depth_tex, depth_smp, p, 0.0), feed_shows(p));
-    return vec2f((c.r + c.g / 255.0) / max(c.b, 1e-4), c.b);
+    let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
+    return vec3f(depth, c.b, select(0.0, 1.0, person_in(c, depth)));
 }"
-);
+    )
+    .to_string()
+        + &crate::depth::people_wgsl()
+}
 
-/// `DEPTH_READ` for a simulation's step (`GeneratorDef::reads_depth`): in group 1, since its state is in group 2.
+/// `depth_read` for a simulation's step (`GeneratorDef::reads_depth`): in group 1, since its state is in group 2.
 pub(crate) fn depth_read_for_steps() -> String {
-    let read = DEPTH_READ.replace("@group(2)", "@group(1)");
-    assert_eq!(read.matches("@group(1)").count(), 2, "DEPTH_READ's bindings moved");
+    let read = depth_read().replace("@group(2)", "@group(1)");
+    assert_eq!(read.matches("@group(1)").count(), 2, "depth_read's bindings moved");
     read
 }
 
 /// `depth_at` in a patch, which binds no depth picture: nothing measured, so a Depth mask node passes
 /// its input on (a key effect in a patch draws its `fx` alone).
-pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f { return vec2f(0.0); }";
+pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec3f { return vec3f(0.0); }";
 
 /// A camera clip: `u.p` is Fill and Mirror (`CAMERA_PARAMS`).
 pub(crate) const CAMERA_FRAGMENT: &str = "

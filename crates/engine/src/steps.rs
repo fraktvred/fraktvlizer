@@ -314,6 +314,9 @@ impl Engine {
                 if GENERATORS[generator].reads_depth() {
                     self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
                 }
+                if GENERATORS[generator].people_value().is_some_and(|at| all[at] >= 0.5) {
+                    crate::depth::want_people(kinect.as_deref());
+                }
                 self.queue_sim(key, values, &all, remember, kinect);
                 self.step(Step::Generator(generator, Some(key)), values);
             } else if GENERATORS[generator].memory() && remember {

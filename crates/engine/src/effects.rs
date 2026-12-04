@@ -49,7 +49,7 @@ impl EffectDef {
         self.wgsl.contains("fn key(")
     }
 
-    /// It reads the depth camera (`depth_at` in its WGSL, `DEPTH_READ`): the depth picture is bound in group 2.
+    /// It reads the depth camera (`depth_at` in its WGSL, `depth_read`): the depth picture is bound in group 2.
     pub fn reads_depth(&self) -> bool {
         self.wgsl.contains("depth_at(")
     }

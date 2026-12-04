@@ -543,6 +543,84 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     assert!(gone < 0.5, "and is gone after its Life: {gone}");
 }
 
+/// With a Kinect plugged in and the people finder's model in `FRAKTVLIZER_MODELS`: Depth dust with People on for 60 s
+/// (the first load on a Mac compiles the model for CoreML, 30 to 50 s)
+/// at 1280×720, as the output draws it, printing the frames a second (the model shares the GPU) and what the finder
+/// says, and writing the last frame as `people.png` to `FRAKTVLIZER_SHOT`. Run alone, by name, with `--ignored
+/// --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3 and the people finder's model"]
+fn depth_dust_finds_people_on_a_real_kinect() {
+    engine::people::set_folder(std::env::var("FRAKTVLIZER_MODELS").expect("FRAKTVLIZER_MODELS").into());
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 4 m, the rest as it starts, Narrow's reach, People on
+    let values = [0.5 / 6.0, 4.0 / 6.0, 0.4, 0.5, 0.3, 0.0, 1.0, 1.0, 1.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    let dust =
+        Show { width: 1280, height: 720, ..show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]) };
+    let start = std::time::Instant::now();
+    let (mut frames, mut last_state) = (0, None);
+    while start.elapsed().as_secs_f32() < 60.0 {
+        let seconds = start.elapsed().as_secs_f32();
+        e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+        e.read_preview();
+        frames += 1;
+        let state = engine::people::state();
+        if last_state.as_ref() != Some(&state) {
+            println!("{seconds:.1} s: {state:?}");
+            last_state = Some(state);
+        }
+        if frames % 60 == 0 {
+            println!("{seconds:.1} s: {:.1} fps so far", frames as f32 / seconds);
+        }
+    }
+    println!("{frames} frames in 60 s: {:.1} fps; {:?}", frames as f32 / 60.0, engine::depth_error(None));
+    let dir = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_SHOT").expect("FRAKTVLIZER_SHOT"));
+    save_shot(dir.join("people.png"), &e.read_preview());
+}
+
+/// Depth dust with People on: of a wall at 1 m across the whole picture only the person the people finder found
+/// (the left half) turns to dots; a mask whose middle depth the depth no longer has (a wall the person just left)
+/// counts for nobody; and without a mask People falls back to Near / Far.
+#[test]
+fn depth_dust_with_people_keeps_only_the_people() {
+    let kinect = "test kinect for people";
+    let wall = || engine::put_test_depth((4, 2), &[1000; 8], Some(kinect));
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 1.5 m, Drift, Life 0, Size, Colour, Fill on, Mirror off, People on
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.0, 0.3, 0.0, 1.0, 0.0, 1.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    // the mean red of the left and the right half, after a few frames from `start`
+    let mut halves = |start: f32| {
+        for frame in 0..4 {
+            e.render(&dust, start + frame as f32 * 0.05, &Signals::default());
+        }
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let pixels = &pixels;
+        let mean = |from: usize, to: usize| {
+            let sum: usize = (0..h).flat_map(|y| (from..to).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+            sum as f32 / (h * (to - from)) as f32
+        };
+        (mean(w / 20, w * 9 / 20), mean(w * 11 / 20, w * 19 / 20))
+    };
+    wall();
+    let (left, right) = halves(0.0);
+    assert!(left > 20.0 && right > 20.0, "no mask: the whole wall {left} {right}");
+    engine::put_test_people((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], Some(kinect));
+    wall();
+    let (left, right) = halves(10.0);
+    assert!(left > 20.0 && right < 1.0, "the person {left}, the rest {right}");
+    engine::put_test_people((4, 2), &[2000; 8], Some(kinect));
+    wall();
+    let (left, right) = halves(20.0);
+    assert!(left < 1.0 && right < 1.0, "a mask 1 m off the depth counts for nobody: {left} {right}");
+}
+
 /// A black layer with a Depth mask over white: black stays where something is between Near and
 /// Far, the white below shows where it is nearer, farther or not measured.
 #[test]

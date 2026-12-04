@@ -85,6 +85,17 @@ pub fn depth_view_elsewhere(feed: crate::Feed, params: &[f32], device: Option<&s
     (mode_asked(feed, params)? != running).then_some(if running == NARROW { VIEWS[1] } else { VIEWS[0] })
 }
 
+/// How long a people mask stands for the frames after it: one from a finder that stalled is dropped, so People
+/// falls back to Near / Far (which the status bar says) instead of a body frozen on the wall. A guess: 15 frames.
+const PEOPLE_KEPT: Duration = Duration::from_millis(500);
+/// A depth pixel's alpha for the people mask (`person_in`, `people_wgsl`): `NO_MASK` where none stands, 0 for
+/// nobody, else 1 + its person's middle depth as a share of `DEPTH_RANGE_M` in `MIDDLE_STEPS` (24 mm a step).
+const NO_MASK: u8 = 255;
+const MIDDLE_STEPS: f32 = 253.0;
+/// How far a pixel's depth may lie from its person's middle and still be that person: a dancer's reach. The mask
+/// comes a frame or more late, and this keeps the wall a person just left from passing for them. A guess.
+const PERSON_REACH_M: f32 = 0.5;
+
 const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 /// The Kinects plugged in are listed again this often, to know which is the first.
@@ -118,6 +129,17 @@ struct Stream {
     cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
     /// The mode the stream runs in, while it does.
     streaming: Option<Mode>,
+    /// When a source with People on last drew it: frames go to the people finder only meanwhile.
+    people_wanted: Option<Instant>,
+    /// The newest people mask.
+    people: Option<PeopleMask>,
+}
+
+/// The people finder's answer for a stream: when it came, its size, and each pixel's alpha (`person_alpha`).
+struct PeopleMask {
+    at: Instant,
+    size: (usize, usize),
+    alpha: Arc<Vec<u8>>,
 }
 
 impl Stream {
@@ -202,6 +224,48 @@ pub(crate) fn newest_cloud(
     crate::lock(&STATE).streams.get(&key)?.cloud.clone()
 }
 
+/// A source with People on draws the Kinect `which` (None: the first): its frames go to the people finder.
+pub(crate) fn want_people(which: Option<&str>) {
+    with_stream(&stream_key(which), |stream, _| stream.people_wanted = Some(Instant::now()));
+}
+
+/// The people finder's answer for the stream `key`: each pixel's person by its middle depth (`people::Found`).
+pub(crate) fn put_people(key: &str, size: (usize, usize), middles: Vec<u16>) {
+    let alpha = Arc::new(middles.into_iter().map(person_alpha).collect());
+    with_stream(key, |stream, _| stream.people = Some(PeopleMask { at: Instant::now(), size, alpha }));
+}
+
+/// The stream's people mask for a frame of `size` (when it came, each pixel's alpha), while it is fresh (`PEOPLE_KEPT`).
+fn fresh_people(stream: &Stream, size: (usize, usize)) -> Option<(Instant, Arc<Vec<u8>>)> {
+    let mask = stream.people.as_ref()?;
+    (mask.at.elapsed() <= PEOPLE_KEPT && mask.size == size).then(|| (mask.at, mask.alpha.clone()))
+}
+
+fn person_alpha(middle_mm: u16) -> u8 {
+    if middle_mm == 0 {
+        return 0;
+    }
+    1 + (middle_mm as f32 / (DEPTH_RANGE_M * 1000.0) * MIDDLE_STEPS).round().min(MIDDLE_STEPS) as u8
+}
+
+/// `person_in(c, depth)`: whether the packed depth texel `c`, its depth `depth` (a share of `DEPTH_RANGE_M`), is a
+/// person's, by the mask in its alpha (`person_alpha`); everywhere while no mask stands, so People falls back to
+/// Near / Far. Filtered alpha between a person and nobody reads as a nearer middle, which the depth check drops.
+pub(crate) fn people_wgsl() -> String {
+    format!(
+        "
+fn person_in(c: vec4f, depth: f32) -> bool {{
+    let a = c.a * 255.0;
+    if a > {no_mask:?} - 0.5 {{
+        return true;
+    }}
+    return a > 0.5 && abs(depth - (a - 1.0) / {MIDDLE_STEPS:?}) < {reach:?};
+}}",
+        no_mask = NO_MASK as f32,
+        reach = PERSON_REACH_M / DEPTH_RANGE_M,
+    )
+}
+
 /// How the colour camera sees a point of the depth camera (millimetres, x right, y down, z ahead): its
 /// colour in the camera's newest frame, linear as a mesh's paint is, or None outside the picture.
 /// `lens` is kept for the frame's size, made again when it changes.
@@ -252,8 +316,17 @@ pub fn put_test_depth(size: (u32, u32), depth: &[u16], device: Option<&str>) {
     with_stream(&device.map_or_else(|| stream_key(None), String::from), |stream, serial| {
         stream.running = true;
         *serial += 1;
-        stream.depth = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(packed(depth))) });
+        let people = fresh_people(stream, (size.0 as usize, size.1 as usize));
+        let pixels = packed(depth, people.as_ref().map(|(_, alpha)| alpha.as_slice()));
+        stream.depth = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(pixels)) });
     });
+}
+
+/// Put a people mask (`middles`, as the finder answers) of `size` in for the Kinect `device` (None: the first), for
+/// the next `put_test_depth` to pack: for tests, which never run the model.
+#[doc(hidden)]
+pub fn put_test_people(size: (usize, usize), middles: &[u16], device: Option<&str>) {
+    put_people(&device.map_or_else(|| stream_key(None), String::from), size, middles.to_vec());
 }
 
 /// Put `infrared` of `size` in as the newest infrared frame, as `put_test_depth` does the depth.
@@ -291,7 +364,8 @@ fn start_stream(key: String, device: wgpu::Device, queue: wgpu::Queue) -> bool {
 
 fn ended(key: &str, result: Result<(), String>) {
     with_stream(key, |stream, _| {
-        (stream.running, stream.depth, stream.infrared, stream.cloud, stream.streaming) = (false, None, None, None, None);
+        (stream.running, stream.depth, stream.infrared, stream.cloud, stream.streaming, stream.people) =
+            (false, None, None, None, None, None);
         if let Err(error) = result {
             (stream.failed, stream.error) = (Some(Instant::now()), Some(error));
         }
@@ -339,35 +413,45 @@ fn stream_mode(
         if wanted != mode {
             return Ok(Some(wanted));
         }
+        let people = with_stream(key, |stream, _| fresh_people(stream, (width, height)));
+        let alpha = people.as_ref().map(|(_, alpha)| alpha.as_slice());
         let decoded = kinect.next_frame(Duration::from_millis(500), |raw| match &mut gpu {
             Some(gpu) => {
                 let params = decoder.follow(raw)?;
+                gpu.show_people(queue, people.as_ref().map(|(at, alpha)| (*at, alpha.as_slice())));
                 gpu.decode(device, queue, raw, &params);
                 Ok((Pixels::Texture(gpu.picture.clone()), Pixels::Texture(gpu.infrared.clone())))
             }
             None => decoder
                 .decode(raw, &mut depth, &mut ir)
-                .map(|()| (Pixels::Rgba(Arc::new(packed(&depth))), Pixels::Rgba(Arc::new(packed_infrared(&ir))))),
+                .map(|()| (Pixels::Rgba(Arc::new(packed(&depth, alpha))), Pixels::Rgba(Arc::new(packed_infrared(&ir))))),
         });
         let (depth_pixels, infrared_pixels) = match decoded.map_err(|e| format!("The depth camera stopped: {e}"))? {
             Some(Ok(pixels)) => pixels,
             Some(Err(e)) => return Err(format!("A depth frame did not decode: {e}")),
             None => continue,
         };
-        let (serial, cloud_wanted, colours_wanted) = with_stream(key, |stream, serial| {
+        let (serial, cloud_wanted, colours_wanted, people_wanted) = with_stream(key, |stream, serial| {
             *serial += 1;
             stream.depth = Some(Frame { serial: *serial, size, pixels: depth_pixels });
             stream.infrared = Some(Frame { serial: *serial, size, pixels: infrared_pixels });
             stream.error = None;
             let recent = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() <= IDLE);
-            (*serial, recent(stream.cloud_wanted), recent(stream.colours_wanted))
+            (*serial, recent(stream.cloud_wanted), recent(stream.colours_wanted), recent(stream.people_wanted))
         });
-        if cloud_wanted && let Some(rays) = decoder.rays() {
-            // the GPU's depth read back (a megabyte or two); the CPU decode's is here already
-            let read = gpu.as_ref().map(|gpu| gpu.read(device, queue).map(|(depth, _)| depth));
-            let Some(depth) = read.unwrap_or_else(|| Some(depth.clone())) else {
+        // the people finder takes a frame whenever it is free: about one in two at 30 ms a find
+        let offer_people = people_wanted && crate::people::free();
+        let cloud_rays = decoder.rays().filter(|_| cloud_wanted);
+        if offer_people || cloud_rays.is_some() {
+            // the GPU's depth and infrared read back (a megabyte or two); the CPU decode's are here already
+            let read = gpu.as_ref().map(|gpu| gpu.read(device, queue));
+            let Some((depth, ir)) = read.unwrap_or_else(|| Some((depth.clone(), ir.clone()))) else {
                 return Err("The depth camera's frames could not be read back from the GPU".into());
             };
+            if offer_people {
+                crate::people::offer(key, (width, height), ir, depth.clone());
+            }
+            let Some(rays) = cloud_rays else { continue };
             // this Kinect's own colour camera's newest picture (`kinect_colour`)
             let colour_frame = colours_wanted.then(|| crate::camera::kinect_colour(key)).flatten();
             let colours = colour_frame.as_ref().and_then(|frame| colour_of(json, frame, &mut lens));
@@ -387,15 +471,17 @@ fn pack_shader() -> String {
 @group(0) @binding(1) var picture: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(2) var<storage, read> ir: array<u32>;
 @group(0) @binding(3) var infrared: texture_storage_2d<rgba8unorm, write>;
+// each pixel's people mask alpha (`person_alpha`), one a word
+@group(0) @binding(4) var<storage, read> people: array<u32>;
 
-// a share of the range in 255ths as a whole part (red) and its 255ths (green), blue 1 where measured
-fn packed(value: f32, range: f32, measured: bool) -> vec4f {{
+// a share of the range in 255ths as a whole part (red) and its 255ths (green), blue 1 where measured, and `alpha`
+fn packed(value: f32, range: f32, measured: bool, alpha: f32) -> vec4f {{
     if !measured {{
-        return vec4f(0.0, 0.0, 0.0, 1.0);
+        return vec4f(0.0, 0.0, 0.0, alpha);
     }}
     let v = min(value / range * 255.0, 255.0);
     let whole = floor(v);
-    return vec4f(whole / 255.0, round((v - whole) * 255.0) / 255.0, 1.0, 1.0);
+    return vec4f(whole / 255.0, round((v - whole) * 255.0) / 255.0, 1.0, alpha);
 }}
 
 @compute @workgroup_size({side}, {side})
@@ -405,8 +491,8 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {{
         return;
     }}
     let at = id.y * size.x + id.x;
-    textureStore(picture, id.xy, packed(f32(depth[at]), {range_mm:?}f, depth[at] != 0u));
-    textureStore(infrared, id.xy, packed(f32(ir[at]), {infrared_range:?}f, true));
+    textureStore(picture, id.xy, packed(f32(depth[at]), {range_mm:?}f, depth[at] != 0u, f32(people[at]) / 255.0));
+    textureStore(infrared, id.xy, packed(f32(ir[at]), {infrared_range:?}f, true, 1.0));
 }}",
         side = kinect::gpu::WORKGROUP_SIDE,
         range_mm = DEPTH_RANGE_M * 1000.0,
@@ -433,6 +519,10 @@ pub struct GpuDecode {
     readback: wgpu::Buffer,
     /// The rotation table uploaded last (`FrameParams::rotation_built`).
     rotation_built: Option<u64>,
+    /// Each pixel's people mask alpha, one a word, which the pack puts in the picture's alpha (`show_people`).
+    people: wgpu::Buffer,
+    /// When the mask in `people` came; None for `NO_MASK` everywhere.
+    people_shown: Option<Instant>,
     size: (u32, u32),
     pub picture: wgpu::Texture,
     /// The infrared, packed as `packed_infrared` packs it.
@@ -496,6 +586,8 @@ impl GpuDecode {
         let proj = buffer("depth proj", pixels * kinect::gpu::PROJ_FLOATS as u64 * 4, storage);
         let depth = buffer("depth", pixels * 4, read_back);
         let ir = buffer("depth ir", pixels * 4, read_back);
+        let people = buffer("depth people", pixels * 4, upload);
+        queue.write_buffer(&people, 0, &mask_words(&vec![NO_MASK; pixels as usize]));
         queue.write_buffer(&per_pixel, 0, &floats(tables.per_pixel.as_flattened()));
         queue.write_buffer(&lookup, 0, &floats(&tables.lookup));
         let entries: Vec<_> = [&uniform, &raw, &rotate, &per_pixel, &lookup, &proj, &depth, &ir]
@@ -528,6 +620,7 @@ impl GpuDecode {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
                 wgpu::BindGroupEntry { binding: 2, resource: ir.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&infrared_view) },
+                wgpu::BindGroupEntry { binding: 4, resource: people.as_entire_binding() },
             ],
         });
         let readback = buffer("depth readback", pixels * 8, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
@@ -544,10 +637,24 @@ impl GpuDecode {
             ir,
             readback,
             rotation_built: None,
+            people,
+            people_shown: None,
             size,
             picture,
             infrared,
         }
+    }
+
+    /// The people mask the next decodes pack (`people`: when it came, each pixel's alpha), or `NO_MASK` for None;
+    /// uploaded only when it changed.
+    pub(crate) fn show_people(&mut self, queue: &wgpu::Queue, people: Option<(Instant, &[u8])>) {
+        if self.people_shown == people.map(|(at, _)| at) {
+            return;
+        }
+        let pixels = (self.size.0 * self.size.1) as usize;
+        let none = vec![NO_MASK; pixels];
+        queue.write_buffer(&self.people, 0, &mask_words(people.map_or(none.as_slice(), |(_, alpha)| alpha)));
+        self.people_shown = people.map(|(at, _)| at);
     }
 
     /// Decodes one frame; `params` from `Decoder::follow` for this frame.
@@ -595,12 +702,24 @@ fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
+/// A people mask's alpha as the pack shader reads it, one word a pixel.
+fn mask_words(alpha: &[u8]) -> Vec<u8> {
+    alpha.iter().flat_map(|a| (*a as u32).to_le_bytes()).collect()
+}
+
 /// Millimetres into the 8-bit texture without losing them: the share `v` of `DEPTH_RANGE_M` in 255ths
 /// is red's whole part plus green's 255ths of it, and blue is 1 where there is a reading. Each channel is
 /// a sum the sampler's linear filter keeps, so `(r + g / 255) / b` in the shader is the depth averaged
-/// over the readings around, never pulled toward the 0 of a pixel without one.
-fn packed(depth: &[u16]) -> Vec<u8> {
-    depth.iter().flat_map(|&mm| packed_one(mm as f32 / (DEPTH_RANGE_M * 1000.0), mm != 0)).collect()
+/// over the readings around, never pulled toward the 0 of a pixel without one. Alpha is the people mask
+/// (`person_alpha`; `NO_MASK` without `people`).
+fn packed(depth: &[u16], people: Option<&[u8]>) -> Vec<u8> {
+    let alpha = |at: usize| people.map_or(NO_MASK, |people| people[at]);
+    (depth.iter().enumerate())
+        .flat_map(|(at, &mm)| {
+            let [r, g, b, _] = packed_one(mm as f32 / (DEPTH_RANGE_M * 1000.0), mm != 0);
+            [r, g, b, alpha(at)]
+        })
+        .collect()
 }
 
 /// The infrared packed as the depth is, as a share of `INFRARED_RANGE`; every pixel is measured.
@@ -689,7 +808,7 @@ mod tests {
 
     #[test]
     fn packed_depth_comes_back_within_a_tenth_of_a_millimetre() {
-        let picture = super::packed(&[250, 1234, 2880, 5460]);
+        let picture = super::packed(&[250, 1234, 2880, 5460], None);
         for (pixel, mm) in picture.chunks(4).zip([250.0, 1234.0, 2880.0, 5460.0]) {
             assert!((unpacked(pixel) - mm).abs() < 0.1, "{mm} mm came back as {}", unpacked(pixel));
         }
@@ -697,6 +816,13 @@ mod tests {
 
     #[test]
     fn no_reading_has_no_weight_and_is_opaque() {
-        assert_eq!(super::packed(&[0]), [0, 0, 0, 255]);
+        assert_eq!(super::packed(&[0], None), [0, 0, 0, 255]);
+    }
+
+    // nobody 0, no mask 255, a person 1 + their middle in 253 steps of the reach: 1.5 m is a quarter of 6 m
+    #[test]
+    fn a_person_packs_their_middle_depth_in_alpha() {
+        assert_eq!([super::person_alpha(0), super::person_alpha(1500), super::person_alpha(6000)], [0, 64, 254]);
+        assert_eq!(super::packed(&[1500, 0], Some(&[64, 0])).chunks(4).map(|p| p[3]).collect::<Vec<_>>(), [64, 0]);
     }
 }

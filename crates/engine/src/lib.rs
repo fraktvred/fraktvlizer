@@ -12,7 +12,7 @@ mod cloud;
 mod depth;
 pub use depth::{
     DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, depth_error, depth_view_elsewhere,
-    kinect_stands_in, kinects, put_test_cloud, put_test_depth, put_test_infrared,
+    kinect_stands_in, kinects, put_test_cloud, put_test_depth, put_test_infrared, put_test_people,
 };
 mod colour;
 pub use colour::{Colour, hsb_of, rgb_of};
@@ -38,6 +38,7 @@ mod object;
 mod param_texts;
 pub use param_texts::{param_about, preset_param_about};
 mod patch;
+pub mod people;
 mod picture;
 mod pictures;
 mod pipelines;

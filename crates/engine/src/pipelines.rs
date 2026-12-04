@@ -3,10 +3,10 @@
 //! Building one compiles its shader, which stalls for 55 to 92 ms the first time a machine sees
 //! it and on every patch edit; on the render thread that was three to five dropped frames.
 use crate::{
-    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_READ, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT,
-    GENERATORS, KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
-    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, depth_read_for_steps,
-    effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
+    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
+    KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
+    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, depth_read,
+    depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
 };
 
 /// `depth_at` for the passes of a generator that reads the depth only in its steps (`GeneratorDef::reads_depth`).
@@ -489,7 +489,7 @@ impl Pipelines {
                 };
                 // the depth picture rides in group 2, the third slot `below` has for what lies under a composite
                 if EFFECTS[index].reads_depth() {
-                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{DEPTH_READ}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.below)
+                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{}{fragment}{}", depth_read(), EFFECTS[index].wgsl), &self.layouts.below)
                 } else {
                     (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.source)
                 }

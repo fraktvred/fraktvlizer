@@ -30,11 +30,12 @@ fn curl(p: vec3f) -> vec3f {
     return vec3f(apart(cy) - apart(bz), apart(az) - apart(cx), apart(bx) - apart(ay)) / (2.0 * e);
 }
 fn apart(v: vec2f) -> f32 { return v.x - v.y; }
-// The depth at `home` as a share of the reach where a body stands there (something between Near and Far), else -1.
-// The one place that says what counts as a body.
+// The depth at `home` as a share of the reach where a body stands there (something between Near and Far, and with
+// People on a person the people finder found), else -1. The one place that says what counts as a body.
 fn body_at(home: vec2f) -> f32 {
     let d = depth_at(home, u.q[0].z, u.q[0].w);
-    return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y);
+    let person = u.q[1].x < 0.5 || d.z > 0.5;
+    return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 fn sim(uv: vec2f) -> vec4f {
     let dt = 1.0 / 60.0;

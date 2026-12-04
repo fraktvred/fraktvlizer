@@ -184,6 +184,8 @@ fn guard_the_process() {
     // what it did last (`engine::trail`)
     if let Some(dir) = files::settings_dir() {
         engine::trail::set_log(dir.join("crash.log"));
+        // where the people finder's model is downloaded to (`engine::people`)
+        engine::people::set_folder(dir.join("models"));
     }
     engine::trail::about(format!(
         "Fraktvlizer {} ({}), {} {}",
