@@ -82,10 +82,12 @@ impl App {
     /// An input that stops sending blocks without an error (2026-11-22: 40 minutes at a show, the
     /// bands frozen, Autopilot reading a breakdown, nothing said) is opened again once and said;
     /// once it sends again the watch starts over. Silence still sends blocks, so a quiet room is no stall.
+    /// The watch starts with the first block since the app started: some inputs send nothing until
+    /// sound comes, and a red error on a first start with nothing playing reads as broken (user, 2026-12-04).
     pub(crate) fn audio_tend(&mut self) {
         const STALLED: std::time::Duration = std::time::Duration::from_secs(3);
         let blocks = self.levels.blocks();
-        if self.audio.is_none() || blocks != self.audio_heard.0 {
+        if self.audio.is_none() || blocks == 0 || blocks != self.audio_heard.0 {
             if self.audio_stalled && self.audio.is_some() {
                 engine::trail::note("the audio input sends again");
             }
