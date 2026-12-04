@@ -10,6 +10,7 @@ use egui_kittest::kittest::Queryable;
 mod app;
 mod benchmark_dialog;
 mod capture_tab;
+mod depth_band;
 mod jam;
 mod mappings;
 mod output_tab;

@@ -686,7 +686,9 @@ pub(crate) const CAMERA_FRAGMENT: &str = "
 /// half the pixels around have a reading, so a silhouette's edge stays sharp, and with People on black but
 /// for people (`person_in`, with `people_wgsl` beside it). Above Colour 0 the hue runs half round `vivid`
 /// from Near (at Colour) to Far, dimming to a quarter. Reads the picture itself, not through `camera`, for
-/// the people mask in its alpha.
+/// the people mask in its alpha. Past its own values a band (`u.q[0].w` to `u.q[1].x`, shares of
+/// `DEPTH_RANGE_M`), which only the inspector's Near / Far preview sets (`DepthBand` in the UI): with one,
+/// what lies in it is tinted `u.own[0]` and the rest dimmed, so what a source's Near and Far cut away still shows.
 pub(crate) const DEPTH_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let p = feed_place(v.uv, vec2f(textureDimensions(cam_tex)), u.p.x, u.p.y);
@@ -694,7 +696,9 @@ pub(crate) const DEPTH_FRAGMENT: &str = "
     let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
     let near = clamp((u.p.w - depth) / max(u.p.w - u.p.z, 1e-4), 0.0, 1.0);
     let coloured = vivid(u.q[0].x + 0.5 * (1.0 - near)) * mix(0.25, 1.0, near);
-    let shown = select(vec3f(near), coloured, u.q[0].x > 0.005);
+    let inside = depth >= u.q[0].w && depth <= u.q[1].x;
+    let banded = select(vec3f(near) * 0.3, mix(vec3f(near), u.own[0].rgb, 0.6), inside);
+    let shown = select(select(vec3f(near), coloured, u.q[0].x > 0.005), banded, u.q[1].x > 0.0);
     let person = u.q[0].z < 0.5 || person_in(c, depth);
     return vec4f(select(vec3f(0.0), shown, c.b > 0.5 && person), 1.0);
 }";

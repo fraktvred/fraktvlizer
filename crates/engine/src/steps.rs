@@ -243,7 +243,8 @@ impl Engine {
             self.step(Step::Text(key), values);
         } else if let Some(feed) = clip.feed {
             let defaults = feed.params();
-            let params: Vec<f32> = (0..defaults.len().max(7))
+            // up to 9: a depth picture's band (`DEPTH_FRAGMENT`) sits past its own values
+            let params: Vec<f32> = (0..defaults.len().max(9))
                 .map(|i| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals)))
                 .collect();
             // only a layer's draw chooses the depth camera's mode: a Narrow clip's thumbnail must not switch the stream
@@ -252,8 +253,9 @@ impl Engine {
             if feed == crate::Feed::Depth && params[crate::depth::DEPTH_PEOPLE] >= 0.5 {
                 crate::depth::want_people(clip.device.as_deref());
             }
-            // the depth's Colour, View and People in `u.q[0]`
-            self.step(Step::Camera(feed, clip.device.clone()), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..7]));
+            // the depth's Colour, View and People in `u.q[0]`, the band in `u.q[1]` and its tint in `u.own[0]`
+            let values = self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..9]).own(&clip.colours, signals);
+            self.step(Step::Camera(feed, clip.device.clone()), values);
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };

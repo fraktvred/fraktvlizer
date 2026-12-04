@@ -534,6 +534,27 @@ fn depth_lines_draw_contours_where_the_kinect_sees_something() {
     assert!(row("test kinect seeing nothing for lines").iter().all(|r| *r < 5), "black without a reading");
 }
 
+/// The inspector's Near / Far preview: a Depth clip of the whole reach with a band past its own values tints what lies
+/// in the band (a person at 1 m, the left half) and dims the rest (a wall at 3 m) without cutting it away.
+#[test]
+fn a_depth_band_tints_what_is_in_it_and_dims_the_rest() {
+    engine::put_test_depth((2, 1), &[1000, 3000], Some("test kinect for the band"));
+    let mut e = engine();
+    let mut clip = Clip::depth();
+    // Fill, Mirror off, Near 0, Far all, Colour, View, People, then the band 0.5 to 1.5 m
+    let values = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5 / 6.0, 1.5 / 6.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.colours = vec![engine::Colour::from([1.0, 0.0, 0.0])];
+    clip.device = Some("test kinect for the band".into());
+    e.render(&show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Band", 1) }]), 0.0, &Signals::default());
+    let pixels = e.read_preview();
+    let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+    let at = |x: usize| &pixels[((h / 2) * w + x) * 4..][..3];
+    let (person, wall) = (at(w / 4), at(w * 3 / 4));
+    assert!(person[0] > person[1] + 60, "the person tinted: {person:?}");
+    assert!(wall[0] > 5 && wall[0] == wall[1] && wall[0] < 120, "the wall dimmed grey, not cut: {wall:?}");
+}
+
 /// Depth coral grows a pattern out of a body in range and stays black where the Kinect sees nothing.
 #[test]
 fn depth_coral_grows_out_of_a_body() {
