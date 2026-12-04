@@ -1,0 +1,4 @@
+# the model, CoreML's compile of it and the frames it saves (they show a room)
+*.onnx
+*.coreml-cache/
+out/
