@@ -64,6 +64,7 @@ impl Engine {
         }
         // the reads encoded into it (timings, traces, the caller's) are mapped by the submit itself (`completion`)
         self.queue.submit([encoder.finish()]);
+        self.plugins_submitted();
     }
 
     /// Once this engine holds many patch pipelines (`pipelines::PATCHES_KEPT`: every edit to a patch's
@@ -158,6 +159,7 @@ impl Engine {
     /// once a frame; the parts drawn are the ones `encode` made textures for.
     pub(crate) fn plan(&mut self, show: &Show, time: f32, signals: &Signals) -> Plan {
         self.set_objects(&show.objects);
+        self.poll_plugins();
         let parts: Vec<Part> = self.parts.keys().copied().collect();
         self.drop_old_patches();
         self.report_to_lowering(show.layers.len());
@@ -319,6 +321,7 @@ impl Engine {
         self.stills.sweep();
         self.turns.sweep();
         self.frames.sweep();
+        self.sweep_plugins();
         // the strobe darkens whole frames by the beat here, so it is over the screens and every part alike
         let dark = show.master.blackout || !show.master.strobe_lit(signals.beat);
         let master = if dark { 0.0 } else { show.master.opacity.clamp(0.0, 1.0) };
@@ -450,6 +453,15 @@ impl Engine {
                 self.encode_trace(encoder, key, &offset, into, slot);
                 continue;
             }
+            if let Step::Plugin(key) = step {
+                let from = pass.from.expect("a plugin reads the picture so far");
+                self.encode_plugin(encoder, key, (from, pass.into), slot);
+                continue;
+            }
+            if let Step::PluginSource(key) = step {
+                self.encode_plugin_source(encoder, key, pass.into, slot);
+                continue;
+            }
             if let Step::Clear(base) = step {
                 // a part is opaque black like the composition's background; a group starts see-through, as it always has
                 let colour = if matches!(base, Base::Part(_)) { wgpu::Color::BLACK } else { wgpu::Color::TRANSPARENT };
@@ -477,7 +489,7 @@ impl Engine {
                 Step::Dim(_) => &self.dim_pipeline,
                 Step::Clear(_) => unreachable!("drawn above"),
                 Step::IntoMedia(..) => unreachable!("drawn as its source"),
-                Step::IntoPass(..) => unreachable!("drawn above"),
+                Step::IntoPass(..) | Step::Plugin(_) | Step::PluginSource(_) => unreachable!("drawn above"),
             };
             // group 1: a source's own picture, or the layer so far
             let source = match step {

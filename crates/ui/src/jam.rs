@@ -611,7 +611,8 @@ fn generator(clip: &Clip) -> Option<&'static GeneratorDef> {
         && clip.feed.is_none()
         && clip.shape.is_none()
         && clip.object.is_none();
-    GENERATORS.iter().find(|def| plain && !clip.fx && def.name == clip.generator)
+    // an FFGL source too, made a generator (`plugins::generator`), so Jam moves its own values
+    crate::plugins::generator(&clip.generator).filter(|_| plain && !clip.fx)
 }
 
 /// Where Jam starts on a layer with nothing to vary, no favourite to start from and Solid or
@@ -622,10 +623,11 @@ pub(crate) const START: &str = "Tunnel";
 pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
     let mut names = Vec::new();
     for clip in tiles.iter().map(|tile| &tile.clip) {
-        let source = GENERATORS.iter().find(|def| def.name == clip.generator && clip.generator != base.generator).map(|def| def.name);
-        let effects = (clip.effects.iter())
-            .filter(|effect| base.effects.iter().all(|had| had.kind != effect.kind))
-            .filter_map(|effect| EFFECTS.iter().find(|def| def.name == effect.kind).map(|def| def.name));
+        let source = crate::plugins::generator(&clip.generator).filter(|_| clip.generator != base.generator).map(|def| def.name);
+        let effects = (clip.effects.iter()).filter(|effect| base.effects.iter().all(|had| had.kind != effect.kind)).filter_map(|effect| {
+            let plugin = || engine::ffgl::parse(&effect.kind).map(|_| crate::plugins::interned(&effect.kind));
+            EFFECTS.iter().find(|def| def.name == effect.kind).map(|def| def.name).or_else(plugin)
+        });
         for name in source.into_iter().chain(effects) {
             if !names.contains(&name) {
                 names.push(name);
@@ -669,7 +671,11 @@ pub fn dropped(look: &Clip, drag: &Drag) -> Option<(Clip, String)> {
         Drag::Source(index) => {
             let def = GENERATORS.get(*index)?;
             let clip = Clip { effects: look.effects.clone(), colours: look.colours.clone(), ..Clip::new(def.name) };
-            Some((clip, format!("{} → {}", look.generator, def.name)))
+            Some((clip, format!("{} → {}", crate::plugins::shown(&look.generator), def.name)))
+        }
+        Drag::PluginSource(kind) => {
+            let clip = Clip { effects: look.effects.clone(), colours: look.colours.clone(), ..Clip::new(kind) };
+            Some((clip, format!("{} → {}", crate::plugins::shown(&look.generator), crate::plugins::shown(kind))))
         }
         Drag::Effect(name) if name == STROBE => None,
         Drag::Effect(name) => {

@@ -90,6 +90,13 @@ pub(crate) const NOT_OFFERED: &[&str] = &["CRT", "Signal loss", "Bump", "Shake",
 /// whatever they are over (2026-11-18, not judged by the user), and Scope trace only draws its outlines (2026-11-19, the same).
 pub(crate) const ANY_VIBE: &[&str] = &["FM", "Track Sparks", "Track Field", "Scope trace"];
 
+/// Whether every vibe offers the effect `name` while no retag gave it a home: `ANY_VIBE`, and every
+/// FFGL plugin (guess, 2026-12-04: nothing tells a plugin's energy before it is seen; a retag of its
+/// tile gives it one, as it moves a built-in effect).
+pub(crate) fn any_vibe(name: &str) -> bool {
+    ANY_VIBE.contains(&name) || engine::ffgl::parse(name).is_some()
+}
+
 /// Effects that made the most liked tiles (user's marks, 2026-11-16): offered twice as often.
 pub(crate) const FAVOURED: &[&str] = &["Thermal", "Halftone", "Pixel sort", "RGB delay", "ASCII"];
 

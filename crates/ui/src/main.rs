@@ -48,6 +48,7 @@ mod menu;
 mod meta;
 mod params;
 mod patch;
+mod plugins;
 mod profile;
 mod settings;
 mod shape_fx;
@@ -296,6 +297,8 @@ struct App {
     gpu_times: output::GpuTimes,
     /// Settings › Benchmark: the last run's results, which Jam leaves heavy picks out by.
     benchmark: benchmark::Benchmark,
+    /// The look through the FFGL plugin folders.
+    plugins: plugins::Plugins,
     cpu: shell::Cpu,
     /// Whether each media file exists, and when that was looked up; see `App::file_exists`.
     files_seen: Arc<Mutex<HashMap<String, (bool, Instant)>>>,
@@ -540,6 +543,7 @@ impl App {
             rendered: 0.0,
             gpu_times: Default::default(),
             benchmark: Default::default(),
+            plugins: Default::default(),
             cpu: Default::default(),
             files_seen: Default::default(),
             gpu_problems: Vec::new(),
@@ -994,6 +998,8 @@ impl App {
 pub use start::{local_clock, local_stamp};
 
 fn main() {
+    // an FFGL plugin's helper is this program again: it serves and exits before any window
+    engine::ffgl::serve_if_asked();
     start::run()
 }
 

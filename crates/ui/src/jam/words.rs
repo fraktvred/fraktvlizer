@@ -84,6 +84,11 @@ pub fn said(feature: &str) -> String {
         "fx.swap" => what.split_once('>').map_or_else(|| what.into(), |(old, new)| format!("{new} in place of {old}")),
         "fx.pair" => what.split_once('>').map_or_else(|| what.into(), |(first, then)| format!("{then} after {first}")),
         "fx.count" => format!("{what} effects in the chain"),
+        // "FFGL Aurora (Aurora.bundle)>Width:high"
+        "plugin.value" => match what.rsplit_once(':').and_then(|(value, third)| Some((value.rsplit_once('>')?, third))) {
+            Some(((kind, name), third)) => format!("{third} {name} on {}", crate::plugins::shown(kind)),
+            None => feature.into(),
+        },
         "kind" => format!("{what} tiles"),
         "vibe" => format!("{what} tiles"),
         "hue" => format!("{} colours", what.to_lowercase()),
@@ -123,6 +128,7 @@ mod tests {
             ("mod.speed:slow", "slow movement"),
             ("mod.target:Shapes.Size", "moving Shapes’ Size"),
             ("mod:LFO>Shapes.Size", "LFO moving Shapes’ Size"),
+            ("plugin.value:FFGL Aurora (Aurora.bundle)>Width:high", "high Width on Aurora"),
         ] {
             assert_eq!(said(feature), words);
         }

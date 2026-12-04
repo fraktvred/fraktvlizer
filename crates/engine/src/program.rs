@@ -35,6 +35,8 @@ pub fn choose_ffmpeg(path: Option<PathBuf>) {
 pub enum Program {
     Ffmpeg,
     Claude,
+    /// This program again, as an FFGL plugin's helper (`ffgl::HOST_FLAG`).
+    Itself,
 }
 
 impl Program {
@@ -42,13 +44,14 @@ impl Program {
         match self {
             Program::Ffmpeg => "ffmpeg",
             Program::Claude => "claude",
+            Program::Itself => "fraktvlizer",
         }
     }
 
     fn version_flag(self) -> &'static str {
         match self {
             Program::Ffmpeg => "-version",
-            Program::Claude => "--version",
+            Program::Claude | Program::Itself => "--version",
         }
     }
 }
@@ -60,6 +63,9 @@ pub fn command(program: Program) -> Command {
         && let Some(chosen) = crate::lock(&FFMPEG).clone()
     {
         return new(chosen);
+    }
+    if program == Program::Itself {
+        return new(std::env::current_exe().unwrap_or_else(|_| program.name().into()));
     }
     let beside_app = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     new(located(program.name(), beside_app.as_deref()))
@@ -87,6 +93,7 @@ pub fn missing(program: Program) -> String {
         }
         Program::Claude => "The agent needs Claude Code installed, signed in and on the PATH (the `claude` program)".to_string(),
         Program::Ffmpeg => "This needs ffmpeg, which is neither beside the app nor on the PATH".to_string(),
+        Program::Itself => "The app could not start itself again to run a plugin".to_string(),
     }
 }
 

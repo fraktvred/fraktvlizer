@@ -217,6 +217,21 @@ impl App {
                     (self.settings_open, self.settings_category) = (true, crate::settings::Category::AudioTempo);
                 }
             }
+            // a plugin playing that draws nothing: stopped or missing in red, one that can't run here in orange
+            for problem in engine::ffgl::problems() {
+                let Some(trouble) = crate::plugins::trouble(&problem.file) else { continue };
+                // stopped and missing name the plugin themselves
+                let text = if trouble.colour == ORANGE { format!("{}: {}", problem.file, trouble.why) } else { trouble.why.clone() };
+                let colour = trouble.colour;
+                if status_text(ui, &text, colour, || {
+                    let info = Info::new("FFGL plugin", crate::info::literal(&text)).key("Click", "Open Settings › Plugins");
+                    if colour == RED { info.error() } else { info }
+                })
+                .clicked()
+                {
+                    (self.settings_open, self.settings_category) = (true, crate::settings::Category::Plugins);
+                }
+            }
             // over budget the output draws layers smaller (Settings › Over budget): not the show either.
             // Down here, not a top-bar chip: the top bar clips it on small windows (user, 2026-11-19)
             if !self.gpu_times.lowered.is_empty()

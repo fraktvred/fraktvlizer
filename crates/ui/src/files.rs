@@ -161,6 +161,10 @@ pub struct Settings {
     pub camera_height: Option<u32>,
     /// The ffmpeg program to start (`engine::program::choose_ffmpeg`); None = beside the app, else the PATH's.
     pub ffmpeg: Option<PathBuf>,
+    /// FFGL plugin folders looked in besides the default ones (`engine::ffgl::default_folders`;
+    /// Settings › Plugins). This computer's, never carried (`carry.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugin_folders: Vec<PathBuf>,
     /// The Agent looks at the columns its answer made and fixes them before you see it.
     pub look_check: bool,
     /// Each Agent request carries the program picture.
@@ -241,6 +245,7 @@ impl Default for Settings {
             midi_off: Vec::new(),
             camera_height: None,
             ffmpeg: None,
+            plugin_folders: Vec::new(),
             look_check: true,
             send_picture: true,
             pickup: true,

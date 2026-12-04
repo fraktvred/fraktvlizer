@@ -35,6 +35,8 @@ pub fn features(before: &Clip, after: &Clip, kind: Option<Kind>, vibe: Option<Vi
     chain(before, after, &mut out);
     motion(before, after, &mut out);
     colours(before, after, &mut out);
+    let was = plugin_values(before);
+    out.extend(plugin_values(after).into_iter().filter(|value| !was.contains(value)));
     out.sort();
     out.dedup();
     out
@@ -58,7 +60,7 @@ pub fn parts(look: &Clip) -> Vec<String> {
         let moved = params.iter().zip(names).filter_map(|(param, (name, _))| Some((param.modulation.as_ref()?, name)));
         moved.map(|(modulation, name)| format!("mod:{}>{owner}.{name}", source_name(modulation.source))).collect()
     };
-    if let Some(def) = GENERATORS.iter().find(|def| def.name == look.generator) {
+    if let Some(def) = crate::plugins::generator(&look.generator) {
         out.extend(modulated(def.name, def.params, &look.params));
     }
     for effect in &look.effects {
@@ -69,9 +71,28 @@ pub fn parts(look: &Clip) -> Vec<String> {
     let mut colours_of = Vec::new();
     colours(&Clip { effects: Vec::new(), colours: Vec::new(), ..look.clone() }, look, &mut colours_of);
     out.extend(colours_of.into_iter().filter(|feature| feature.starts_with("hue:")));
+    out.extend(plugin_values(look));
     out.sort();
     out.dedup();
     out
+}
+
+/// An FFGL source's values, each by the third of its range it sits in (user, 2026-12-04: the
+/// taste learns which plugin settings don't work). A built-in's values have hand-set ranges and are
+/// no feature (a Shape tile is `kind:Shape` alone); a plugin's come with nothing said of what they
+/// do, so the votes on the tiles that moved them have to tell. Values Jam leaves be are left out.
+fn plugin_values(look: &Clip) -> Vec<String> {
+    if engine::ffgl::parse(&look.generator).is_none() {
+        return Vec::new();
+    }
+    let Some(def) = crate::plugins::generator(&look.generator) else { return Vec::new() };
+    let third = |value: f32| match value {
+        ..0.34 => "low",
+        ..0.67 => "mid",
+        _ => "high",
+    };
+    let values = def.params.iter().zip(&look.params).enumerate().filter(|(at, _)| !crate::plugins::fixed(def.name, *at));
+    values.map(|(_, ((name, _), param))| format!("plugin.value:{}>{name}:{}", look.generator, third(param.value))).collect()
 }
 
 /// Effects that came and went, a swap of one for another, and the neighbours the change put side by side.
@@ -115,7 +136,7 @@ fn motion(before: &Clip, after: &Clip, out: &mut Vec<String>) {
             }
         }
     };
-    if let Some(def) = GENERATORS.iter().find(|def| def.name == after.generator) {
+    if let Some(def) = crate::plugins::generator(&after.generator) {
         let was = if after.generator == before.generator { &before.params[..] } else { &[] };
         moved(def.name, "source", def.params, was, &after.params);
     }
@@ -242,6 +263,34 @@ mod tests {
         let favourite =
             crate::favourites::Favourite { clip: after, when: 0, from: "Jam".into(), show: String::new(), pick: Some(pick), name: None };
         assert_eq!(favourite.change(), Some(found));
+    }
+
+    /// A plugin's values are features where they moved (user, 2026-12-04), so a vote down on a
+    /// setting of a plugin sinks that setting more than the plugin set otherwise.
+    #[test]
+    fn a_plugin_sources_values_are_learnt_by_setting() {
+        use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};
+        let param = |name: &str, kind: ParamKind| ParamInfo { name: name.into(), kind, default: 0.5 };
+        let info = PluginInfo {
+            name: "Feature Aurora".into(),
+            id: "FAur".into(),
+            kind: PluginKind::Source,
+            params: vec![param("Width", ParamKind::Number { min: 0.0, max: 1.0 }), param("Flash", ParamKind::Event)],
+        };
+        let kind = engine::ffgl::kind(&info.name, "FeatureAurora.bundle");
+        crate::plugins::source_def(&kind, &info);
+        let set = |width: f32| Clip { params: vec![Param::new(width), Param::new(0.9)], ..Clip::new(&kind) };
+        let width = |third: &str| format!("plugin.value:{kind}>Width:{third}");
+
+        assert_eq!(features(&set(0.5), &set(0.9), Some(Kind::Shape), None, 0.5), ["heat:mid".into(), "kind:Shape".into(), width("high")]);
+        assert_eq!(features(&set(0.5), &set(0.6), None, None, 0.5), ["heat:mid"], "within a third is no change");
+        let brought = features(&Clip::new("Tunnel"), &set(0.1), None, None, 0.5);
+        assert!(has(&brought, &width("low")) && !brought.iter().any(|feature| feature.contains("Flash")), "{brought:?}");
+        assert!(!features(&Clip::new("Tunnel"), &Clip::new("Plasma"), None, None, 0.5).iter().any(|f| f.starts_with("plugin.")));
+
+        let mut combos = Combos::default();
+        combos.remember(&set(0.9), -2.0);
+        assert!(combos.score(&set(0.95)) < combos.score(&set(0.1)), "the setting voted down sinks most");
     }
 
     /// The user's favourites, as the plan counted them: 102 of 131 picks brought a new source, 70% from another folder.
