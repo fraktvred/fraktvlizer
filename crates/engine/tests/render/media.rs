@@ -398,6 +398,34 @@ fn depth_is_grey_from_near_to_far() {
     near(grey_at(0.5, 1.5, 0.8), 0);
 }
 
+/// With a Kinect plugged in: a depth clip starts the stream and draws a picture, the stream stops
+/// once nothing draws it, and starts again. Run alone, by name, with `--ignored --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3"]
+fn a_kinect_streams_stops_when_idle_and_starts_again() {
+    let mut e = engine();
+    let layer = Layer { clips: vec![Some(Clip::depth())], playing: Some(0), ..Layer::new("Depth", 1) };
+    let depth = show(vec![layer]);
+    let mut lit_within = |seconds: u64| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(seconds) {
+            e.render(&depth, 0.0, &Signals::default());
+            if e.read_preview().chunks(4).any(|p| p[0] > 0) {
+                return Some(start.elapsed());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        None
+    };
+    let first = lit_within(10).unwrap_or_else(|| panic!("no depth picture: {:?}", engine::depth_error()));
+    println!("first picture after {first:?}");
+    // nothing draws it for longer than the idle time: the stream ends, then a draw starts it again
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let again = lit_within(10).unwrap_or_else(|| panic!("no picture after the restart: {:?}", engine::depth_error()));
+    println!("picture again after {again:?}");
+    assert_eq!(engine::depth_error(), None);
+}
+
 /// Key effects make their layer see-through where they key, so the layer below shows; effects
 /// after a key pass its see-through parts on. The other camera effects on a flat picture.
 #[test]

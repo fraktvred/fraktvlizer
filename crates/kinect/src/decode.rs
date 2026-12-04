@@ -32,6 +32,8 @@ pub struct Decoder {
     /// Per pixel and frequency the phase's unit vector (x, y) and its amplitude, `PROJ_STRIDE` floats a pixel.
     proj: Vec<f32>,
     ir_amp: Vec<f32>,
+    /// The decode's own threads, named (every thread of the app is, for crash reports), rather than rayon's global pool.
+    pool: std::sync::Arc<rayon::ThreadPool>,
 }
 
 impl Decoder {
@@ -42,7 +44,12 @@ impl Decoder {
         let pixels = width * height;
         let model = if mode.has_depth() { Some(Model::new(mode, block, calibration_json)?) } else { None };
         let sub = |n: usize| if mode.has_depth() { vec![0.0; n] } else { Vec::new() };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .thread_name(|i| format!("kinect decode {i}"))
+            .build()
+            .map_err(|e| format!("the depth decode's threads: {e}"))?;
         Ok(Decoder {
+            pool: std::sync::Arc::new(pool),
             mode,
             model,
             tap_sub: sub(TAP_COUNT * mode.sub_pixels()),
@@ -56,6 +63,11 @@ impl Decoder {
     /// Decodes one raw frame into `depth` (millimetres along Z, 0 = no reading) and `ir`, both `mode.size()`.
     /// Frames are to be handed in the order they came: the decoder follows the sensor's temperature across them.
     pub fn decode(&mut self, raw: &[u8], depth: &mut [u16], ir: &mut [u16]) -> Result<(), String> {
+        let pool = self.pool.clone();
+        pool.install(|| self.decode_on_pool(raw, depth, ir))
+    }
+
+    fn decode_on_pool(&mut self, raw: &[u8], depth: &mut [u16], ir: &mut [u16]) -> Result<(), String> {
         let (width, height) = self.mode.size();
         if depth.len() != width * height || ir.len() != width * height {
             return Err(format!("the images are not {width} x {height}"));
