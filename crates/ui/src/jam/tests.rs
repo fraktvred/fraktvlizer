@@ -1033,6 +1033,25 @@ fn a_redrawn_tile_goes_to_the_draw_that_shows_best() {
     assert_eq!(tiles::best_redraw::<&str>(&[], |_| 0.0), None);
 }
 
+/// A round based on a clip playing an FFGL source (dropped on a tile, or the picked clip) ends
+/// without a panic, and its tiles name the source by its plugin's name.
+#[test]
+fn a_round_on_an_ffgl_source_ends_and_names_it() {
+    let kind = engine::ffgl::kind("Aurora", "Aurora.bundle");
+    let base = Clip { params: vec![Param::new(0.25)], ..Clip::new(&kind) };
+    let mut made = 0;
+    for seed in 0..300 {
+        let tiles = variants(&base, seed, 0.6, 0.0, 0.0, [false; 4], None);
+        made += tiles.len();
+        for tile in &tiles {
+            assert!(!tile.label.contains("FFGL"), "{}", tile.label);
+        }
+    }
+    assert!(made > 0, "no tiles at all");
+    let (dropped, label) = dropped(&Clip::new("Tunnel"), &Drag::PluginSource(kind.clone())).expect("a source dropped on a tile");
+    assert_eq!((dropped.generator.as_str(), label.as_str()), (kind.as_str(), "Tunnel → Aurora"));
+}
+
 #[test]
 fn a_measured_plugin_is_offered_by_every_vibe_under_its_own_name() {
     use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};

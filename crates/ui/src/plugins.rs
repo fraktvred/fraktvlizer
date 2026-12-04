@@ -126,7 +126,8 @@ pub fn trouble(file: &str) -> Option<Trouble> {
 }
 
 /// The plugin file a Find plugin… asked for (an effect card's or a source clip's), taken by
-/// `App::find_plugin` when the inspector is drawn: the buttons sit in free functions without the app.
+/// `App::find_plugin` right after each place that draws a chain (`view::chain`) or a source clip,
+/// in the frame the button was clicked: the buttons sit in free functions without the app.
 static FIND: Mutex<Option<String>> = Mutex::new(None);
 
 /// Ask the person to find the missing plugin `file` (`App::find_plugin`).
