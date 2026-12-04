@@ -243,7 +243,9 @@ impl Engine {
             let params: Vec<f32> = (0..defaults.len().max(6))
                 .map(|i| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals)))
                 .collect();
-            self.update_feed(feed, crate::depth::mode_asked(feed, &params));
+            // only a layer's draw chooses the depth camera's mode: a Narrow clip's thumbnail must not switch the stream
+            let mode = self.drawing_for.and_then(|_| crate::depth::mode_asked(feed, &params));
+            self.update_feed(feed, mode);
             self.step(Step::Camera(feed), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..5]));
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did

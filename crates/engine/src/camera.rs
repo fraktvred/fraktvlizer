@@ -274,8 +274,8 @@ fn input(name: Option<&str>, size: Option<(u32, u32)>) -> Result<Vec<String>, St
     Ok(args)
 }
 
-/// The largest size camera `name` offers at 30 fps or more, asked of ffmpeg on the capture's worker; None
-/// where it cannot say, and the camera picks. AVFoundation lists its modes when asked for a size it
+/// The largest size camera `name` offers at 30 fps or more, up to `MOST_ASKED` wide, asked of ffmpeg on the
+/// capture's worker; None where it cannot say, and the camera picks. AVFoundation lists its modes when asked for a size it
 /// lacks, DirectShow with `-list_options`. shortcut: not on Linux, where V4L2's listing has no rates;
 /// read them with VIDIOC_ENUM_FRAMEINTERVALS when a Linux camera starts slow.
 fn largest_at_full_rate(name: Option<&str>) -> Option<(u32, u32)> {
@@ -291,8 +291,13 @@ fn largest_at_full_rate(name: Option<&str>) -> Option<(u32, u32)> {
     let out = program::command(Program::Ffmpeg).arg("-hide_banner").args(args).stdin(Stdio::null()).stdout(Stdio::null()).output().ok()?;
     let modes = modes(&String::from_utf8_lossy(&out.stderr));
     // 29.97 counts as 30
-    modes.into_iter().filter(|&(_, _, fps)| fps >= 29.9).max_by_key(|&(w, h, _)| w * h).map(|(w, h, _)| (w, h))
+    modes.into_iter().filter(|&(w, _, fps)| fps >= 29.9 && w <= MOST_ASKED).max_by_key(|&(w, h, _)| w * h).map(|(w, h, _)| (w, h))
 }
+
+/// The widest picture asked of a camera that picks no size of its own: frames are scaled to `MAX_WIDTH`
+/// anyway, and an Azure Kinect's 3840 × 2160 at 30 fps only costs ffmpeg the scaling (1080 p, the user's
+/// answer, 2026-12-04).
+const MOST_ASKED: u32 = 1920;
 
 /// The modes in ffmpeg's log, each a width, height and the highest rate it gives: AVFoundation's
 /// `1920x1080@[30.000030 30.000030]fps`, DirectShow's `min s=640x480 fps=5 max s=1920x1080 fps=30`.
