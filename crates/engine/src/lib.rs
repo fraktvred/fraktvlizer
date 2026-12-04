@@ -323,6 +323,11 @@ pub struct Engine {
     /// started. A video stops when no clip plays it, so it starts over when
     /// its clip is played again.
     videos: HashMap<VideoKey, Option<Video>>,
+    /// The clock a video drawn as a picture plays by (`render_pictures`): the live clip's on Jam's
+    /// layer, so its tiles show the file where the output is. None draws no video as a picture.
+    pub picture_clock: Option<Clock>,
+    /// The players the last `render_pictures` kept, so the next drops those no picture plays.
+    picture_videos: Vec<VideoKey>,
     /// Draw runs of point-wise effects as one pass; off only to compare in tests.
     fuse_effects: bool,
     /// The frames of effects that read earlier ones, kept while the effect is drawn every frame.
@@ -595,6 +600,8 @@ impl Engine {
             patch_dummy,
             patch_dummy_ring,
             videos: HashMap::new(),
+            picture_clock: None,
+            picture_videos: Vec::new(),
             fuse_effects: true,
             frames: DrawnCache::default(),
             turns: DrawnCache::default(),

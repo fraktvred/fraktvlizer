@@ -7,7 +7,7 @@ impl Engine {
     /// no layer, no master), into its cell of `atlas`: a texture of `grid` × `grid` cells of `cell`
     /// pixels, whose other cells stay as they are. A picture is the clip, the slot its patch's last
     /// good version is kept under, and its cell's number, row by row. Returns which were drawn: not
-    /// a video (it would start a second decoder; an image is drawn), an effect clip (nothing is under it here), or a
+    /// a video unless `picture_clock` is set (it starts a decoder of its own; an image is drawn), an effect clip (nothing is under it here), or a
     /// clip with nothing to draw yet (`clip_steps`).
     ///
     /// The whole batch is a handful of passes, however many pictures: all sources into one drawing
@@ -34,11 +34,15 @@ impl Engine {
         // per picture drawn: its cell in `atlas`, its passes (the source, then its effects), and where their values start
         let mut plans: Vec<PicturePlan> = Vec::new();
         let mut drawn = Vec::new();
+        let mut playing = Vec::new();
         for (clip, slot, cell) in pictures {
             let first = self.values.len();
-            // an image decodes on a thread with no ffmpeg, so a Jam tile of one is drawn
+            // an image decodes on a thread with no ffmpeg, so a Jam tile of one is drawn; a video only with
+            // `picture_clock`, its pictures of one file sharing one player (kept by the slot's first half and path)
             let decoder = clip.video.as_deref().is_some_and(|path| !crate::is_still(path));
-            let draws = !decoder && !clip.fx && self.clip_steps(clip, *slot, None, Base::Comp, false, signals, &mut Vec::new());
+            let draws = (!decoder || self.picture_clock.is_some())
+                && !clip.fx
+                && self.clip_steps(clip, *slot, self.picture_clock, Base::Comp, false, signals, &mut playing);
             let mut steps: Vec<Step> = self.steps.drain(..).map(|(step, _)| step).collect();
             // a patch whose passes are still building is never drawn as one shader, where its sampling nodes multiply
             // each other's reads (White rush took 807 ms a picture and froze the app, 2026-12-02): the slot keeps the
@@ -60,6 +64,10 @@ impl Engine {
                 plans.push((*cell, steps, first, *slot));
             }
         }
+        // a picture's player no picture of this batch plays stops, so a file stops decoding once its tiles are gone
+        let gone: Vec<VideoKey> = self.picture_videos.iter().filter(|key| !playing.contains(key)).cloned().collect();
+        self.videos.retain(|key, _| !gone.contains(key));
+        self.picture_videos = playing;
         if plans.is_empty() {
             return drawn;
         }
@@ -201,6 +209,19 @@ impl Engine {
                                 (self.feed_pipeline(*feed), Some(self.feed_bind(*feed, which.as_deref())), None)
                             }
                             Some(Step::Object(index)) => (&self.three.pipeline, Some(self.three.picture(*index)), None),
+                            // Jam's tiles of a video (`picture_clock`) or an image; group 2 is HAP Q Alpha's alpha,
+                            // the other HAP kinds' own texture again, as on the output
+                            Some(Step::Video(key)) => match self.videos.get(key).and_then(Option::as_ref) {
+                                Some(video @ Video { picture: Some((_, picture)), .. }) => {
+                                    let alpha = video.hap.then(|| video.alpha.as_ref().map_or(picture, |(_, alpha)| alpha));
+                                    (if video.hap { &self.hap_pipeline } else { &self.video_pipeline }, Some(picture), alpha)
+                                }
+                                _ => continue,
+                            },
+                            Some(Step::Image(path)) => match self.stills.get(path) {
+                                Some(Still::Ready(bind, _)) => (&self.image_pipeline, Some(bind), None),
+                                _ => continue,
+                            },
                             // a later picture's text can have started the text cache over
                             Some(Step::Text(key)) => match self.texts.get(key) {
                                 Some((text, _)) => (&self.text_pipeline, Some(text), None),
@@ -645,4 +666,56 @@ fn a_patch_picture_never_blanks_while_an_edit_s_passes_build() {
         assert!(start.elapsed().as_secs() < 40, "the edit's passes never built");
     }
     assert!(draw(&mut engine, &patch), "drawn with the edit's passes");
+}
+
+/// Pictures of a video are drawn only with a `picture_clock`, and Jam's tiles of one file share one
+/// player (user, 2026-12-04: one more decoder, not eight); a batch without them stops it. Plays a
+/// real file through ffmpeg, so it is skipped on a machine without it.
+#[cfg(test)]
+#[test]
+fn pictures_of_one_video_share_a_player_until_none_plays_it() {
+    use crate::program::{Program, available, command};
+    if !available(Program::Ffmpeg) {
+        return eprintln!("skipped: ffmpeg is not installed");
+    }
+    let path = std::env::temp_dir().join("fraktvlizer-test-tiles.mp4");
+    let made = command(Program::Ffmpeg)
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x36:r=30:d=1", "-pix_fmt", "yuv420p"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let Gpu { device, queue, .. } = Gpu::open();
+    let mut engine = Engine::new(device.clone(), queue.clone(), 128, 72);
+    let atlas = preview_texture(&device, (64, 36));
+    let view = atlas.create_view(&Default::default());
+    let video = Clip::video(&path);
+    let tiles = [(&video, (7, 0), 0), (&video, (7, 1), 1)];
+    let draw = |engine: &mut Engine, batch: &[(&Clip, (usize, usize), u32)]| {
+        engine.render_pictures(batch, 1.0, &Signals::default(), &view, 2, (64, 36))
+    };
+    assert_eq!(draw(&mut engine, &tiles), [false, false], "no clock, no video");
+    assert!(engine.videos.is_empty());
+    engine.picture_clock = Some(Clock { beat: 0.0, seconds: 0.0, at: None });
+    let mut drawn = Vec::new();
+    for _ in 0..300 {
+        drawn = draw(&mut engine, &tiles);
+        if drawn == [true, true] {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!((drawn, engine.videos.len()), (vec![true, true], 1), "both tiles from one player");
+    draw(&mut engine, &[(&Clip::new("Tunnel"), (7, 0), 0)]);
+    assert!(engine.videos.is_empty(), "no tile plays it any more: the player stops");
+    // an image needs no clock: it decodes on a thread and is drawn once it has
+    let png = std::env::temp_dir().join("fraktvlizer-test-tile.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 255, 255, 255])).save(&png).unwrap();
+    let still = Clip::video(&png);
+    engine.picture_clock = None;
+    let drawn = (0..300).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        draw(&mut engine, &[(&still, (7, 0), 0)]) == [true]
+    });
+    assert!(drawn, "the image's picture is drawn");
 }
