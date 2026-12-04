@@ -59,7 +59,9 @@ every 2nd frame's `mask_N.pgm` and `depth_N.pgm` (the loop ran at 19 fps with th
   better at 3 (0.165) and worse at 6 (0.239, paler, blotchy), so the list keeps "a single". At 3 the others hold too
   (robots 0.173, skeletons 0.140, aliens 0.077). Weak spots: copies that overlap merge into one creature, now and
   then one is left half drawn (black in its mask), and at 6 each is ~130 px of the 512, so detail goes.
-- Open: a crossfade shorter than the gap (less ghosting at 6 a
-  second); img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
+- The crossfade: `FADE` is its share of the gap between pictures. Mid-gap frames (3 people): 1 and 0.5 show the
+  last creature's edges as ghosts, 0.25 is as clean as a cut and still softens the jump. `out/fades.mp4`: 1 top
+  left, 0.5 top right, 0.25 bottom left, cut bottom right. The app should take 0.25 as a value to play, not fixed.
+- Open: img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
   mid-way, SD-Turbo (another download); 256 or 384 px; the time through CoreML with a show drawing on the GPU;
   crowds; the model's licence text (openrail++ per the model cards; read the full text before shipping).

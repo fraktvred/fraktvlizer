@@ -240,7 +240,8 @@ def play(pipe, embeds, at, seconds, kind, device, scale, method, path):
         landed = (f // every) * every
         newer = pictures[max(0, landed - every)]
         older = pictures[max(0, landed - 2 * every)]
-        mix = (f - landed) / every
+        # FADE: the crossfade's share of the gap; shorter shows two creatures blended for less of it
+        mix = min(1.0, (f - landed) / max(1e-6, every * float(os.environ.get("FADE", "1"))))
         shown = older * (1 - mix) + newer * mix
         m, _ = at(f / FPS)
         video.stdin.write((np.clip(masked(shown, m), 0, 1) * 255).astype(np.uint8).tobytes())
