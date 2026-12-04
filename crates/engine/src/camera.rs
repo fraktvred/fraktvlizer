@@ -212,17 +212,24 @@ fn kinect_serial(name: &str) -> Option<&str> {
     name.strip_prefix(KINECT_CAMERA)?.strip_prefix(" (")?.strip_suffix(')')
 }
 
-/// The camera `name` as ffmpeg's input knows it: a Kinect's colour camera by its system's own address
+/// The camera `name` as ffmpeg's input knows it: a Kinect's colour camera where the system has it
 /// (`kinect::Kinect::colour_camera`), any other camera by its name. A Kinect's that is not plugged in is the
-/// first Kinect's, as its depth is (`depth.rs` `stream_key`).
+/// first Kinect's, as its depth is (`depth.rs` `stream_key`). Blocks while ffmpeg lists the cameras.
 fn system_name(name: Option<&str>) -> Result<Option<String>, String> {
     let Some(serial) = name.and_then(kinect_serial) else { return Ok(name.map(String::from)) };
     let found = kinect::Kinect::colour_camera(serial)
         .or_else(|| kinect::Kinect::colour_serials().first().and_then(|first| kinect::Kinect::colour_camera(first)));
     match found {
-        Some(system) => Ok(Some(system)),
-        // the shortcut at `colour_camera`: by name, the first Kinect's
-        None if cfg!(windows) => Ok(Some(KINECT_CAMERA.into())),
+        Some(kinect::ColourCameraAt::Node(path)) => Ok(Some(path)),
+        // AVFoundation takes a camera by its place in its list
+        Some(kinect::ColourCameraAt::Nth(nth)) if cfg!(target_os = "macos") => {
+            let place = system_cameras().iter().enumerate().filter(|(_, name)| *name == KINECT_CAMERA).nth(nth).map(|(at, _)| at);
+            place
+                .map(|at| Some(at.to_string()))
+                .ok_or_else(|| format!("ffmpeg does not list the colour camera of the Azure Kinect {serial}"))
+        }
+        // shortcut: DirectShow by name, the first Kinect's; ffmpeg's -video_device_number would pick the how-manyth
+        Some(kinect::ColourCameraAt::Nth(_)) => Ok(Some(KINECT_CAMERA.into())),
         None => Err(format!("The colour camera of the Azure Kinect {serial} is not plugged in")),
     }
 }
@@ -427,6 +434,12 @@ pub fn cameras() -> Vec<String> {
         found.sort();
         return found;
     }
+    with_kinects(system_cameras(), &kinect::Kinect::colour_serials())
+}
+
+/// The cameras as AVFoundation or DirectShow list them through ffmpeg, in its order (AVFoundation's
+/// index is the place in it). Blocks while ffmpeg looks.
+fn system_cameras() -> Vec<String> {
     let (format, input) = if cfg!(target_os = "macos") { ("avfoundation", "") } else { ("dshow", "dummy") };
     let Ok(out) = crate::program::command(crate::program::Program::Ffmpeg)
         .args(["-hide_banner", "-f", format, "-list_devices", "true", "-i", input])
@@ -436,7 +449,7 @@ pub fn cameras() -> Vec<String> {
     else {
         return Vec::new();
     };
-    with_kinects(devices(&String::from_utf8_lossy(&out.stderr)), &kinect::Kinect::colour_serials())
+    devices(&String::from_utf8_lossy(&out.stderr))
 }
 
 /// `found` with the Kinects' colour cameras, which all share one name, listed once per Kinect by its
@@ -514,6 +527,27 @@ fn read_pam(reader: &mut impl BufRead) -> Option<((u32, u32), Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a Kinect plugged in: its colour camera, named by the depth camera's serial as the cloud asks for
+    /// it, gives frames. Run alone with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "needs an Azure Kinect"]
+    fn a_kinect_s_colour_camera_starts_by_serial() {
+        let serial = kinect::Kinect::serials().into_iter().next().expect("a Kinect is plugged in");
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(15) {
+            if let Some(frame) = kinect_colour(&serial) {
+                println!("colour frame {:?} after {:?}", frame.size, start.elapsed());
+                // the Kinect's pictures are 16:9 or 4:3; a Mac's own camera's square one meant ffmpeg opened that
+                let (w, h) = (frame.size.0 * 9, frame.size.1 * 16);
+                let (w4, h3) = (frame.size.0 * 3, frame.size.1 * 4);
+                assert!(w == h || w4 == h3, "not a Kinect picture: {:?}", frame.size);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("no colour frame: {:?}", camera_error(Some(&kinect_camera(&serial))));
+    }
 
     /// Two Kinects' colour cameras, one name to the system, are listed once each by serial in their place,
     /// and their names give the serial back.

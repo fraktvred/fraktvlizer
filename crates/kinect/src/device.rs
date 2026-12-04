@@ -69,6 +69,15 @@ pub struct Kinect {
     streaming: Option<Mode>,
 }
 
+/// Where a Kinect's colour camera is for ffmpeg (`Kinect::colour_camera`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ColourCameraAt {
+    /// The how-manyth camera named as every Kinect's colour camera is, from 0 (macOS, Windows).
+    Nth(usize),
+    /// Its /dev/video node (Linux).
+    Node(String),
+}
+
 /// The serial numbers of the Kinect parts with `product` plugged in, without opening them.
 fn serials_of(product: u16) -> Vec<String> {
     let Ok(list) = nusb::list_devices().wait() else { return Vec::new() };
@@ -107,23 +116,23 @@ impl Kinect {
         serials_of(COLOUR_PRODUCT)
     }
 
-    /// The colour camera of the Kinect with serial number `serial`, as ffmpeg's camera input names it on
-    /// this system: AVFoundation's unique ID (its USB location and ids) on macOS, its first /dev/video
-    /// node on Linux. None where it is not plugged in.
-    /// shortcut: None on Windows, where the camera is then opened by name, which both Kinects share;
-    /// DirectShow's alternative name (the device path) would tell them apart when two run there.
-    pub fn colour_camera(serial: &str) -> Option<String> {
-        let mut list = nusb::list_devices().wait().ok()?;
-        let info = list.find(|d| d.vendor_id() == VENDOR && d.product_id() == COLOUR_PRODUCT && d.serial_number() == Some(serial))?;
+    /// Where the colour camera of the Kinect with serial number `serial` is for ffmpeg; None where it is
+    /// not plugged in. AVFoundation and DirectShow give every Kinect's colour camera one name and ffmpeg
+    /// does not take AVFoundation's unique ID (it read "0x…" as camera 0), so there it is the how-manyth
+    /// of them; on Linux its own /dev/video node.
+    /// shortcut: the how-manyth counts in USB location order (macOS) or the order USB lists them, taken to
+    /// be the order the camera list has them; with one Kinect it is always right. Check it with two.
+    pub fn colour_camera(serial: &str) -> Option<ColourCameraAt> {
+        let list = nusb::list_devices().wait().ok()?;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut colours: Vec<nusb::DeviceInfo> = list.filter(|d| d.vendor_id() == VENDOR && d.product_id() == COLOUR_PRODUCT).collect();
         #[cfg(target_os = "macos")]
-        return Some(format!("0x{:x}{VENDOR:04x}{COLOUR_PRODUCT:04x}", info.location_id()));
+        colours.sort_by_key(|d| d.location_id());
+        let nth = colours.iter().position(|d| d.serial_number() == Some(serial))?;
         #[cfg(target_os = "linux")]
-        return video_node(info.sysfs_path());
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            let _ = info;
-            None
-        }
+        return video_node(colours[nth].sysfs_path()).map(ColourCameraAt::Node);
+        #[cfg(not(target_os = "linux"))]
+        Some(ColourCameraAt::Nth(nth))
     }
 
     /// Opens the depth camera with serial number `serial`, or the first attached for None.
