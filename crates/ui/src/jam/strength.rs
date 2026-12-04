@@ -411,6 +411,10 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("People", 0.0),
             ("Shed", 0.0),
             ("Fall", 0.0),
+            ("Density", 0.0),
+            ("Variety", 0.0),
+            ("Shrink", 0.0),
+            ("Perspective", 0.0),
         ],
     ),
     (

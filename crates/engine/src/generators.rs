@@ -122,6 +122,19 @@ impl GeneratorDef {
         self.wgsl.contains("fn particle(")
     }
 
+    /// A particle generator's state at these values, one particle a texel: Depth dust's Density picks 128² to 1024²
+    /// (a change starts its particles afresh), the rest `PARTICLE_STATE`.
+    pub(crate) fn particle_state(&self, params: &[f32]) -> (u32, u32) {
+        match self.name {
+            // Density: 128 << floor(p * 3 + 0.5), as its Reading's steps
+            "Depth dust" => {
+                let side = 128 << (params.get(11).map_or(1.0, |p| (p * 3.0 + 0.5).floor()).clamp(0.0, 3.0) as u32);
+                (side, side)
+            }
+            _ => crate::frames::PARTICLE_STATE,
+        }
+    }
+
     /// Passes in one step of a simulation, each told its place in `u.last.w`: a fluid's step is an
     /// advection, rounds of pressure smoothing and a projection. Mirrors the WGSL (quoted beside it).
     pub fn sim_cycle(&self) -> u32 {
@@ -230,6 +243,8 @@ impl GeneratorDef {
             ("Depth dust", 6..=8) => Steps::names(&["Off", "On"]),
             // u.q[1].z * 2 - 1: rising below 0, falling above
             ("Depth dust", 10) => return Reading::Range { min: -1.0, max: 1.0 },
+            // 128 << floor(p * 3 + 0.5) dots a side: `particle_state`
+            ("Depth dust", 11) => Steps::names(&["Sparse", "Normal", "Dense", "Very dense"]),
             ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
             ("Depth coral", 6..=8) => Steps::names(&["Off", "On"]),
@@ -1595,6 +1610,11 @@ pub const GENERATORS: &[GeneratorDef] = &[
             // after People, so clips saved before them keep their values in place (user, 2026-12-04; guesses)
             ("Shed", 0.3),
             ("Fall", 0.5),
+            // after Fall for the same reason; at these the picture is the one before them (user, 2026-12-04)
+            ("Density", 1.0 / 3.0),
+            ("Variety", 0.0),
+            ("Shrink", 0.0),
+            ("Perspective", 0.5),
         ],
         look: "Glowing white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
          on a dance floor); where someone moves away, the dots they leave stay behind and drift off as swirling dust, \
@@ -1604,7 +1624,9 @@ pub const GENERATORS: &[GeneratorDef] = &[
          a Depth clip with the same values does; People on keeps only people between Near and Far (walls, tables and \
          the booth stay dark), once the people finder runs; Shed how much dust comes off people who stand still, more \
          on the beat (0 only when they move); Fall 0.5 none, down to 0 the dust rises like smoke, up to 1 it falls \
-         like sand. Heavy on the GPU.",
+         like sand; Density how many dots, Sparse, Normal, Dense or Very dense (16 thousand to a million); Variety \
+         how much the dots' sizes differ; Shrink how much the dust shrinks as it fades; Perspective how much bigger \
+         nearer dots are, 0 all alike. Heavy on the GPU, Very dense most of all.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
          move.",
         wgsl: include_str!("generators/depth_dust.wgsl"),
@@ -1669,6 +1691,18 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "saved clips would lose these (renamed, removed or values moved):\n{}", lost.join("\n"));
+    }
+
+    /// Values past the twelfth land in `u.q[2]`, which a patch node rewrites (`named_params`) but a fused chain does
+    /// not: a generator may have up to `MOST_VALUES`, an effect 12.
+    #[test]
+    fn only_generators_use_q2() {
+        for def in GENERATORS {
+            assert!(def.params.len() <= crate::MOST_VALUES, "{} has too many values", def.name);
+        }
+        for def in EFFECTS {
+            assert!(def.params.len() <= 12 && !def.wgsl.contains("u.q[2]"), "{} reads past 12 values", def.name);
+        }
     }
 
     // a rename would silently draw it at full size again; one that keeps frames keeps them at full size

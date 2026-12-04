@@ -142,6 +142,10 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "On keeps only people: walls, tables and the booth stay dark.",
             "Dust off people standing still, more on the beat.",
             "Down: dust rises like smoke. Up: falls like sand.",
+            "How many dots: 16 thousand to a million.",
+            "How much the dots' sizes differ.",
+            "How much the dust shrinks as it fades.",
+            "How much bigger nearer dots are; 0 all alike.",
         ],
     ),
     (

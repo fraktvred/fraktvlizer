@@ -134,7 +134,7 @@ pub(crate) struct PatchRemember {
 /// The values a clip's gliding parameters (`GeneratorDef::glides`, `EffectDef::glides`) last went to
 /// the shader with, and the `Signals::seconds` of then.
 pub(crate) struct Glide {
-    pub(crate) values: [f32; 12],
+    pub(crate) values: [f32; MOST_VALUES],
     pub(crate) seconds: f32,
 }
 
@@ -143,7 +143,7 @@ pub(crate) struct Glide {
 /// whatever moved it (a slider that snaps, a key, the Agent). A modulated one does not glide: its
 /// shader already morphs along a smooth modulation, and a square LFO's beat-synced flip stays sharp. A new glide, or a clock that went back
 /// or skipped over a second (a pause, a clip not drawn for a while), starts at the value.
-pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; 12], glides: impl Fn(usize) -> bool, seconds: f32) {
+pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; MOST_VALUES], glides: impl Fn(usize) -> bool, seconds: f32) {
     let last = glide.get_or_insert(Glide { values: *all, seconds });
     let dt = seconds - last.seconds;
     let ease = if (0.0..=1.0).contains(&dt) { 1.0 - (-dt / 0.1).exp() } else { 1.0 };
@@ -157,7 +157,7 @@ pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; 12], glides: impl
 /// Put each gliding parameter (by position) on its nearest step, as the WGSL rounded it before it
 /// morphed: a MIDI knob, the Agent, Dice or an old show can leave one between steps, which would
 /// otherwise rest as a half-morph the value box does not name. Morphs happen only on the way.
-pub(crate) fn on_steps(all: &mut [f32; 12], gliding: impl Fn(usize) -> bool, reading: impl Fn(usize) -> Reading) {
+pub(crate) fn on_steps(all: &mut [f32; MOST_VALUES], gliding: impl Fn(usize) -> bool, reading: impl Fn(usize) -> Reading) {
     for (index, value) in all.iter_mut().enumerate().filter(|(index, _)| gliding(*index)) {
         *value = reading(index).snap(*value);
     }
@@ -293,8 +293,8 @@ impl Engine {
             {
                 return false;
             }
-            // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`
-            let mut all = [0.0; 12];
+            // the first four go in `u.p`, the rest in `u.q[0]` to `u.q[2]` (`Values::params`)
+            let mut all = [0.0; MOST_VALUES];
             for (slot, (_, default)) in all.iter_mut().zip(GENERATORS[generator].params) {
                 *slot = *default;
             }
@@ -369,8 +369,8 @@ impl Engine {
         if EFFECTS[index].reads_depth() {
             self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
         }
-        // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
-        let mut all = [0.0; 12];
+        // as a generator's (`Values::params`)
+        let mut all = [0.0; MOST_VALUES];
         for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[index].params) {
             *slot = *default;
         }
@@ -525,7 +525,7 @@ impl Engine {
             let Some(node) = patch.node(way.node) else { continue };
             let values = match way.way {
                 patch::Way::Chain { effect, .. } if node.kind == EFFECTS[effect].name => {
-                    let mut all = [0.0; 12];
+                    let mut all = [0.0; MOST_VALUES];
                     for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[effect].params) {
                         *slot = *default;
                     }
@@ -589,7 +589,7 @@ impl Engine {
     }
 
     /// `glide` the parameters of the clip or effect at `key`; nothing is kept for one without gliding ones.
-    pub(crate) fn glide(&mut self, key: FramesKey, all: &mut [f32; 12], glides: impl Fn(usize) -> bool, seconds: f32) {
+    pub(crate) fn glide(&mut self, key: FramesKey, all: &mut [f32; MOST_VALUES], glides: impl Fn(usize) -> bool, seconds: f32) {
         if !(0..12).any(&glides) {
             return;
         }

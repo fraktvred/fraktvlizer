@@ -629,6 +629,31 @@ fn depth_dust_covers_a_body_and_drifts_off_after_it() {
     assert!(gone < 0.5, "and is gone after its Life: {gone}");
 }
 
+/// Depth dust's Density: a body covered by Very dense dots lights more of the picture than by Sparse ones, and
+/// Variety and Shrink at their ends still draw.
+#[test]
+fn depth_dust_density_sets_how_many_dots() {
+    let kinect = "test kinect for density";
+    engine::put_test_depth((2, 1), &[1000, 1000], Some(kinect));
+    let lit = |density: f32, variety: f32| {
+        let mut e = engine();
+        let mut clip = Clip::new("Depth dust");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[7] = Param::new(0.0);
+        clip.params[9] = Param::new(0.0);
+        (clip.params[11], clip.params[12], clip.params[13]) = (Param::new(density), Param::new(variety), Param::new(1.0));
+        clip.device = Some(kinect.into());
+        let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+        for frame in 0..4 {
+            e.render(&dust, frame as f32 * 0.05, &Signals::default());
+        }
+        e.read_preview().chunks(4).filter(|pixel| pixel[0] > 40).count()
+    };
+    let (sparse, dense, varied) = (lit(0.0, 0.0), lit(1.0, 0.0), lit(1.0 / 3.0, 1.0));
+    assert!(dense > sparse * 2 && varied > 0, "lit by Sparse {sparse}, Very dense {dense}, Normal with Variety {varied}");
+}
+
 /// Depth dust's Shed and Fall: a body standing still in the top half sheds dust that falls into the bottom half; with
 /// Shed 0 the bottom half stays dark.
 #[test]

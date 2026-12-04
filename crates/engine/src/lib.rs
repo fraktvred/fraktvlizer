@@ -125,7 +125,7 @@ pub use three::not_drawn;
 pub use timing::Timing;
 pub use transition::{Crossfade, Crossfader, Fade, MOST_UNDER, Side, Transition, TransitionKind, morph, morph_object};
 pub use transport::{AtEnd, Clock, Direction, Transport};
-use values::Values;
+use values::{MOST_VALUES, Values};
 pub use video::{probe, still};
 pub use wgsl::*;
 
@@ -752,12 +752,12 @@ fn a_memory_generator_gets_the_clock_of_its_last_frame() {
 fn a_gliding_parameter_eases_to_a_new_step() {
     let mut kept = None;
     let gliding = |index: usize| index == 0;
-    let mut all = [0.25; 12];
+    let mut all = [0.25; MOST_VALUES];
     glide(&mut kept, &mut all, gliding, 10.0);
     assert_eq!(all[0], 0.25);
     let mut last = 0.25;
     for frame in 1..=30 {
-        let mut all = [0.5; 12];
+        let mut all = [0.5; MOST_VALUES];
         glide(&mut kept, &mut all, gliding, 10.0 + frame as f32 / 60.0);
         assert!(all[0] > last && all[0] <= 0.5, "frame {frame}: {} after {last}", all[0]);
         assert_eq!(all[1], 0.5);
@@ -766,10 +766,10 @@ fn a_gliding_parameter_eases_to_a_new_step() {
     assert!(last > 0.49, "settled within half a second: {last}");
     // between two steps it rests on the nearer one: Corridor's Grid at 0.4 is 3.8 lines, so 4
     let corridor = GENERATORS.iter().find(|def| def.name == "Corridor").unwrap();
-    let mut all = [0.4; 12];
+    let mut all = [0.4; MOST_VALUES];
     on_steps(&mut all, |index| corridor.glides(index), |index| corridor.reading(index));
     assert_eq!((all[1] * 7.0 + 1.0, all[0]), (4.0, 0.4));
-    let mut all = [1.0; 12];
+    let mut all = [1.0; MOST_VALUES];
     glide(&mut kept, &mut all, gliding, 13.0);
     assert_eq!(all[0], 1.0);
 }

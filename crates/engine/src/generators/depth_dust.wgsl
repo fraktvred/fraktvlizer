@@ -75,12 +75,16 @@ fn sim(uv: vec2f) -> vec4f {
     return vec4f(moved, select(max(s.w - fade, 0.0), 0.0, off));
 }
 fn particle(s: vec4f, i: u32) -> Dot {
-    // nearer is bigger: 1 at 1.5 m, from half to twice that
+    // nearer is bigger, 1 at 1.5 m: at Perspective 0.5 from half to twice that, 0 all alike, 1 a quarter to four times
     let metres = max(s.z * 6.0, 0.1);
-    let near = clamp(1.5 / metres, 0.5, 2.0);
+    let reach = 2.0 * u.q[2].z;
+    let near = clamp(pow(1.5 / metres, reach), pow(0.5, reach), pow(2.0, reach));
+    // Variety: each dot a size of its own, a quarter to 1.75 times; Shrink: the dust shrinks with its life
+    let own = mix(1.0, 0.25 + 1.5 * hash(vec3f(f32(i), 7.0, 3.0)), u.q[2].x);
+    let shrink = mix(1.0, s.w, u.q[2].y);
     let hue = vivid(u.q[0].y + s.z * 2.0 + u.time * 0.02);
     let colour = mix(vec3f(1.0), hue, u.q[0].y) * 0.5 * s.w;
-    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.q[0].x) * near, s.w > 0.0), colour);
+    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.q[0].x) * near * own * shrink, s.w > 0.0), colour);
 }
 fn gen(uv: vec2f, t: f32) -> vec3f {
     // squared, as Flow field's, so faint dust sinks to black instead of a grey haze

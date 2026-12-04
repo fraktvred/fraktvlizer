@@ -98,7 +98,7 @@ impl Engine {
     pub(crate) fn queue_sim(&mut self, key: FramesKey, values: Values, params: &[f32], remember: bool, kinect: Option<String>) {
         let particles = GENERATORS[key.2].particles();
         let size = if particles {
-            PARTICLE_STATE
+            GENERATORS[key.2].particle_state(params)
         } else {
             (((SIM_HEIGHT * self.size.0) as f32 / self.size.1.max(1) as f32).round().max(1.0) as u32, SIM_HEIGHT)
         };
