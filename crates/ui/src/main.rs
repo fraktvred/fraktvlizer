@@ -555,7 +555,8 @@ impl App {
             renamed: None,
             browser_tab: 0,
             browser_find: String::new(),
-            browser_folded: Default::default(),
+            // Favourites start folded (user, 2026-12-04): hundreds of looks below the sources
+            browser_folded: ["Favourites"].into(),
             browser_fold_all: None,
             menu_find: String::new(),
             slot_rects: Vec::new(),

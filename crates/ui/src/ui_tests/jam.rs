@@ -165,6 +165,7 @@ fn favourites_app(width: f32, favourites: Vec<crate::favourites::Favourite>) -> 
     let mut app = crate::test_app(crate::Workspace::Perform);
     app.favourites = favourites;
     app.browser_folded.extend(crate::view::SOURCE_FOLDERS.iter().map(|(folder, ..)| *folder));
+    assert!(app.browser_folded.remove("Favourites"), "the Favourites folder starts folded");
     let mut harness = Harness::builder().with_size(Vec2::new(width, 1300.0)).with_step_dt(STEP).build_ui_state(
         move |ui, app: &mut crate::App| {
             if !themed {
