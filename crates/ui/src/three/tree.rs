@@ -687,7 +687,7 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         let about = "How far it shows the colours its colour camera sees: 0 is its Surface's look (white without \
                                      one), 1 the camera's colours under the Light. Needs the Kinect's colour camera as the Camera \
-                                     source (Settings › Camera).";
+                                     source (Settings › Inputs).";
                         let fader = own_value(ui, "Colours", about, &mut object.texture, 0.0, shown);
                         match engine::depth_error() {
                             Some(error) => crate::widgets::note(ui, &error),

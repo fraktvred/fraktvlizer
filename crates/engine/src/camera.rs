@@ -1,4 +1,4 @@
-//! The camera: a webcam or capture card, picked in File › Settings… › Camera. Captured by the
+//! The camera: a webcam or capture card, picked in File › Settings… › Inputs. Captured by the
 //! `ffmpeg` program like video, from the system's own camera interface (AVFoundation, DirectShow,
 //! Video4Linux), so no camera library and no code per platform beyond its arguments. ffmpeg writes
 //! PAM frames to a pipe; each carries its size, so the camera's own shape needs no probing.
@@ -46,10 +46,12 @@ impl Feed {
 
     /// How its clip's value at `index` reads.
     pub fn reading(self, index: usize) -> crate::Reading {
-        match self {
-            Feed::Camera => crate::Reading::Plain,
-            Feed::Depth => crate::depth::depth_reading(index),
-            Feed::Infrared => crate::depth::infrared_reading(index),
+        match (self, index) {
+            // Fill and Mirror are switches: `feed_place` reads them past 0.5
+            (_, 0 | 1) => crate::Reading::Steps(crate::Steps::names(&["Off", "On"])),
+            (Feed::Camera, _) => crate::Reading::Plain,
+            (Feed::Depth, _) => crate::depth::depth_reading(index),
+            (Feed::Infrared, _) => crate::depth::infrared_reading(index),
         }
     }
 

@@ -265,23 +265,21 @@ impl App {
                 if clip.params.len() <= index {
                     clip.params.push(engine::Param::new(*default));
                 }
-                let response = match feed.about() {
-                    None => crate::params::param(ui, (feed.name(), index), name, &mut clip.params[index], *default, &signals, width),
-                    Some(about) => {
-                        let read = (*default, feed.reading(index), about);
-                        crate::params::param_read(ui, (feed.name(), index), name, &mut clip.params[index], read, &signals, width)
-                    }
-                };
+                let read = (*default, feed.reading(index), feed.about().unwrap_or(""));
+                let response = crate::params::param_read(ui, (feed.name(), index), name, &mut clip.params[index], read, &signals, width);
                 mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
             }
             match (feed.error(), feed) {
                 (Some(error), _) => crate::widgets::note(ui, &error),
-                (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
+                (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in Settings › Inputs."),
                 (None, engine::Feed::Depth | engine::Feed::Infrared) => crate::widgets::note(
                     ui,
                     "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. It sends one View at a \
                      time: while any layer plays a Narrow clip, every Kinect clip shows Narrow.",
                 ),
+            }
+            if matches!(feed, engine::Feed::Camera) && Button::new("Camera settings").quiet().show(ui).clicked() {
+                (self.settings_open, self.settings_category) = (true, crate::settings::Category::Inputs);
             }
             // the rule above, when it bites this clip (a Wide one shown Narrow; the other way round lasts only while the
             // stream switches): say so in the warning colour, as other things that are not what the show asks
