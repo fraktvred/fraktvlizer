@@ -455,15 +455,26 @@ fn image_clips_fit_their_picture_and_folders_step_on_the_beat() {
     small.params[0].value = 0.25; // half the fitted size, about the centre
     near(red_at(&mut e, &small, 0.0, 0.1), 0);
     near(red_at(&mut e, &small, 0.0, 0.4), 255);
-    // see-through parts and the bars show the layer below (white), whose green the red picture has none of
-    let over_white =
-        show(vec![layer("Solid", Blend::Normal, 1.0), Layer { clips: vec![Some(small.clone())], ..layer("Solid", Blend::Normal, 1.0) }]);
-    e.render(&over_white, 0.0, &Signals::default());
-    let pixels = e.read_preview();
-    let green_at = |x: f32| pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * PREVIEW_SIZE.0 as f32) as u32) * 4 + 1) as usize] as i32;
-    near(green_at(0.1), 255);
-    near(green_at(0.4), 0);
-    near(green_at(0.6), 255);
+    // see-through parts and the bars show the layer below (white), whose green the red picture has none of;
+    // Background Black fills them black again
+    let green_over_white = |e: &mut Engine, clip: &Clip| {
+        let over_white =
+            show(vec![layer("Solid", Blend::Normal, 1.0), Layer { clips: vec![Some(clip.clone())], ..layer("Solid", Blend::Normal, 1.0) }]);
+        e.render(&over_white, 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let green_at =
+            |x: f32| pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * PREVIEW_SIZE.0 as f32) as u32) * 4 + 1) as usize] as i32;
+        [green_at(0.1), green_at(0.4), green_at(0.6)]
+    };
+    // bar, picture, see-through part
+    for (got, want) in green_over_white(&mut e, &small).into_iter().zip([255, 0, 255]) {
+        near(got, want);
+    }
+    let mut black = small.clone();
+    black.params[5].value = 1.0;
+    for got in green_over_white(&mut e, &black) {
+        near(got, 0);
+    }
     let folder = Clip::video(&dir);
     near(red_at(&mut e, &folder, 0.0, 0.25), 255);
     // the second picture, white all over, from beat 4

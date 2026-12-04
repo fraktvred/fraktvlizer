@@ -7,13 +7,18 @@ use std::sync::mpsc;
 
 /// An image clip's parameters, in `Clip::params` order, with their defaults: Size (0.5 fits the
 /// whole picture in the composition, 1 is twice that), X and Y (where its centre sits), Turn (a
-/// whole turn over 0..1) and Every (how many beats each picture of a folder shows; `EVERY`).
+/// whole turn over 0..1), Every (how many beats each picture of a folder shows; `EVERY`) and
+/// Background (`BACKGROUND`: see-through, or black behind the picture and its bars as before 2026-12-04).
 /// `image_reading` says how each reads.
-pub const IMAGE_PARAMS: [(&str, f32); 5] = [("Size", 0.5), ("X", 0.5), ("Y", 0.5), ("Turn", 0.0), ("Every", 0.5)];
+pub const IMAGE_PARAMS: [(&str, f32); 6] = [("Size", 0.5), ("X", 0.5), ("Y", 0.5), ("Turn", 0.0), ("Every", 0.5), ("Background", 0.0)];
 
 /// What an image clip is, for the inspector's Info View.
 pub const IMAGE_ABOUT: &str = "A picture from a file, or a folder of them that steps on the beat. *Size* 100 fits the whole \
-    picture, *X* and *Y* place its centre, *Turn* turns it, *Every* is how long each picture of a folder shows.";
+    picture, *X* and *Y* place its centre, *Turn* turns it, *Every* is how long each picture of a folder shows, \
+    *Background* Black fills what is see-through.";
+
+/// Background's steps: the layers below show through the picture's see-through parts and bars, or black fills them.
+pub const BACKGROUND: crate::Steps = crate::Steps::names(&["See-through", "Black"]);
 
 /// How image parameter `index` reads: Size in percent of the fitted size, Turn in degrees, Every in beats.
 pub fn image_reading(index: usize) -> crate::Reading {
@@ -21,6 +26,7 @@ pub fn image_reading(index: usize) -> crate::Reading {
         0 => crate::Reading::Range { min: 0.0, max: 200.0 },
         3 => crate::Reading::Range { min: 0.0, max: 360.0 },
         4 => crate::Reading::Steps(EVERY),
+        5 => crate::Reading::Steps(BACKGROUND),
         _ => crate::Reading::Plain,
     }
 }

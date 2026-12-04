@@ -437,7 +437,10 @@ impl Engine {
         let at = stills::shown_at(beat, param(4), pictures.len());
         self.want_still(&pictures[(at + 1) % pictures.len()]);
         let (width, height) = self.want_still(&pictures[at])?;
-        let values = self.frame.p([param(0), param(1), param(2), param(3)]).q(&[width as f32 / height.max(1) as f32]);
+        let values = self
+            .frame
+            .p([param(0), param(1), param(2), param(3)])
+            .q(&[width as f32 / height.max(1) as f32, stills::BACKGROUND.index(param(5)) as f32]);
         Some((Step::Image(pictures[at].clone()), values))
     }
 
