@@ -61,6 +61,24 @@ pub(crate) const SHAPE: &[(&str, [f32; BINS - 1], [f32; BINS])] = &[
     ("centre", [0.3914, 0.4809, 0.5111, 0.5993], [0.0261, 0.1073, -0.1793, -0.0179, 0.0639]),
 ];
 
+/// What a dead look (`dead`) costs a tile when tiles are ranked by what they show: enough that it
+/// never wins over one that isn't. A guess.
+const DEAD: f32 = 8.0;
+
+/// Whether `look` shows next to nothing worth playing: a colour filling most of the frame with no
+/// movement or no detail, no contrast at all, or a picture that stands still. User, 2026-12-04:
+/// "full colour views that don't have much movement" are unusable. On their log 37% of the tiles
+/// voted down were this, 3.3% of the picks and 12% of all tiles shown (contrast and motion are
+/// `Look`'s, measured on a made-up 128 BPM kick, so a look that only moves with the drums moves).
+pub(crate) fn dead(look: &Look) -> bool {
+    (look.lit > 0.7 && (look.motion < 0.03 || look.detail < 0.02)) || look.contrast < 0.02 || look.motion < 0.005
+}
+
+/// What ranking takes off a tile for being `dead`.
+pub(crate) fn deadness(look: &Look) -> f32 {
+    if dead(look) { DEAD } else { 0.0 }
+}
+
 /// The bin of measure `at` (by place in `SHAPE`) that `value` falls in.
 fn bin(at: usize, value: f32) -> usize {
     SHAPE[at].1.iter().filter(|cut| value > **cut).count()
@@ -73,6 +91,17 @@ pub(crate) struct Chosen {
     pub base: Vec<f32>,
     pub options: Vec<Vec<usize>>,
     pub picked: usize,
+    /// 1 for a pick or a vote up; -1 for a vote down, the option liked least: every score turned round.
+    pub sign: f32,
+}
+
+impl Chosen {
+    /// Each option's score at `weights`, turned round for a vote down.
+    fn scores(&self, weights: &[f32]) -> Vec<f32> {
+        (self.options.iter().zip(&self.base))
+            .map(|(bins, base)| self.sign * (base + bins.iter().map(|bin| weights[*bin]).sum::<f32>()))
+            .collect()
+    }
 }
 
 /// How well `weights` explain `picks`, less the hold towards nothing (what `fit` raises).
@@ -80,8 +109,7 @@ pub(crate) fn fitness(picks: &[Chosen], weights: &[f32]) -> f32 {
     let explained: f32 = picks
         .iter()
         .map(|pick| {
-            let scores: Vec<f32> =
-                pick.options.iter().zip(&pick.base).map(|(bins, base)| base + bins.iter().map(|bin| weights[*bin]).sum::<f32>()).collect();
+            let scores = pick.scores(weights);
             let top = scores.iter().copied().fold(f32::MIN, f32::max);
             scores[pick.picked] - top - scores.iter().map(|score| (score - top).exp()).sum::<f32>().ln()
         })
@@ -100,8 +128,7 @@ pub(crate) fn fit(picks: &[Chosen], weights: &mut Vec<f32>) {
         let mut curve = vec![0.0; weights.len()];
         let mut in_bin = vec![0.0f32; weights.len()];
         for pick in picks {
-            let scores: Vec<f32> =
-                pick.options.iter().zip(&pick.base).map(|(bins, base)| base + bins.iter().map(|bin| weights[*bin]).sum::<f32>()).collect();
+            let scores = pick.scores(weights);
             let top = scores.iter().copied().fold(f32::MIN, f32::max);
             let chances: Vec<f32> = scores.iter().map(|score| (score - top).exp()).collect();
             let whole: f32 = chances.iter().sum();
@@ -111,10 +138,10 @@ pub(crate) fn fit(picks: &[Chosen], weights: &mut Vec<f32>) {
             }
             for bin in pick.options.iter().flatten() {
                 let chance = std::mem::take(&mut in_bin[*bin]);
-                slope[*bin] -= chance;
+                slope[*bin] -= pick.sign * chance;
                 curve[*bin] += chance * (1.0 - chance);
             }
-            pick.options[pick.picked].iter().for_each(|bin| slope[*bin] += 1.0);
+            pick.options[pick.picked].iter().for_each(|bin| slope[*bin] += pick.sign);
         }
         let step: Vec<f32> = (0..weights.len()).map(|at| (slope[at] - SHRINK * weights[at]) / (curve[at] + SHRINK)).collect();
         let before = fitness(picks, weights);
@@ -137,6 +164,12 @@ pub struct Pick {
     scores: Vec<f32>,
     bins: Vec<String>,
     picked: usize,
+    /// A vote down of `picked`, not a pick.
+    #[serde(default)]
+    down: bool,
+    /// A vote's key (`Choice::key`), so taking the vote back takes it out; 0 for a pick.
+    #[serde(default)]
+    key: u64,
 }
 
 impl Pick {
@@ -189,10 +222,11 @@ impl Shape {
         Some(look.iter().chain(picture).enumerate().map(|(at, value)| char::from(b'0' + bin(at, *value) as u8)).collect())
     }
 
-    /// Learn from a pick of tile `picked` among a round's tiles, each with the profile's score and
-    /// its bins (None unmeasured). Only the measured tiles count, and only the measures they all
-    /// have: an unmeasured tile tells nothing either way, and the picked one has to be measured.
-    pub(crate) fn learn(&mut self, scores: &[f32], bins: &[Option<String>], picked: usize) {
+    /// Learn from a pick (`way` 1) or a vote (1 up, -1 down, under `key`) of tile `picked` among a
+    /// round's tiles, each with the profile's score and its bins (None unmeasured). Only the measured
+    /// tiles count, and only the measures they all have: an unmeasured tile tells nothing either
+    /// way, and the picked one has to be measured. A vote down is the tile liked least of them.
+    pub(crate) fn learn(&mut self, scores: &[f32], bins: &[Option<String>], picked: usize, way: f32, key: u64) {
         if bins.get(picked).is_none_or(Option::is_none) {
             return;
         }
@@ -205,12 +239,23 @@ impl Shape {
             scores: measured.iter().map(|at| scores[*at]).collect(),
             bins: measured.iter().filter_map(|at| bins[*at].as_ref()).map(|bins| bins[..shortest].to_string()).collect(),
             picked: measured.iter().position(|at| *at == picked).expect("the picked tile is measured"),
+            down: way < 0.0,
+            key,
         });
         if self.picks.len() > PICKS {
             self.picks.pop_front();
         }
         self.unfitted += 1;
         if self.picks.len() <= FIT_ALWAYS || self.unfitted >= REFIT {
+            self.fit();
+        }
+    }
+
+    /// Take the vote under `key` back, as if never cast.
+    pub(crate) fn forget(&mut self, key: u64) {
+        let before = self.picks.len();
+        self.picks.retain(|pick| pick.key != key);
+        if self.picks.len() != before {
             self.fit();
         }
     }
@@ -235,7 +280,7 @@ impl Shape {
                 let base = (pick.scores.iter().zip(&options))
                     .map(|(score, lit)| score + lit.iter().map(|at| self.house_weight(*at)).sum::<f32>())
                     .collect();
-                Chosen { base, options, picked: pick.picked }
+                Chosen { base, options, picked: pick.picked, sign: if pick.down { -1.0 } else { 1.0 } }
             })
             .collect();
         self.own.resize(SHAPE.len() * BINS, 0.0);
@@ -304,7 +349,7 @@ mod tests {
         let bins: Vec<Option<String>> = (0..8).map(|at| Some(if at < 4 { house_bins.clone() } else { opposite_bins.clone() })).collect();
         let mut turned = None;
         for pick in 0..100 {
-            shape.learn(&[0.0; 8], &bins, 4 + pick % 4);
+            shape.learn(&[0.0; 8], &bins, 4 + pick % 4, 1.0, 0);
             if turned.is_none() && shape.score(&opposite) > shape.score(&house) {
                 turned = Some(pick + 1);
             }
@@ -315,14 +360,44 @@ mod tests {
         assert!(shape.score(&opposite) > shape.score(&house));
     }
 
+    /// Votes down teach the look voted down is liked less; taken back, they teach nothing.
+    #[test]
+    fn a_vote_down_teaches_the_look_less_and_taking_it_back_unteaches() {
+        let (house, opposite, house_bins, opposite_bins) = house_and_opposite();
+        let mut shape = Shape::default();
+        let gap = |shape: &Shape| shape.score(&house) - shape.score(&opposite);
+        let before = gap(&shape);
+        let bins: Vec<Option<String>> = (0..8).map(|at| Some(if at < 4 { house_bins.clone() } else { opposite_bins.clone() })).collect();
+        for vote in 0..30 {
+            shape.learn(&[0.0; 8], &bins, vote % 4, -1.0, vote as u64 + 1);
+        }
+        assert!(gap(&shape) < before - 0.3, "{} against {before}", gap(&shape));
+        (1..=30).for_each(|key| shape.forget(key));
+        assert!(shape.picks.is_empty() && (gap(&shape) - before).abs() < 0.01, "{} against {before}", gap(&shape));
+    }
+
+    /// A still picture, one with no contrast, and a colour filling the frame that barely moves are
+    /// dead; a full frame that moves and has detail is not.
+    #[test]
+    fn a_still_or_flat_filled_look_is_dead() {
+        let mut lively = Look::default();
+        (lively.lit, lively.contrast, lively.detail, lively.motion) = (0.3, 0.15, 0.05, 0.08);
+        assert!(!dead(&lively));
+        assert!(dead(&Look { motion: 0.0, ..lively }));
+        assert!(dead(&Look { contrast: 0.01, ..lively }));
+        assert!(dead(&Look { lit: 0.9, motion: 0.02, ..lively }), "a fill that barely moves");
+        assert!(dead(&Look { lit: 0.9, detail: 0.01, ..lively }), "a fill with no detail");
+        assert!(!dead(&Look { lit: 0.9, ..lively }));
+    }
+
     /// An unmeasured tile is left out of the pick, and a pick of an unmeasured tile teaches nothing.
     #[test]
     fn only_measured_tiles_count() {
         let (_, _, house_bins, opposite_bins) = house_and_opposite();
         let mut shape = Shape::default();
-        shape.learn(&[0.0; 3], &[Some(house_bins.clone()), None, Some(opposite_bins.clone())], 1);
+        shape.learn(&[0.0; 3], &[Some(house_bins.clone()), None, Some(opposite_bins.clone())], 1, 1.0, 0);
         assert!(shape.picks.is_empty());
-        shape.learn(&[0.0; 3], &[Some(house_bins), None, Some(opposite_bins[..TODAY].to_string())], 2);
+        shape.learn(&[0.0; 3], &[Some(house_bins), None, Some(opposite_bins[..TODAY].to_string())], 2, 1.0, 0);
         assert_eq!(shape.picks[0].picked, 1);
         assert!(shape.picks[0].bins.iter().all(|bins| bins.len() == TODAY), "only the measures every tile has");
     }
@@ -345,7 +420,7 @@ mod tests {
         let mut shape = Shape::default();
         for _ in 0..100 {
             let bins: Vec<Option<String>> = (0..8).map(|_| Some(random())).collect();
-            shape.learn(&[0.0; 8], &bins, (next() % 8) as usize);
+            shape.learn(&[0.0; 8], &bins, (next() % 8) as usize, 1.0, 0);
         }
         shape.fit();
         let score = |shape: &Shape, bins: &str| -> f32 {

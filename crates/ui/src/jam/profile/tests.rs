@@ -386,14 +386,14 @@ fn rating_the_last_pick_teaches_autopilots_picks_too_and_takes_back() {
     let mut learner = Learner::new();
     let rate = |vote: i8| Event::Rate { seed: 1, vote, clip: None };
     learner.learn(&line(0, rate(1)));
-    assert_eq!(learner.rated(), None, "nothing picked: nothing to rate");
+    assert_eq!(learner.rating(None), None, "nothing picked and nothing plays: nothing to rate");
     learner.learn(&line(0, round(1, &EIGHT)));
     // a round the learner has not seen, so the pick is its written features, with a vibe
     let features = ["heat:mid", "fx+:Strobe", "vibe:Drop"].map(String::from).to_vec();
     let section = String::new();
     let auto = Event::Auto { seed: 9, tile: 1, label: String::new(), features, clip: None, section, chance: 0.5, music: None, why: None };
     learner.learn(&line(1000, auto));
-    assert_eq!(learner.rated(), Some(0));
+    assert_eq!(learner.rating(None), Some(0));
     learner.learn(&line(2000, rate(-1)));
     assert!(weight(&learner, "fx+:Strobe") < -0.25, "a bad Autopilot pick teaches");
     learner.learn(&line(3000, rate(1)));
@@ -409,6 +409,48 @@ fn rating_the_last_pick_teaches_autopilots_picks_too_and_takes_back() {
     assert!(learner.profile.score(&other).abs() < 1e-3 && weight(&learner, "fx+:Strobe").abs() < 1e-3, "nothing elsewhere");
     learner.learn(&line(6000, Event::Misfit { seed: 1, vibe: None }));
     assert!(learner.profile.score(&own).abs() < 1e-3, "taken back");
+}
+
+/// ↑ / ↓ on a look that is no pick (nothing picked yet, a favourite opened) rates all it carries,
+/// and the same rating taken back leaves nothing (user, 2026-12-04).
+#[test]
+fn rating_a_look_that_is_no_pick_rates_what_it_carries() {
+    let mut learner = Learner::new();
+    let look = Clip { effects: vec![Effect::new("Thermal").unwrap()], ..Clip::new("Plasma") };
+    assert_eq!(learner.rating(Some(&look)), Some(0), "nothing picked, but a look plays");
+    let rate = |vote: i8| Event::Rate { seed: 1, vote, clip: Some(Box::new(look.clone())) };
+    learner.learn(&line(0, rate(-1)));
+    assert_eq!(learner.rating(Some(&look)), Some(-1));
+    assert!(weight(&learner, "fx+:Thermal") < -0.05 && weight(&learner, "source:Plasma") < -0.05);
+    assert_eq!(learner.profile.tallies.get("source:Plasma"), Some(&[1.0, 0.0]));
+    learner.learn(&line(1000, rate(0)));
+    assert!(weight(&learner, "fx+:Thermal").abs() < 1e-3, "taken back: as if never given");
+    assert_eq!(learner.profile.tallies.get("source:Plasma"), Some(&[0.0, 0.0]));
+    assert_eq!(learner.rating(Some(&Clip::new("Bars"))), Some(0), "another look has no rating standing");
+}
+
+/// A source voted down again and again and never liked is refused, so no tile brings it; a vote
+/// taken back, a pick of it or Unlearn lets it come again.
+#[test]
+fn a_source_voted_down_again_and_again_and_never_liked_is_refused() {
+    let mut learner = Learner::new();
+    let synapse: &[&str] = &["source:Synapse", "kind:Source", "vibe:Drop"];
+    let owned = || synapse.iter().map(|feature| feature.to_string()).collect::<Vec<_>>();
+    let vote = |seed: u64, vote: i8| Event::Vote { seed, tile: 0, vote, label: String::new(), features: owned(), clip: None };
+    for seed in 1..=6 {
+        learner.learn(&line(seed * 1000, round(seed, &[synapse, &["fx+:Bloom"]])));
+        learner.learn(&line(seed * 1000 + 1, vote(seed, -1)));
+    }
+    assert!(learner.profile.homes().refuses("source:", "Synapse"));
+    assert_eq!(learner.profile.refused().len(), 1, "only sources, effects and values moving: {:?}", learner.profile.refused());
+    learner.learn(&line(7000, vote(6, 0)));
+    assert!(learner.profile.refused().is_empty(), "five votes down are not enough");
+    learner.learn(&line(8000, vote(6, -1)));
+    assert!(!learner.profile.refused().is_empty());
+    learner.learn(&line(9000, Event::Pick { seed: 6, tile: 0, label: String::new(), features: owned(), clip: None }));
+    assert!(learner.profile.refused().is_empty(), "liked once, it needs eight votes down");
+    learner.learn(&line(10_000, Event::Unlearn { feature: "source:Synapse".into() }));
+    assert_eq!(learner.profile.tallies.get("source:Synapse"), None);
 }
 
 #[test]
@@ -612,6 +654,7 @@ fn replay_the_log() {
         learnt.profile.choices.len(),
         learnt.profile.sureness()
     );
+    println!("refused: {:?}", learnt.profile.refused());
     for (feature, learnt) in top.iter().take(20).chain(top.iter().rev().take(10).rev()) {
         println!("  {feature:40} weight {:+.2} evidence {:7.2}", learnt.weight, learnt.evidence);
     }

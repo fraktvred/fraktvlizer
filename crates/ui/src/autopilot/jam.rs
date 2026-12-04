@@ -24,8 +24,10 @@ fn taste_of(score: f32) -> f32 {
 /// where both are measured and `shape` is given (Steer the tiles on). Not in the Taste check:
 /// against the live look, usually a liked pick, the house taste moved 41% of 11534 logged tiles
 /// down by over 0.5 (2026-11-18), which would fail far more on Taste and reroll as `offered` did.
+/// A dead tile (`shape::dead`) comes last.
 fn ranked(score: f32, looks: Option<(&Look, &Look)>, shape: Option<&crate::jam::shape::Shape>) -> f32 {
-    score + looks.zip(shape).map_or(0.0, |((live, tile), shape)| shape.score(tile) - shape.score(live))
+    use crate::jam::shape::deadness;
+    score + looks.zip(shape).map_or(0.0, |((live, tile), shape)| shape.score(tile) - deadness(tile) - shape.score(live))
 }
 
 /// Prints (`Look::print`) closer than this are the same look. A guess.
@@ -743,15 +745,18 @@ mod tests {
     /// higher; without both looks measured the rank is the profile's score alone.
     #[test]
     fn what_a_tile_shows_ranks_it_where_both_looks_are_measured() {
-        let live = Look::default();
-        let mut liked = Look::default();
+        let mut live = Look::default();
+        (live.lit, live.contrast, live.detail, live.motion) = (0.3, 0.15, 0.05, 0.08);
+        let mut liked = live;
         (liked.picture.black, liked.picture.hue_spread) = (0.5, 0.5);
-        let plain = Look::default();
+        let plain = live;
         let shape = Some(&crate::jam::shape::Shape::default());
         assert!(ranked(0.2, Some((&live, &liked)), shape) > ranked(0.2, Some((&live, &plain)), shape) + 0.5);
         assert_eq!(ranked(0.2, None, shape), 0.2);
         assert_eq!(ranked(0.2, Some((&plain, &plain)), shape), 0.2, "a tile showing what plays gains nothing");
         assert_eq!(ranked(0.2, Some((&live, &liked)), None), 0.2, "Steer the tiles off");
+        let still = Look { motion: 0.0, ..liked };
+        assert!(ranked(3.0, Some((&live, &still)), shape) < ranked(0.2, Some((&live, &plain)), shape), "a dead tile comes last");
     }
 
     #[test]

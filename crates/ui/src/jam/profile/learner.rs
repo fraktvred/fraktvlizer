@@ -23,6 +23,19 @@ fn same_look(a: &Clip, b: &Clip) -> bool {
     Clip { transition: None, ..a.clone() } == Clip { transition: None, ..b.clone() }
 }
 
+/// Whether the look playing is the one picked: the same but for the name `land` gives it too.
+fn plays(picked: &Clip, live: &Clip) -> bool {
+    same_look(&Clip { name: None, ..picked.clone() }, &Clip { name: None, ..live.clone() })
+}
+
+/// Everything `look` carries, as the features of bringing all of it in at once: its source, each
+/// effect and pair, each value moving, its palette. What a rating of a look that was no pick is of.
+fn carried(look: &Clip) -> Vec<String> {
+    let bare = Clip { generator: String::new(), effects: Vec::new(), colours: Vec::new(), ..look.clone() };
+    let told = |feature: &String| !feature.starts_with("heat:") && !feature.starts_with("fx.count:") && feature != "source.leaves_folder";
+    features(&bare, look, None, None, 0.0).into_iter().filter(told).collect()
+}
+
 /// The profile with what learning needs to remember between the lines of the log.
 #[derive(Clone, Debug, Default)]
 pub struct Learner {
@@ -34,8 +47,13 @@ pub struct Learner {
     /// The last pick was Autopilot's (`Event::Auto`): only a Back within this many milliseconds
     /// (two bars) counts against it, since its staying is not the user's choice.
     pub(super) auto: Option<u64>,
+    /// The last pick's look, which tells a rating of it from one of a look that came another way.
+    pub(super) last_look: Option<Clip>,
     /// The ↑ / ↓ rating standing on the last pick (`Event::Rate`), 0 for none.
     pub(super) rated: i8,
+    /// The ↑ / ↓ rating standing on a look that is no pick (a Back, a favourite opened, the look
+    /// Jam started on), with that look.
+    pub(super) rated_look: Option<(Clip, i8)>,
     /// The last pick was called wrong for this vibe (`Event::Misfit`).
     pub(super) misfit: Option<String>,
     /// What that call took off the section's vibe count (`Profile::picked_in`): less than one where
@@ -188,17 +206,19 @@ impl Learner {
         tiles.iter().enumerate().map(|(at, tile)| self.profile.score(tile) + combo(at)).collect()
     }
 
-    /// The shape learns from a pick of tile `tile` of round `seed` that is the tile offered (not a
-    /// look dropped on), with the profile's scores from before it learns the pick.
-    fn shape_learn(&mut self, seed: u64, tile: usize, clip: Option<&Clip>, picked: &[String]) {
+    /// The shape learns from a pick (`way` 1) or a vote (1 up, -1 down, under `key`) of tile `tile` of
+    /// round `seed` that is the tile offered (not a look dropped on), with the profile's scores from
+    /// before it learns it. Votes teach it too since 2026-12-04 (user: a flat colour fill voted down
+    /// taught nothing about flat fills).
+    fn shape_learn(&mut self, seed: u64, tile: usize, clip: Option<&Clip>, chosen: &[String], way: i8, key: u64) {
         let Some(round) = self.rounds.get(&seed) else { return };
         let offered = round.clips.get(tile).and_then(Option::as_ref);
         if !offered.zip(clip).is_some_and(|(offered, clip)| same_look(offered, clip)) {
             return;
         }
-        let Some(tiles) = self.among(seed, tile, picked) else { return };
+        let Some(tiles) = self.among(seed, tile, chosen) else { return };
         let (scores, shapes) = (self.scores(seed, &tiles), round.shapes.clone());
-        self.profile.shape.learn(&scores, &shapes, tile);
+        self.profile.shape.learn(&scores, &shapes, tile, f32::from(way), key);
     }
 
     /// The profile kept in the settings folder `dir`; None when there is none or it is of another
@@ -240,9 +260,20 @@ impl Learner {
         }
     }
 
-    /// The ↑ / ↓ rating standing on the last pick (0 none); None while there is no pick to rate.
-    pub fn rated(&self) -> Option<i8> {
-        self.last.as_ref().map(|_| self.rated)
+    /// Whether a rating with `live` playing is of the last pick: it is still what plays, or the line
+    /// has no look (older lines, which were always of the last pick).
+    fn rates_the_pick(&self, live: Option<&Clip>) -> bool {
+        self.last.is_some() && live.zip(self.last_look.as_ref()).is_none_or(|(live, picked)| plays(picked, live))
+    }
+
+    /// The ↑ / ↓ rating standing on what plays (0 none): the last pick while it plays, else the
+    /// look `live` itself (user, 2026-12-04: ↑ / ↓ should rate whatever look plays); None with nothing to rate.
+    pub fn rating(&self, live: Option<&Clip>) -> Option<i8> {
+        if self.rates_the_pick(live) {
+            return Some(self.rated);
+        }
+        let live = live?;
+        Some(self.rated_look.as_ref().filter(|(look, _)| plays(look, live)).map_or(0, |(_, way)| *way))
     }
 
     /// Whether the last pick stands called wrong for a vibe, and the vibe of its tile (None for a
@@ -282,6 +313,7 @@ impl Learner {
 
     /// Learn from one line of the log.
     pub fn learn(&mut self, line: &Line) {
+        let of_the_pick = matches!(&line.event, Event::Rate { clip, .. } if self.rates_the_pick(clip.as_deref()));
         let profile = &mut self.profile;
         match &line.event {
             // as the live learner starts: with the profile alone
@@ -328,7 +360,8 @@ impl Learner {
             Event::Pick { seed, tile, features, clip, .. } => {
                 let picked = self.of_pick(*seed, *tile, features, clip.as_deref());
                 self.judge(line.at, Some(&picked));
-                self.shape_learn(*seed, *tile, clip.as_deref(), &picked);
+                self.shape_learn(*seed, *tile, clip.as_deref(), &picked, 1, 0);
+                self.profile.tally(&picked, 1, 1.0);
                 if let Some(round) = self.rounds.get(seed)
                     && let (Some(section), Some(Some(vibe))) = (&round.section, round.vibes.get(*tile))
                 {
@@ -345,12 +378,14 @@ impl Learner {
                     self.profile.combos.remember(clip, PICK);
                 }
                 (self.last, self.auto, self.rated, self.misfit) = (Some((line.at, picked)), None, 0, None);
+                self.last_look = clip.as_deref().cloned();
             }
             Event::Auto { seed, tile, features, clip, music, .. } => {
                 // not a choice and no event: the profile neither learns nor ages by Autopilot alone
                 let picked = self.of_pick(*seed, *tile, features, clip.as_deref());
                 let bars = music.as_ref().map_or(SOON, |music| (2.0 * 4.0 * 60_000.0 / music.bpm.max(20.0)) as u64);
                 (self.last, self.auto, self.rated, self.misfit) = (Some((line.at, picked)), Some(bars), 0, None);
+                self.last_look = clip.as_deref().cloned();
                 return;
             }
             Event::Skip { seed, tile } => {
@@ -364,21 +399,45 @@ impl Learner {
             Event::Back { .. } => {
                 self.judge(line.at, None);
                 (self.last, self.auto, self.rated, self.misfit) = (None, None, 0, None);
+                self.last_look = None;
             }
             // a vote on the pick against the look it replaced, so Autopilot's picks teach too
-            Event::Rate { vote, clip, .. } => {
+            Event::Rate { vote, clip, .. } if of_the_pick => {
                 let Some((at, features)) = &self.last else { return };
                 let key = key_of(&format!("rate/{}/{at}", self.began));
                 self.profile.forget(key);
                 if *vote != 0 {
                     self.profile.judged(features, VOTE * f32::from(*vote), key);
                 }
+                let features = features.clone();
+                self.profile.tally(&features, self.rated, -1.0);
+                self.profile.tally(&features, *vote, 1.0);
                 if let Some(clip) = clip {
                     // the rating before taken out of the combination's score, the new one put in
                     self.profile.combos.remember(clip, VOTE * f32::from(*vote - self.rated));
                 }
                 self.rated = *vote;
             }
+            // a look that is no pick (after a Back, a favourite opened, Jam's first look): a vote on
+            // all it carries, at a favourite's share for that (`LASTING`), and on its combination
+            Event::Rate { vote, clip: Some(clip), .. } => {
+                let key = key_of(&format!(
+                    "rate-look/{}/{}",
+                    self.began,
+                    serde_json::to_string(&Clip { name: None, ..(**clip).clone() }).unwrap_or_default()
+                ));
+                let was = self.rated_look.as_ref().filter(|(look, _)| plays(look, clip)).map_or(0, |(_, way)| *way);
+                let carried = carried(clip);
+                self.profile.forget(key);
+                if *vote != 0 {
+                    self.profile.judged(&carried, VOTE * LASTING * f32::from(*vote), key);
+                }
+                self.profile.tally(&carried, was, -1.0);
+                self.profile.tally(&carried, *vote, 1.0);
+                self.profile.combos.remember(clip, VOTE * f32::from(*vote - was));
+                self.rated_look = Some(((**clip).clone(), *vote));
+            }
+            Event::Rate { clip: None, .. } => return,
             // a no for that vibe alone: the pick's change in it against the look it replaced, not its combination
             Event::Misfit { vibe, .. } => {
                 let Some((at, features)) = &self.last else { return };
@@ -418,13 +477,19 @@ impl Learner {
                 let key = vote_key(self.began, *seed, *tile, clip.as_deref());
                 if let Some((.., was)) = self.votes.iter().position(on).map(|at| self.votes.remove(at)) {
                     profile.forget(key);
+                    profile.shape.forget(key);
+                    profile.tally(&voted, was, -1.0);
                     // the vote taken back: its opposite cancels it in every score
                     if let Some(clip) = clip {
                         profile.combos.remember(clip, -VOTE * f32::from(was));
                     }
                 }
                 if *vote != 0 {
+                    // the shape first, with the profile's scores from before the vote
+                    self.shape_learn(*seed, *tile, clip.as_deref(), &voted, *vote, key);
+                    let profile = &mut self.profile;
                     profile.judged(&voted, VOTE * f32::from(*vote), key);
+                    profile.tally(&voted, *vote, 1.0);
                     if let Some(clip) = clip {
                         profile.combos.remember(clip, VOTE * f32::from(*vote));
                     }
@@ -454,6 +519,7 @@ impl Learner {
                 let change = change.unwrap_or_default();
                 let key = favourite_key(clip.as_deref(), &change);
                 profile.forget(key);
+                profile.tally(&change, 1, if *on { 1.0 } else { -1.0 });
                 if *on {
                     profile.judged(&change, FAVOURITE, key);
                     profile.judged(&look, FAVOURITE * LASTING, key);

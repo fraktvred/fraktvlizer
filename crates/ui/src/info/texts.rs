@@ -1204,7 +1204,7 @@ pub const TEXTS: &[Text] = &[
     (
         "set-learnt",
         "What Jam learnt",
-        "Lists the strongest lessons from your picks, votes and favourites. *Unlearn* takes one out; choosing so again teaches it again.",
+        "Lists the strongest lessons from your picks, votes and favourites, and what you voted down too often to see again. *Unlearn* takes one out.",
         &[],
     ),
     (

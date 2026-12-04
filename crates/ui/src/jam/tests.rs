@@ -1023,6 +1023,66 @@ fn a_3d_clip_is_no_jam_base() {
     assert!(crate::jam::base(&show, 0).is_none(), "no base, though it is called Plasma");
 }
 
+/// A value the engine reads in whole steps, without gliding, is never set moving, and one the look
+/// Jam starts from carries is stilled in every tile (user, 2026-12-04: a helix changing its strands spazzed).
+#[test]
+fn a_value_that_jumps_from_step_to_step_is_never_set_moving() {
+    assert!(jumps("Helix dive", 0) && jumps("Synapse", 0) && jumps("Brian's Brain", 0));
+    assert!(!jumps("Tunnel", 4), "a stepped value the engine glides between steps may move");
+    let moving_jumps = |clip: &Clip| {
+        let own = clip.params.iter().enumerate().map(|(at, param)| (clip.generator.as_str(), at, param));
+        let effects = clip
+            .effects
+            .iter()
+            .flat_map(|effect| effect.params.iter().enumerate().map(move |(at, param)| (effect.kind.as_str(), at, param)));
+        own.chain(effects)
+            .find(|(owner, at, param)| param.modulation.is_some() && jumps(owner, *at))
+            .map(|(owner, at, _)| format!("{owner} {at}"))
+    };
+    let mut moved = 0;
+    for base in ["Helix dive", "Synapse", "Brian's Brain", "Mandelbrot dive"] {
+        let mut look = Clip::new(base);
+        look.params[0].modulation =
+            Some(Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0 });
+        for seed in 0..40 {
+            for tile in variants(&look, seed, [0.2, 0.9][seed as usize % 2], 0.0, 0.0, [false; 4], None) {
+                assert_eq!(moving_jumps(&tile.clip), None, "{base}, seed {seed}: {}", tile.label);
+                moved += usize::from(tile.kind == Kind::Motion && tile.clip.params.iter().any(|param| param.modulation.is_some()));
+            }
+        }
+    }
+    assert!(moved > 0, "Motion tiles still set other values moving");
+}
+
+/// What the user refused (`Profile::refused`, in `Homes`) no tile brings: the source, the effect
+/// and the value moving that tiles brought most, refused, never come.
+#[test]
+fn what_the_user_refused_no_tile_brings() {
+    let round =
+        |homes: &Homes, seed: u64| variants_in(homes, 0, &live(), seed, 0.9, 0.3, 0.0, [false; 4], None, &[], &[], &Room::default());
+    let mut brought: std::collections::BTreeMap<String, usize> = Default::default();
+    for seed in 0..60 {
+        for tile in round(&Homes::default(), seed) {
+            for feature in features(&live(), &tile.clip, None, None, 0.9) {
+                *brought.entry(feature).or_default() += 1;
+            }
+        }
+    }
+    let most = |kind: &str| {
+        brought.iter().filter(|(feature, _)| feature.starts_with(kind)).max_by_key(|(_, count)| **count).map(|(feature, _)| feature.clone())
+    };
+    let refused: std::collections::BTreeSet<String> = ["source:", "fx+:", "mod.target:"].iter().filter_map(|kind| most(kind)).collect();
+    assert_eq!(refused.len(), 3, "the tiles brought a source, an effect and a value moving: {refused:?}");
+    let homes = Homes(Default::default(), refused.clone());
+    for seed in 0..60 {
+        for tile in round(&homes, seed) {
+            let brings = features(&live(), &tile.clip, None, None, 0.9);
+            let wrong: Vec<&String> = brings.iter().filter(|feature| refused.contains(*feature)).collect();
+            assert!(wrong.is_empty(), "seed {seed}: {wrong:?} in {}", tile.label);
+        }
+    }
+}
+
 /// A tile voted down shows the draw the recipe taste likes best at once; once the draws are
 /// measured, what their looks show may tip it to another; even scores keep the first.
 #[test]

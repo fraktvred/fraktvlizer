@@ -306,3 +306,18 @@ pub(crate) fn suits(how: Move, name: &str) -> bool {
 pub(crate) fn never_moves(name: &str) -> bool {
     matches!(name, "Kick" | "Seed" | "Reseed" | "Speed" | "Rate" | "Step" | "Change")
 }
+
+/// Whether value `index` of the generator or effect `owner` jumps from step to step (the engine reads
+/// it in whole steps, `Reading::Steps`, and does not glide between them): a modulation on it cuts the
+/// picture to another look on every step. The user's log (2026-12-04) had Helix dive's Strands, Synapse's
+/// Nodes, Brian's Brain's Cells and Mandelbrot dive's Point voted down 5 to 15 times as often as a tile is.
+pub(crate) fn jumps(owner: &str, index: usize) -> bool {
+    let (reading, glides) = match GENERATORS.iter().find(|def| def.name == owner) {
+        Some(def) => (def.reading(index), def.glides(index)),
+        None => match EFFECTS.iter().find(|def| def.name == owner) {
+            Some(def) => (def.reading(index), def.glides(index)),
+            None => return false,
+        },
+    };
+    matches!(reading, engine::Reading::Steps(_)) && !glides
+}
