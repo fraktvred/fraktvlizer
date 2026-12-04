@@ -1,0 +1,192 @@
+//! Finding plugins: the folders looked in, the plugin files in them, whether each is built for this
+//! computer (read from the file, never by loading it), and what each says about itself (loaded in
+//! a helper, never in the app). A plugin built for another computer is listed with why, not worked
+//! round (user, 2026-12-04).
+use super::{Found, PluginInfo};
+use std::path::{Path, PathBuf};
+
+/// The folders looked in by default: the FreeFrame folders Resolume reads, then `own` (the
+/// settings folder's, `own_folder`).
+pub fn default_folders(own: &Path) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if cfg!(target_os = "macos") {
+        folders.push(PathBuf::from("/Library/Graphics/FreeFrame Plug-Ins"));
+        if let Some(home) = std::env::var_os("HOME") {
+            folders.push(Path::new(&home).join("Library/Graphics/FreeFrame Plug-Ins"));
+        }
+    }
+    folders.push(own.to_path_buf());
+    folders
+}
+
+/// How deep in a folder plugins are looked for: vendors put theirs in a folder of their own.
+const DEPTH: usize = 3;
+
+/// The plugin files in `folders`, in order, each once.
+fn plugin_files(folders: &[PathBuf]) -> Vec<PathBuf> {
+    fn walk(folder: &Path, depth: usize, into: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        let mut entries: Vec<PathBuf> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
+        entries.sort();
+        for path in entries {
+            let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+            if matches!(extension.as_deref(), Some("bundle" | "dll" | "so")) {
+                into.push(path);
+            } else if depth > 1 && path.is_dir() {
+                walk(&path, depth - 1, into);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for folder in folders {
+        walk(folder, DEPTH, &mut files);
+    }
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|path| seen.insert(path.clone()));
+    files
+}
+
+fn modified(path: &Path) -> u64 {
+    let binary = if cfg!(target_os = "macos") { super_binary(path) } else { path.to_path_buf() };
+    let time = std::fs::metadata(&binary).or_else(|_| std::fs::metadata(path)).and_then(|meta| meta.modified());
+    time.ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs())
+}
+
+/// The program inside a macOS `.bundle`.
+fn super_binary(bundle: &Path) -> PathBuf {
+    bundle.join("Contents/MacOS").join(bundle.file_stem().unwrap_or_default())
+}
+
+/// Why the plugin at `path` cannot run on this computer, read from the file alone; None when it can.
+pub fn not_for_this_computer(path: &Path) -> Option<String> {
+    let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let system = match extension.as_deref() {
+        Some("bundle") => "macOS",
+        Some("dll") => "Windows",
+        _ => "Linux",
+    };
+    if !cfg!(target_os = "macos") {
+        return Some("FFGL plugins do not run on this system yet".into());
+    }
+    if system != "macOS" {
+        return Some(format!("A plugin for {system}, which cannot run on a Mac"));
+    }
+    let Ok(bytes) = read_head(&super_binary(path)) else {
+        return Some("Not an FFGL plugin: the bundle holds no program".into());
+    };
+    let kinds = cpu_kinds(&bytes);
+    if kinds.is_empty() {
+        return Some("Not an FFGL plugin: the bundle's program is not one for a Mac".into());
+    }
+    let here = if cfg!(target_arch = "aarch64") { ARM64 } else { X86_64 };
+    if kinds.contains(&here) {
+        return None;
+    }
+    Some(match (kinds.contains(&X86_64), kinds.contains(&ARM64)) {
+        (true, false) => "Built for Intel Macs only: ask its maker for an Apple silicon version".into(),
+        (false, true) => "Built for Apple silicon only".into(),
+        _ => "Built for another kind of processor".into(),
+    })
+}
+
+const ARM64: u32 = 0x0100_000c;
+const X86_64: u32 = 0x0100_0007;
+
+/// The first bytes of `path`: enough for a Mach-O header and a fat header's slices.
+fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(4096);
+    std::fs::File::open(path)?.take(4096).read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// The processor kinds a Mach-O file's header names: one for a thin file, each slice's for a
+/// universal ("fat") one; none for anything else.
+fn cpu_kinds(bytes: &[u8]) -> Vec<u32> {
+    let word = |at: usize, big: bool| -> Option<u32> {
+        let four: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(if big { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) })
+    };
+    match word(0, true) {
+        // fat: slices of 20 bytes (32-bit) or 32 (64-bit) after an 8-byte header, big-endian
+        Some(magic @ (0xcafe_babe | 0xcafe_babf)) => {
+            let step = if magic == 0xcafe_babe { 20 } else { 32 };
+            let count = word(4, true).unwrap_or(0).min(16) as usize;
+            (0..count).filter_map(|slice| word(8 + slice * step, true)).collect()
+        }
+        // thin 64-bit or 32-bit, little-endian on every Mac
+        Some(0xcffa_edfe | 0xcefa_edfe) => word(4, false).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The plugins in `folders`, each built for this computer loaded in a helper to read what it is;
+/// `known` (the last scan) is kept for files that have not changed. Waits for every helper: call it
+/// off the UI and render threads.
+pub fn scan(folders: &[PathBuf], known: &[Found]) -> Vec<Found> {
+    plugin_files(folders)
+        .into_iter()
+        .map(|path| {
+            let modified = modified(&path);
+            if let Some(same) = known.iter().find(|found| found.path == path && found.modified == modified) {
+                return same.clone();
+            }
+            let info = match not_for_this_computer(&path) {
+                Some(why) => Err(why),
+                None => describe(&path),
+            };
+            Found { path, modified, info }
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn describe(path: &Path) -> Result<PluginInfo, String> {
+    let helper = super::Helper::start(path)?;
+    match helper.info.kind {
+        super::PluginKind::Mixer => Err("A mixer, which takes two pictures: not offered".into()),
+        _ => Ok(helper.info.clone()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn describe(_: &Path) -> Result<PluginInfo, String> {
+    Err("FFGL plugins do not run on this system yet".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugins_processors_are_read_from_its_header() {
+        let mut thin_arm = vec![0xcf, 0xfa, 0xed, 0xfe];
+        thin_arm.extend(ARM64.to_le_bytes());
+        assert_eq!(cpu_kinds(&thin_arm), [ARM64]);
+        let mut fat = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2];
+        for kind in [X86_64, ARM64] {
+            fat.extend(kind.to_be_bytes());
+            fat.extend([0; 16]);
+        }
+        assert_eq!(cpu_kinds(&fat), [X86_64, ARM64]);
+        assert!(cpu_kinds(b"MZ\x90\0").is_empty());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn an_intel_only_plugin_says_so() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-ffgl-scan-{}", std::process::id()));
+        let program = dir.join("Old.bundle/Contents/MacOS");
+        std::fs::create_dir_all(&program).unwrap();
+        let mut intel = vec![0xcf, 0xfa, 0xed, 0xfe];
+        intel.extend(X86_64.to_le_bytes());
+        std::fs::write(program.join("Old"), &intel).unwrap();
+        std::fs::create_dir_all(dir.join("Vendor/Empty.bundle")).unwrap();
+        let found = scan(std::slice::from_ref(&dir), &[]);
+        let whys: Vec<_> = found.iter().map(|found| (found.file(), found.info.clone().err().unwrap_or_default())).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(whys.len(), 2, "{whys:?}");
+        assert!(whys[0].0 == "Old.bundle" && whys[0].1.starts_with("Built for Intel Macs only"), "{whys:?}");
+        assert!(whys[1].0 == "Empty.bundle" && whys[1].1.contains("no program"), "{whys:?}");
+    }
+}

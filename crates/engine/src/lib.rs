@@ -37,6 +37,7 @@ mod picture;
 mod pictures;
 mod pipelines;
 mod plan;
+mod plugins;
 mod presets;
 pub mod program;
 mod reading;
@@ -322,6 +323,8 @@ pub struct Engine {
     fuse_effects: bool,
     /// The frames of effects that read earlier ones, kept while the effect is drawn every frame.
     frames: DrawnCache<FramesKey, Frames>,
+    /// The FFGL effects playing and their helpers (`plugins.rs`), kept while drawn every frame.
+    plugins: DrawnCache<plugins::PluginKey, plugins::Slot>,
     /// Simulating generators' states, their `sim` pipelines, and this render's steps (the state,
     /// the texture each writes, its values), encoded before every other pass.
     sims: HashMap<FramesKey, Sim>,
@@ -572,6 +575,7 @@ impl Engine {
             videos: HashMap::new(),
             fuse_effects: true,
             frames: DrawnCache::default(),
+            plugins: DrawnCache::default(),
             turns: DrawnCache::default(),
             glides: HashMap::new(),
             picture_rings: [None, None],

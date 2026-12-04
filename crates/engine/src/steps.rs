@@ -29,6 +29,8 @@ pub(crate) enum Step {
     Effect(usize, Option<FramesKey>),
     /// A run of point-wise effects drawn as one pass (`fused.rs`): its pipeline's key and the effects, in order.
     Fused(u64, Vec<usize>),
+    /// An FFGL effect, drawn by its helper (`plugins.rs`).
+    Plugin(crate::plugins::PluginKey),
     /// Copy the layer so far into a layer of an effect's frames.
     Remember(FramesKey, usize),
     /// Blend the layer so far onto the composition, the open group or a part.
@@ -66,6 +68,7 @@ impl Step {
             Step::Object(_) => "3D".into(),
             Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
+            Step::Plugin(_) => "FFGL plugin".into(),
             Step::Remember((_, GENERATOR_PLACE, index), _) => format!("Keep frame for {}", GENERATORS[*index].name),
             Step::Remember((_, _, index), _) => format!("Keep frame for {}", EFFECTS[*index].name),
             Step::Composite(blend, onto) => format!("{} onto {}", blend.name(), base(onto)),
@@ -336,6 +339,9 @@ impl Engine {
 
     /// `effect_step`, `on_object` for a 3D object's Post row (`Values::on_object`).
     fn object_effect_step(&mut self, effect: &Effect, at: Option<(Chain, usize)>, signals: &Signals, on_object: bool) {
+        if let Some((_, file)) = ffgl::parse(&effect.kind) {
+            return self.plugin_step(effect, file, at, signals);
+        }
         let Some(index) = EFFECTS.iter().position(|def| def.name == effect.kind) else { return };
         let memory = EFFECTS[index].memory();
         // not built yet: the picture goes without the effect for a frame or two

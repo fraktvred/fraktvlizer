@@ -48,9 +48,17 @@ pub enum Health {
 
 /// One picture both APIs see: an IOSurface of RGBA half floats and a wgpu texture on it.
 struct Shared {
-    surface: CFRetained<IOSurfaceRef>,
+    surface: Surface,
     texture: wgpu::Texture,
 }
+
+/// An IOSurface held across threads: the helper is started on a thread of its own, then lives on
+/// the render thread.
+struct Surface(CFRetained<IOSurfaceRef>);
+
+// SAFETY: IOSurface objects are thread-safe (IOSurfaceRef.h: they may be used from any thread),
+// and this one is only read for its mach port after it was made
+unsafe impl Send for Surface {}
 
 /// The surfaces of one size: `SLOTS` in, `SLOTS` out.
 struct Frames {
@@ -276,7 +284,7 @@ impl Helper {
         self.frames = None;
         self.newest = None;
         let made: Vec<Shared> = (0..2 * SLOTS).map(|_| shared(device, width, height)).collect::<Result<_, _>>()?;
-        let surfaces: Vec<&IOSurfaceRef> = made.iter().map(|shared| &*shared.surface).collect();
+        let surfaces: Vec<&IOSurfaceRef> = made.iter().map(|shared| &*shared.surface.0).collect();
         self.outbox.send(&surfaces)?;
         self.tell(&ToHost::Surfaces { width, height })?;
         let mut made = made.into_iter();
@@ -341,5 +349,5 @@ fn shared(device: &wgpu::Device, width: u32, height: u32) -> Result<Shared, Stri
             wgpu::TextureUses::UNINITIALIZED,
         )
     };
-    Ok(Shared { surface, texture })
+    Ok(Shared { surface: Surface(surface), texture })
 }

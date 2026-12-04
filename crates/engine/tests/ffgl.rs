@@ -34,7 +34,59 @@ mod mac {
         if source.exists() {
             a_source_draws_without_input(&gpu, &source);
         }
+        a_clip_plays_the_plugin_and_a_missing_one_says_so(gpu, &bundle);
         println!("ffgl: all passed");
+    }
+
+    /// The red channel of the preview's centre after a render of `show`.
+    fn red_in_middle(engine: &mut engine::Engine, show: &engine::Show) -> i32 {
+        engine.render(show, 0.0, &engine::Signals::default());
+        let pixels = engine.read_preview();
+        let (width, height) = engine::PREVIEW_SIZE;
+        pixels[((height / 2 * width + width / 2) * 4) as usize] as i32
+    }
+
+    /// A scan finds the plugin; a show naming it by file plays it on a clip in the engine (AddSubtract's
+    /// Brightness at 0.75 lifts red by half); a show naming a file no folder has draws the clip as it
+    /// is and says why.
+    fn a_clip_plays_the_plugin_and_a_missing_one_says_so(gpu: engine::Gpu, bundle: &Path) {
+        use engine::{Clip, Effect, Layer, Param, Show, ffgl};
+        let found = ffgl::scan(&[bundle.parent().unwrap().to_path_buf()], &[]);
+        let plugin = found.iter().find(|found| found.path == bundle).expect("the scan finds the plugin");
+        let info = plugin.info.clone().expect("the plugin loads in the scan");
+        ffgl::set_found(found.clone());
+        let effect = |file: &str| Effect {
+            kind: ffgl::kind(&info.name, file),
+            params: vec![Param::new(0.75), Param::new(0.5), Param::new(0.5)],
+            enabled: true,
+            colours: Vec::new(),
+        };
+        let show = |effects: Vec<Effect>| {
+            let mut clip = Clip::new("Solid");
+            clip.params[2] = Param::new(0.2);
+            clip.effects = effects;
+            let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) };
+            Show { width: 64, height: 36, layers: vec![layer], ..Show::new() }
+        };
+        let mut engine = engine::Engine::new(gpu.device, gpu.queue, 64, 36);
+        let plain = red_in_middle(&mut engine, &show(Vec::new()));
+        let with = show(vec![effect(&plugin.file())]);
+        let start = Instant::now();
+        let mut red = plain;
+        while red < plain + 100 && start.elapsed() < Duration::from_secs(5) {
+            red = red_in_middle(&mut engine, &with);
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(red >= plain + 100, "the clip's red stayed {red} (plain {plain}): the plugin never drew");
+        assert!(ffgl::problems().is_empty(), "{:?}", ffgl::problems());
+        println!("ffgl: a clip plays the plugin: red {plain} → {red}");
+
+        let missing = show(vec![effect("Nope.bundle")]);
+        assert_eq!(red_in_middle(&mut engine, &missing), plain, "a missing plugin leaves the clip as it is");
+        let problems = ffgl::problems();
+        assert!(problems.len() == 1 && problems[0].file == "Nope.bundle" && problems[0].why.contains("no plugin folder"), "{problems:?}");
+        // the plugin that played is dropped with its helper once no clip draws it
+        println!("ffgl: a missing plugin says so: {}", problems[0].why);
     }
 
     /// The SDK's Gradients example, beside the effect: a source, given no picture, draws one.

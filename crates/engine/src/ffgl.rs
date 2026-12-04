@@ -10,6 +10,11 @@
 //! could read), and the helper's stdin and stdout carry the rest as JSON lines (`ToHost`,
 //! `FromHost`). Windows and Linux are not built yet: there `serve_if_asked` refuses.
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+mod scan;
+pub use scan::{default_folders, not_for_this_computer, scan};
 
 #[cfg(target_os = "macos")]
 mod abi;
@@ -28,6 +33,123 @@ pub use helper::{Health, Helper};
 /// The first argument that makes this program an FFGL helper; the second is the mach service the
 /// helper checks in under.
 pub const HOST_FLAG: &str = "--ffgl-host";
+
+/// The effect `kind` a show keeps for the plugin `name` in the file `file` (a `.bundle`'s file name,
+/// not its folder, so a show finds the plugin on another computer wherever its folder is). Kept in
+/// the one string the show has, so the Agent's schema, at its limit, grows by nothing.
+pub fn kind(name: &str, file: &str) -> String {
+    format!("FFGL {name} ({file})")
+}
+
+/// The plugin's name and file name in an effect `kind` made by `kind`; None for a built-in effect.
+pub fn parse(kind: &str) -> Option<(&str, &str)> {
+    kind.strip_prefix("FFGL ")?.strip_suffix(')')?.rsplit_once(" (")
+}
+
+/// A new effect playing the plugin `info` in the file `file`, its values at the plugin's defaults.
+pub fn effect(file: &str, info: &PluginInfo) -> crate::Effect {
+    crate::Effect {
+        kind: kind(&info.name, file),
+        params: info.params.iter().map(|param| crate::Param::new(param.default)).collect(),
+        enabled: true,
+        colours: Vec::new(),
+    }
+}
+
+/// A plugin file in a plugin folder, and what it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Found {
+    pub path: PathBuf,
+    /// When the file last changed (seconds since 1970), so a scan loads only what changed.
+    pub modified: u64,
+    /// What the plugin says about itself, or why it cannot be used here, in words for the person.
+    pub info: Result<PluginInfo, String>,
+}
+
+impl Found {
+    /// Its file name, as shows name it (`kind`).
+    pub fn file(&self) -> String {
+        self.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+}
+
+/// The plugins the last scan found, for the render thread to start them by file name.
+static FOUND: Mutex<Vec<Found>> = Mutex::new(Vec::new());
+
+/// Counts scans, so a plugin missing before one is looked for again after it.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Makes `found` the plugins the app knows (after a scan).
+pub fn set_found(found: Vec<Found>) {
+    *crate::lock(&FOUND) = found;
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The plugins the app knows.
+pub fn found() -> Vec<Found> {
+    crate::lock(&FOUND).clone()
+}
+
+/// The plugin a show names by `file`, when a plugin folder has it and it loads here.
+pub fn usable(file: &str) -> Option<(PathBuf, PluginInfo)> {
+    let found = crate::lock(&FOUND);
+    let plugin = found.iter().find(|found| found.file() == file)?;
+    Some((plugin.path.clone(), plugin.info.clone().ok()?))
+}
+
+/// Why a show's plugin `file` cannot run here: not in any plugin folder, or found and unusable.
+pub fn why_not(file: &str) -> String {
+    let found = crate::lock(&FOUND);
+    match found.iter().find(|found| found.file() == file) {
+        Some(Found { info: Err(why), .. }) => why.clone(),
+        Some(_) => String::new(),
+        None => format!("{file} is in no plugin folder on this computer"),
+    }
+}
+
+/// What went wrong with a plugin playing in the show, for the status bar and its effect's row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    /// The plugin's file, as the show names it.
+    pub file: String,
+    pub why: String,
+}
+
+/// The problems of plugins playing now, as the render thread last saw them.
+static PROBLEMS: Mutex<Vec<Problem>> = Mutex::new(Vec::new());
+
+pub(crate) fn set_problems(problems: Vec<Problem>) {
+    let mut kept = crate::lock(&PROBLEMS);
+    if *kept != problems {
+        *kept = problems;
+    }
+}
+
+/// The problems of plugins playing now: a stopped plugin, one missing or unusable here.
+pub fn problems() -> Vec<Problem> {
+    crate::lock(&PROBLEMS).clone()
+}
+
+/// Plugins asked to start again (the effect row's Try again), by file; the render thread takes them.
+static RETRY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Start the plugin `file` again wherever it stopped.
+pub fn try_again(file: &str) {
+    crate::lock(&RETRY).push(file.to_string());
+}
+
+pub(crate) fn take_retries() -> Vec<String> {
+    std::mem::take(&mut *crate::lock(&RETRY))
+}
+
+/// The settings folder's own plugin folder, where the app looks besides Resolume's.
+pub fn own_folder(settings: &Path) -> PathBuf {
+    settings.join("FFGL plugins")
+}
 
 /// What a plugin says about itself once loaded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -107,8 +229,10 @@ impl ParamKind {
     }
 }
 
-/// What the app tells a helper, one JSON line each.
+/// What the app tells a helper, one JSON line each. (The helper and its wire are macOS's alone so
+/// far, hence the `allow`s off it.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) enum ToHost {
     /// Load the plugin at `path` (a `.bundle`); answered by `Loaded` or `Failed`.
     Load { path: String },
@@ -121,6 +245,7 @@ pub(crate) enum ToHost {
 
 /// What a helper answers, one JSON line each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) enum FromHost {
     Loaded(PluginInfo),
     Failed(String),
@@ -134,6 +259,7 @@ pub(crate) enum FromHost {
 /// Input and output surfaces each; frame n uses slot n % SLOTS. Three, so the app copies frame n
 /// while the helper draws n − 1 and the layer shows n − 2, each in a surface of its own
 /// (`helper.rs` says why that holds).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const SLOTS: usize = 3;
 
 /// Run as an FFGL helper and exit, when this program was started as one (`HOST_FLAG`); else return.
@@ -170,6 +296,14 @@ mod tests {
         assert_eq!(ParamKind::Number { min: 0.0, max: 1.0 }.from_plugin(f32::NAN), 0.0);
         assert_eq!(ParamKind::Number { min: -1.0, max: 1.0 }.to_plugin(0.25), -0.5);
         assert_eq!(ParamKind::Whole { min: 1.0, max: 1.0 }.from_plugin(1.0), 0.0);
+    }
+
+    #[test]
+    fn a_kind_names_the_plugin_and_its_file() {
+        let kind = kind("Kaleido (Pro)", "Kaleido Pro.bundle");
+        assert_eq!(parse(&kind), Some(("Kaleido (Pro)", "Kaleido Pro.bundle")));
+        assert_eq!(parse("Blur"), None);
+        assert!(crate::EFFECTS.iter().all(|def| parse(def.name).is_none()));
     }
 
     #[test]
