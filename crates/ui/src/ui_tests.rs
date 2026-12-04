@@ -14,6 +14,7 @@ mod jam;
 mod mappings;
 mod output_tab;
 mod patch_tab;
+mod people_dialog;
 mod perform;
 mod widgets;
 

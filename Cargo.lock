@@ -1452,6 +1452,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "snap",
  "texture2ddecoder",
  "tobj",

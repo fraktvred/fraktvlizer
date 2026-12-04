@@ -232,6 +232,7 @@ pub(crate) fn newest_cloud(
         let now = Some(Instant::now());
         if people {
             (stream.people_cloud_wanted, stream.people_wanted) = (now, now);
+            crate::people::ask();
         } else {
             stream.cloud_wanted = now;
         }
@@ -258,6 +259,7 @@ fn people_only(depth: &[u16], alpha: Option<&[u8]>) -> Vec<u16> {
 
 /// A source with People on draws the Kinect `which` (None: the first): its frames go to the people finder.
 pub(crate) fn want_people(which: Option<&str>) {
+    crate::people::ask();
     with_stream(&stream_key(which), |stream, _| stream.people_wanted = Some(Instant::now()));
 }
 

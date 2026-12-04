@@ -66,6 +66,12 @@ pub const TEXTS: &[Text] = &[
         &[("Click", "Play"), ("Drag onto a clip", "Add its effects"), ("Drag from Effects", "Make one")],
     ),
     (
+        "people",
+        "People finder",
+        "Finds people in the Kinect's infrared for *People*. Until it runs, People keeps everything between Near and Far.",
+        &[("Click", "Download it")],
+    ),
+    (
         "missing",
         "Missing file",
         "The file is not where the show expects it. In the *Media manager*, point it at the file or search a folder for it.",
@@ -1266,6 +1272,13 @@ pub const TEXTS: &[Text] = &[
     ("set-credit", "3D object", "Comes with the app, made by someone else under this licence. *Source* opens where it came from.", &[]),
     ("set-font-credit", "Font", "Comes with the app under the SIL Open Font License. *Source* opens the licence.", &[]),
     ("set-ffmpeg-credit", "ffmpeg", "Plays and records video. Releases bring their own copy, under its own licence.", &[]),
+    (
+        "set-people-credit",
+        "People finder",
+        "Finds people in the Kinect's picture for *People*. The model is downloaded once, when People first asks for it.",
+        &[],
+    ),
+    ("set-onnx-credit", "ONNX Runtime", "Runs the people finder's model. Built into the app, under its own licence.", &[]),
     (
         "set-syphon-credit",
         "Syphon",

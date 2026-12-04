@@ -212,6 +212,7 @@ impl App {
             {
                 (self.settings_open, self.settings_category) = (true, crate::settings::Category::Output);
             }
+            self.people_status(ui);
             let missing = self.missing_media(show);
             if missing > 0 {
                 let text = format!("{missing} missing file{}: open the Media manager", if missing == 1 { "" } else { "s" });

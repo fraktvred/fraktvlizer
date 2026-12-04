@@ -3,23 +3,34 @@
 //! goes back to the stream (`depth::put_people`), which packs it into the depth picture's alpha for every shader
 //! that asks for people (`person_in`, `depth_read`). One worker for every Kinect: the model is loaded once.
 //!
-//! The model is a file in the settings folder's `models` (`set_folder`); without it, or while it loads or after it
-//! failed, the stream packs "no mask" and People falls back to Near / Far, which the inspector and the status bar
-//! say (`state`).
+//! The model is a file in the settings folder's `models` (`set_folder`), downloaded once when the person agrees
+//! (`download`, the UI's people dialog); without it, or while it loads or after it failed, the stream packs "no mask"
+//! and People falls back to Near / Far, which the status bar says (`state`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// The model's file in the models folder.
 pub const MODEL_FILE: &str = "rfdetr-seg-nano.onnx";
+/// Where it is downloaded from: RF-DETR-Seg Nano's COCO weights (Roboflow, Apache-2.0) exported to ONNX
+/// (`tools/people-probe/export.py`) and put on the app's own releases, since Roboflow publishes no ONNX file.
+pub const MODEL_URL: &str = "https://github.com/fraktvred/fraktvlizer/releases/download/people-model-1/rfdetr-seg-nano.onnx";
+/// Its size and SHA-256, checked before it is used: a cut-off or replaced download is thrown away.
+pub const MODEL_BYTES: u64 = 132_518_376;
+const MODEL_SHA256: &str = "fd2585a43e2da819ff76b9ea5afa0379417a52f6be7fd1abe387e7e82a464726";
 
 /// Where the people finder is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeopleState {
     /// No model file yet.
     NoModel,
+    /// Downloading it: the share that has come.
+    Downloading(f32),
+    /// The download did not finish, or the file was not the model: why.
+    DownloadFailed(String),
     /// Loading it (on a Mac the first load compiles it for CoreML, 30 to 50 s).
     Loading,
     /// Finding people: how many in the newest frame.
@@ -40,9 +51,14 @@ struct Shared {
     folder: Option<PathBuf>,
     state: PeopleState,
     jobs: Option<SyncSender<Job>>,
+    /// When a source with People on last drew (`asked`).
+    asked: Option<Instant>,
 }
 
-static SHARED: LazyLock<Mutex<Shared>> = LazyLock::new(|| Mutex::new(Shared { folder: None, state: PeopleState::NoModel, jobs: None }));
+static SHARED: LazyLock<Mutex<Shared>> =
+    LazyLock::new(|| Mutex::new(Shared { folder: None, state: PeopleState::NoModel, jobs: None, asked: None }));
+/// A source asked for people this lately: the UI offers the download, the status bar says where the finder is.
+const ASKED: Duration = Duration::from_secs(2);
 /// How long a mask with people stands through frames that find nobody. Under the stream's `PEOPLE_KEPT`, so a held
 /// mask never expires into "no mask" (everything) first. A guess.
 const HOLD: std::time::Duration = std::time::Duration::from_millis(300);
@@ -60,9 +76,100 @@ pub fn model_path() -> Option<PathBuf> {
     crate::lock(&SHARED).folder.as_ref().map(|folder| folder.join(MODEL_FILE))
 }
 
-/// Where the people finder is, for the inspector and the status bar.
+/// Where the people finder is, for the status bar; a download's share from its file's size so far.
 pub fn state() -> PeopleState {
-    crate::lock(&SHARED).state.clone()
+    let shared = crate::lock(&SHARED);
+    match (&shared.state, &shared.folder) {
+        (PeopleState::Downloading(_), Some(folder)) => {
+            let got = std::fs::metadata(part(folder)).map_or(0, |file| file.len());
+            PeopleState::Downloading((got as f32 / MODEL_BYTES as f32).min(1.0))
+        }
+        // a model put in by hand is found the next time a source asks for people (`offer`)
+        (state, _) => state.clone(),
+    }
+}
+
+/// Whether a source with People on was drawn lately (within `ASKED`).
+pub fn asked() -> bool {
+    crate::lock(&SHARED).asked.is_some_and(|at| at.elapsed() < ASKED)
+}
+
+/// A source with People on is drawn (`depth::want_people`).
+pub(crate) fn ask() {
+    crate::lock(&SHARED).asked = Some(Instant::now());
+}
+
+/// Download the model (`MODEL_URL`) into the models folder on a "download" worker, through curl, and check it;
+/// the status bar follows it (`state`). Does nothing while one runs or before `set_folder`.
+pub fn download() {
+    let folder = {
+        let mut shared = crate::lock(&SHARED);
+        let Some(folder) = shared.folder.clone() else { return };
+        if matches!(shared.state, PeopleState::Downloading(_)) {
+            return;
+        }
+        shared.state = PeopleState::Downloading(0.0);
+        folder
+    };
+    let started = crate::worker::named("download", crate::worker::After::Stop)
+        .says_itself()
+        .on_stop(|_| downloaded(Err("The download stopped (crash.log in the settings folder has why)".into())))
+        .spawn(move || downloaded(fetch(&folder)));
+    if let Err(error) = started {
+        downloaded(Err(format!("The download did not start: {error}")));
+    }
+}
+
+/// The file a download writes into, renamed to `MODEL_FILE` once it checks out.
+fn part(folder: &Path) -> PathBuf {
+    folder.join(format!("{MODEL_FILE}.part"))
+}
+
+fn fetch(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|e| format!("The models folder could not be made: {e}"))?;
+    let part = part(folder);
+    crate::trail::note("people: downloading the model");
+    let mut command = crate::program::command(crate::program::Program::Curl);
+    command.args(["--fail", "--location", "--silent", "--show-error", "--output"]).arg(&part).arg(MODEL_URL);
+    let child = crate::program::Child::spawn(crate::program::Program::Curl, &mut command, crate::program::Keep::Last(4), "curl")
+        .map_err(|unstarted| unstarted.say("The download did not start"))?;
+    let (status, said) = child.wait();
+    if !status.is_ok_and(|status| status.success()) {
+        std::fs::remove_file(&part).ok();
+        return Err(format!("The download failed: {}", said.trim()));
+    }
+    let checked = check(&part);
+    if let Err(error) = checked {
+        std::fs::remove_file(&part).ok();
+        return Err(error);
+    }
+    std::fs::rename(&part, folder.join(MODEL_FILE)).map_err(|e| format!("The model could not be put in place: {e}"))
+}
+
+/// Whether the file at `path` is the model: its size, then its SHA-256.
+fn check(path: &Path) -> Result<(), String> {
+    use sha2::Digest;
+    let bytes = std::fs::read(path).map_err(|e| format!("The download could not be read: {e}"))?;
+    if bytes.len() as u64 != MODEL_BYTES {
+        return Err(format!("The download was {} bytes, not the model's {MODEL_BYTES}", bytes.len()));
+    }
+    let sum: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    if sum != MODEL_SHA256 {
+        return Err("The download is not the model (its checksum differs)".into());
+    }
+    Ok(())
+}
+
+fn downloaded(result: Result<(), String>) {
+    let mut shared = crate::lock(&SHARED);
+    shared.state = match result {
+        // loaded the next time a source asks for people (`offer`)
+        Ok(()) => PeopleState::NoModel,
+        Err(error) => {
+            crate::trail::warn(format!("people: {error}"));
+            PeopleState::DownloadFailed(error)
+        }
+    };
 }
 
 /// Whether the worker would take a frame now: the "kinect" worker reads one back only then.
@@ -78,7 +185,10 @@ pub(crate) fn offer(key: &str, size: (usize, usize), ir: Vec<u16>, depth: Vec<u1
         let Some(folder) = shared.folder.clone() else { return };
         let model = folder.join(MODEL_FILE);
         if !model.exists() {
-            shared.state = PeopleState::NoModel;
+            // a download running or failed says more than "no model"
+            if !matches!(shared.state, PeopleState::Downloading(_) | PeopleState::DownloadFailed(_)) {
+                shared.state = PeopleState::NoModel;
+            }
             return;
         }
         // one that failed stays failed until the app starts again: a model that does not load would retry every frame
@@ -146,4 +256,17 @@ fn stopped(error: String) {
     let mut shared = crate::lock(&SHARED);
     (shared.state, shared.jobs) = (PeopleState::Failed(error), None);
     BUSY.store(false, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    // a cut-off download (an error page, a partial file) is not taken for the model
+    #[test]
+    fn a_file_that_is_not_the_model_is_refused() {
+        let path = std::env::temp_dir().join("fraktvlizer-test-not-the-model.onnx");
+        std::fs::write(&path, b"<html>404</html>").unwrap();
+        let refused = super::check(&path).unwrap_err();
+        std::fs::remove_file(&path).ok();
+        assert!(refused.contains("bytes, not the model's"), "{refused}");
+    }
 }

@@ -80,6 +80,13 @@ impl App {
         rows.row(ui, "ffmpeg", "set-ffmpeg-credit", |ui| {
             credit(ui, "GPL · the FFmpeg developers, beside the app in releases", "https://ffmpeg.org/legal.html")
         });
+        // the model is Apache-2.0 and ONNX Runtime MIT, linked into the binary: both ask for their notice
+        rows.row(ui, "People finder", "set-people-credit", |ui| {
+            credit(ui, "Apache-2.0 · RF-DETR-Seg by Roboflow, downloaded on first use", "https://github.com/roboflow/rf-detr")
+        });
+        rows.row(ui, "ONNX Runtime", "set-onnx-credit", |ui| {
+            credit(ui, "MIT · © Microsoft Corporation, in the app", "https://github.com/microsoft/onnxruntime/blob/main/LICENSE")
+        });
         // Syphon's BSD licence asks binary releases to carry its notice (the macOS release bundles it)
         if cfg!(target_os = "macos") {
             rows.row(ui, "Syphon", "set-syphon-credit", |ui| {
