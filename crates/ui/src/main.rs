@@ -46,6 +46,7 @@ mod mapping;
 mod media;
 mod menu;
 mod meta;
+mod package;
 mod params;
 mod patch;
 mod plugins;
@@ -308,6 +309,9 @@ struct App {
     media_seen: RefCell<Option<media::Listed>>,
     /// The Media manager is open.
     media_manager: bool,
+    /// File › Package show…'s dialog while it is open, and the package while it is written.
+    package: Option<package::Draft>,
+    packaging: Option<package::Run>,
     /// The keyboard overview is open (`?`).
     keyboard: bool,
     /// The Program and Preview monitors drawn this frame, and last frame's: a modal's scrim leaves those lit.
@@ -549,6 +553,8 @@ impl App {
             gpu_problems: Vec::new(),
             media_seen: Default::default(),
             media_manager: false,
+            package: None,
+            packaging: None,
             keyboard: false,
             monitors: Vec::new(),
             lit: Vec::new(),
@@ -773,6 +779,7 @@ impl App {
         self.keyboard_overview(ui.ctx());
         self.conflict_modal(ui.ctx(), &edit.show);
         self.media_window(ui.ctx(), &mut edit.show);
+        self.package_window(ui.ctx(), &mut edit.show);
         self.settings_window(ui.ctx(), &mut edit.show);
         // Closing the control window ends the app and with it every output. It asks first while
         // there are unsaved changes, and always with File › Ask before quitting on (off by

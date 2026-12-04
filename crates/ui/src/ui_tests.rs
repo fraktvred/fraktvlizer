@@ -13,6 +13,7 @@ mod capture_tab;
 mod jam;
 mod mappings;
 mod output_tab;
+mod package_dialog;
 mod patch_tab;
 mod perform;
 mod widgets;
