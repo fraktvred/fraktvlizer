@@ -164,13 +164,16 @@ impl App {
             .iter()
             .map(|(folder, colour, names)| (*folder, *colour, names.iter().copied().filter(|name| matches(name, folder)).collect()))
             .collect();
-        let shapes: Vec<engine::ShapeKind> = engine::ShapeKind::ALL.into_iter().filter(|kind| matches(kind.name(), "Shape")).collect();
+        let mut shapes: Vec<engine::ShapeKind> = engine::ShapeKind::ALL.into_iter().filter(|kind| matches(kind.name(), "Shape")).collect();
+        shapes.sort_by_key(|kind| kind.name().to_lowercase());
         let sources = source_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>();
         let effects = effect_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + shapes.len();
         // only for the Media tab or a search, and from the disk once a second at most: this runs every
         // frame, and a slow stick or network drive would otherwise stall the window that applies the inputs
         let all_files = if self.browser_tab == 2 || searching { self.media_listed(show) } else { Vec::new() };
-        let files: Vec<&crate::media::Media> = all_files.iter().filter(|media| matches(&media.path, "Media")).collect();
+        let file_name = |path: &str| std::path::Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().into_owned());
+        let mut files: Vec<&crate::media::Media> = all_files.iter().filter(|media| matches(&media.path, "Media")).collect();
+        files.sort_by_cached_key(|media| file_name(&media.path).to_lowercase());
         // favourites are found by everything in them, and listed after everything else
         let liked = if searching { self.favourites_found(&query) } else { Vec::new() };
         let count = if searching {
@@ -219,7 +222,8 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(10, 10))
                     .show(ui, |ui| crate::widgets::nothing_matches(ui, &query, None));
             }
-            let objects: Vec<&engine::Object> = show.objects.iter().filter(|object| matches(&object.name, "3D")).collect();
+            let mut objects: Vec<&engine::Object> = show.objects.iter().filter(|object| matches(&object.name, "3D")).collect();
+            objects.sort_by_cached_key(|object| object.name.to_lowercase());
             let tab = self.browser_tab.min(2);
             let kinds: Vec<usize> = std::iter::once(tab).chain((0..3).filter(|kind| searching && *kind != tab)).collect();
             for kind in kinds {
@@ -319,9 +323,7 @@ impl App {
                             kind_heading(ui, "Media", files.len());
                         }
                         for media in &files {
-                            let name = std::path::Path::new(&media.path)
-                                .file_name()
-                                .map_or(media.path.clone(), |n| n.to_string_lossy().into_owned());
+                            let name = file_name(&media.path);
                             let side = if media.missing {
                                 "missing"
                             } else if media.users.is_empty() {
