@@ -254,21 +254,32 @@ impl App {
                 *mapped = Some(Target::Colour { layer: Some(selected), column: Some(column), effect: None, colour: None, channel });
             }
         }
-        if let Some((column, clip)) =
-            layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.feed.is_some())
-        {
-            section_named(ui, "Camera", &clip.title());
-            for (index, (name, default)) in engine::CAMERA_PARAMS.iter().enumerate() {
+        if let Some((column, clip, feed)) = layer.playing.and_then(|column| {
+            let clip = layer.clips.get_mut(column)?.as_mut()?;
+            let feed = clip.feed?;
+            Some((column, clip, feed))
+        }) {
+            section_named(ui, feed.name(), &clip.title());
+            for (index, (name, default)) in feed.params().iter().enumerate() {
                 // a clip saved with fewer parameters gets them at their defaults
                 if clip.params.len() <= index {
                     clip.params.push(engine::Param::new(*default));
                 }
-                let response = crate::params::param(ui, ("camera", index), name, &mut clip.params[index], *default, &signals, width);
+                let response = match feed {
+                    engine::Feed::Camera => {
+                        crate::params::param(ui, ("camera", index), name, &mut clip.params[index], *default, &signals, width)
+                    }
+                    engine::Feed::Depth => {
+                        let read = (*default, feed.reading(index), engine::DEPTH_ABOUT);
+                        crate::params::param_read(ui, ("depth", index), name, &mut clip.params[index], read, &signals, width)
+                    }
+                };
                 mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
             }
-            match engine::camera_error() {
-                Some(error) => crate::widgets::note(ui, &error),
-                None => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
+            match (feed.error(), feed) {
+                (Some(error), _) => crate::widgets::note(ui, &error),
+                (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
+                (None, engine::Feed::Depth) => crate::widgets::note(ui, "An Azure Kinect on USB 3, reaching 0.25 to 2.9 m."),
             }
         }
         if let Some((column, clip)) = layer

@@ -635,6 +635,17 @@ fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
 pub(crate) const CAMERA_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(camera(v.uv, u.p.x, u.p.y), 1.0); }";
 
+/// A depth clip (`depth.rs` `packed`): `u.p` is Fill, Mirror, Near and Far (`DEPTH_PARAMS`). Placed as
+/// the camera is; grey from Near (white) to Far (black), black where under half the pixels around have
+/// a reading, so a silhouette's edge stays sharp.
+pub(crate) const DEPTH_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f {
+    let c = camera(v.uv, u.p.x, u.p.y);
+    let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
+    let grey = clamp((u.p.w - depth) / max(u.p.w - u.p.z, 1e-4), 0.0, 1.0);
+    return vec4f(vec3f(select(0.0, grey, c.b > 0.5)), 1.0);
+}";
+
 /// A text clip: its rasterized lines placed on the composition. `u.p` is size, x, y and how far
 /// a scroll has gone; `u.mode` the `Motion`; `u.opacity` the flash; `u.q[0]` the colour and the
 /// align (0 left, 1 centre, 2 right: which side of the box sits on x); `u.q[1]` the texture's

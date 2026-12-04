@@ -909,6 +909,16 @@ impl Clip {
         }
     }
 
+    /// A clip playing an Azure Kinect's depth, filling the composition, mirrored as the camera.
+    pub fn depth() -> Clip {
+        Clip {
+            feed: Some(crate::Feed::Depth),
+            generator: "Depth".into(),
+            params: crate::DEPTH_PARAMS.iter().map(|(_, default)| Param::new(*default)).collect(),
+            ..Clip::camera()
+        }
+    }
+
     /// A shape effect clip of `kind`, on every slice, one beat a step.
     pub fn shape_effect(kind: crate::ShapeKind) -> Clip {
         Clip { shape: Some(crate::ShapeEffect::new(kind)), ..Clip::new(kind.name()) }

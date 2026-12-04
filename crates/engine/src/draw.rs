@@ -465,7 +465,7 @@ impl Engine {
                 Step::Image(_) => &self.image_pipeline,
                 Step::Text(_) => &self.text_pipeline,
                 Step::Patch(key, _) => self.patch_pipeline(*key),
-                Step::Camera => &self.camera_pipeline,
+                Step::Camera(feed) => self.feed_pipeline(*feed),
                 Step::Object(_) => &self.three.pipeline,
                 Step::Effect(effect, _) => self.pipelines.get(Key::Effect(*effect)),
                 Step::Fused(key, _) => self.pipelines.get(Key::Fused(*key)),
@@ -494,7 +494,8 @@ impl Engine {
                 Step::Text(key) => Some(&self.texts[key].0),
                 Step::Object(index) => Some(self.three.picture(*index)),
                 // a patch's group 1 is the camera, at any size
-                Step::Patch(..) | Step::Camera => Some(&self.camera.2),
+                Step::Patch(..) => Some(&self.camera.2),
+                Step::Camera(feed) => Some(self.feed_bind(*feed)),
                 Step::Effect(..) | Step::Fused(..) | Step::Transition | Step::Composite(..) => pass.from.map(|from| self.bind_at(from)),
                 _ => None,
             };

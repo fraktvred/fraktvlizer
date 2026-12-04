@@ -374,6 +374,30 @@ fn the_camera_fills_fits_and_mirrors() {
     near(red_at(patched, 0.8, 0.5), 255);
 }
 
+/// A depth clip draws its frame grey from Near (white) to Far (black), and black where nothing was
+/// measured. The frame is put in by hand, so no Kinect opens.
+#[test]
+fn depth_is_grey_from_near_to_far() {
+    // left half 1 m away, right half no reading
+    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0]);
+    let mut e = engine();
+    let mut grey_at = |near: f32, far: f32, x: f32| {
+        let mut clip = Clip::depth();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        clip.params = vec![Param::new(1.0), Param::new(0.0), metres(near), metres(far)];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Depth", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    // 1 m halfway between 0.5 and 1.5 m is mid grey, as sRGB-encoded values are drawn
+    near(grey_at(0.5, 1.5, 0.2), 128);
+    near(grey_at(1.0, 1.5, 0.2), 255);
+    near(grey_at(0.25, 1.0, 0.2), 0);
+    near(grey_at(0.5, 1.5, 0.8), 0);
+}
+
 /// Key effects make their layer see-through where they key, so the layer below shows; effects
 /// after a key pass its see-through parts on. The other camera effects on a flat picture.
 #[test]

@@ -85,20 +85,40 @@ impl Engine {
         }
     }
 
-    /// Upload the camera's newest frame if this engine does not have it yet; black while there is none.
-    pub(crate) fn update_camera(&mut self) {
-        let frame = camera::newest();
+    /// Upload `feed`'s newest frame if this engine does not have it yet; black while there is none.
+    pub(crate) fn update_feed(&mut self, feed: crate::Feed) {
+        let frame = feed.newest_frame();
         let (serial, size) = frame.as_ref().map_or((0, (1, 1)), |frame| (frame.serial, frame.size));
-        if serial == self.camera.0 {
+        let slot = match feed {
+            crate::Feed::Camera => &mut self.camera,
+            crate::Feed::Depth => &mut self.depth,
+        };
+        if serial == slot.0 {
             return;
         }
-        if (self.camera.1.width(), self.camera.1.height()) != size {
-            self.camera = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
+        if (slot.1.width(), slot.1.height()) != size {
+            *slot = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
         }
-        self.camera.0 = serial;
+        slot.0 = serial;
         let pixels = frame.map_or_else(|| std::sync::Arc::new(vec![0; 4]), |frame| frame.rgba);
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None };
-        self.queue.write_texture(self.camera.1.as_image_copy(), &pixels, layout, self.camera.1.size());
+        self.queue.write_texture(slot.1.as_image_copy(), &pixels, layout, slot.1.size());
+    }
+
+    /// The pipeline that draws a clip of `feed`.
+    pub(crate) fn feed_pipeline(&self, feed: crate::Feed) -> &wgpu::RenderPipeline {
+        match feed {
+            crate::Feed::Camera => &self.camera_pipeline,
+            crate::Feed::Depth => &self.depth_pipeline,
+        }
+    }
+
+    /// `feed`'s texture in group 1.
+    pub(crate) fn feed_bind(&self, feed: crate::Feed) -> &wgpu::BindGroup {
+        match feed {
+            crate::Feed::Camera => &self.camera.2,
+            crate::Feed::Depth => &self.depth.2,
+        }
     }
 
     /// Start playing the video file at `path`; its texture comes with its first frame.

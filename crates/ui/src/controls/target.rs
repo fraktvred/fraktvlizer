@@ -446,8 +446,8 @@ pub(crate) fn clip_param_name(clip: &engine::Clip, param: usize) -> Option<Strin
     let named = |kind: &str, params: &[(&str, f32)]| Some(format!("{kind} › {}", params.get(param)?.0));
     if clip.text.is_some() {
         named("Text", &engine::TEXT_PARAMS)
-    } else if clip.feed.is_some() {
-        named("Camera", &engine::CAMERA_PARAMS)
+    } else if let Some(feed) = clip.feed {
+        named(feed.name(), feed.params())
     } else if clip.video.as_deref().is_some_and(engine::is_still) {
         named("Image", &engine::IMAGE_PARAMS)
     } else {

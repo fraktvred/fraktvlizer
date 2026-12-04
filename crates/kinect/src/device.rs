@@ -1,0 +1,216 @@
+//! The depth processor (USB 045E:097C) and its command set, over `nusb`.
+//!
+//! The depth camera is a vendor interface no operating system claims, so it is driven from user space:
+//! a command is a 20-byte header (plus up to 128 bytes of arguments) out on 0x02, an optional payload
+//! in on 0x81, then a 16-byte response carrying the command's own transaction id. Frames stream in on
+//! 0x83. The command numbers are the SDK's (`src/depth_mcu/depthcommands.h`) as OpenK4A carries them.
+
+use std::fmt;
+use std::time::Duration;
+
+use nusb::MaybeFuture;
+use nusb::transfer::{Buffer, Bulk, In, Out};
+
+use crate::frame::Mode;
+
+const VENDOR: u16 = 0x045E;
+const DEPTH_PRODUCT: u16 = 0x097C;
+const INTERFACE: u8 = 0;
+const COMMAND_OUT: u8 = 0x02;
+const COMMAND_IN: u8 = 0x81;
+const STREAM_IN: u8 = 0x83;
+
+const PACKET_TYPE: u32 = 0x0602_2009;
+const PACKET_TYPE_RESPONSE: u32 = 0x0A6F_E000;
+const RESPONSE_BYTES: usize = 16;
+/// The MCU ends a transfer with a zero-length packet, so an empty read is read again, this often.
+const READ_ATTEMPTS: usize = 16;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+
+const CMD_START: u32 = 0x09;
+const CMD_STOP: u32 = 0x0A;
+const CMD_NV_DATA_GET: u32 = 0x22;
+const CMD_MODE_SET: u32 = 0xE1;
+const CMD_STREAM_START: u32 = 0xF1;
+const CMD_STREAM_STOP: u32 = 0xF2;
+const CMD_FPS_SET: u32 = 0x103;
+const CMD_READ_CALIBRATION_DATA: u32 = 0x111;
+const CALIBRATION_JSON_CAPACITY: usize = 64 * 1024;
+/// NV tag of the IR sensor's calibration block, which the depth tables are built from (~500 kB).
+const NV_IR_SENSOR_CALIBRATION: u32 = 2;
+const CALIBRATION_BLOCK_CAPACITY: usize = 2 * 1024 * 1024;
+
+/// Frames read ahead: one is with the caller while the others fill, so the decode runs under the transfer.
+const TRANSFERS_IN_FLIGHT: usize = 3;
+
+#[derive(Debug)]
+pub struct Error(pub String);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn usb(what: &str, error: impl fmt::Display) -> Error {
+    Error(format!("{what}: {error}"))
+}
+
+/// An opened Azure Kinect depth camera.
+pub struct Kinect {
+    out: nusb::Endpoint<Bulk, Out>,
+    command_in: nusb::Endpoint<Bulk, In>,
+    stream: nusb::Endpoint<Bulk, In>,
+    transaction: u32,
+    streaming: Option<Mode>,
+}
+
+impl Kinect {
+    /// Whether a depth camera is plugged in, without opening it.
+    pub fn attached() -> bool {
+        nusb::list_devices().wait().is_ok_and(|mut list| list.any(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT))
+    }
+
+    /// Opens the first depth camera attached.
+    pub fn open() -> Result<Kinect, Error> {
+        let info = nusb::list_devices()
+            .wait()
+            .map_err(|e| usb("listing USB devices", e))?
+            .find(|d| d.vendor_id() == VENDOR && d.product_id() == DEPTH_PRODUCT)
+            .ok_or_else(|| Error("no Azure Kinect is plugged in".into()))?;
+        let device = info.open().wait().map_err(|e| usb("opening the Kinect", e))?;
+        if device.speed().is_some_and(|speed| speed < nusb::Speed::Super) {
+            return Err(Error("the Kinect is on a USB 2 port or cable: depth needs USB 3".into()));
+        }
+        let interface = device.claim_interface(INTERFACE).wait().map_err(|e| usb("claiming the Kinect's depth interface", e))?;
+        let out = interface.endpoint::<Bulk, Out>(COMMAND_OUT).map_err(|e| usb("command endpoint", e))?;
+        let command_in = interface.endpoint::<Bulk, In>(COMMAND_IN).map_err(|e| usb("response endpoint", e))?;
+        let stream = interface.endpoint::<Bulk, In>(STREAM_IN).map_err(|e| usb("stream endpoint", e))?;
+        Ok(Kinect { out, command_in, stream, transaction: 0, streaming: None })
+    }
+
+    /// The device's calibration document (JSON: the lenses and where they sit), which `Decoder::new` takes.
+    pub fn calibration_json(&mut self) -> Result<String, Error> {
+        let mut json = vec![0; CALIBRATION_JSON_CAPACITY];
+        let read = self.command(CMD_READ_CALIBRATION_DATA, &[], Some(&mut json))?;
+        json.truncate(read);
+        // the document ends in NUL padding
+        while json.last() == Some(&0) {
+            json.pop();
+        }
+        String::from_utf8(json).map_err(|_| Error("the Kinect's calibration document is not text".into()))
+    }
+
+    /// Starts streaming `mode` at `fps` and hands back the device's calibration block, which `Decoder::new` takes.
+    pub fn start(&mut self, mode: Mode, fps: u32) -> Result<Vec<u8>, Error> {
+        self.stop();
+        // A session that was killed left the sensor streaming; the SDK stops before it starts for the same reason.
+        let _ = self.command(CMD_STREAM_STOP, &[], None);
+        let _ = self.command(CMD_STOP, &[], None);
+        self.command(CMD_MODE_SET, &mode.sensor_mode().to_le_bytes(), None).map_err(|e| Error(format!("setting {mode:?}: {e}")))?;
+        // The block reads only while the sensor is powered for a mode, hence after the mode and before the stream.
+        let mut block = vec![0; CALIBRATION_BLOCK_CAPACITY];
+        let read = self.command(CMD_NV_DATA_GET, &NV_IR_SENSOR_CALIBRATION.to_le_bytes(), Some(&mut block))?;
+        if read == 0 {
+            return Err(Error("the Kinect sent an empty calibration block".into()));
+        }
+        block.truncate(read);
+        self.command(CMD_FPS_SET, &fps.to_le_bytes(), None).map_err(|e| Error(format!("{fps} fps in {mode:?}: {e}")))?;
+        self.command(CMD_START, &[], None)?;
+        if let Err(e) = self.command(CMD_STREAM_START, &[], None) {
+            let _ = self.command(CMD_STOP, &[], None);
+            return Err(e);
+        }
+        self.streaming = Some(mode);
+        while self.stream.pending() < TRANSFERS_IN_FLIGHT {
+            let buffer = self.stream.allocate(mode.transfer_bytes());
+            self.stream.submit(buffer);
+        }
+        Ok(block)
+    }
+
+    /// Waits up to `timeout` for the next whole frame and lends it to `use_frame`.
+    /// `Ok(None)` when none came in time or one came back short (it happens, and the next is fine).
+    pub fn next_frame<R>(&mut self, timeout: Duration, use_frame: impl FnOnce(&[u8]) -> R) -> Result<Option<R>, Error> {
+        let Some(mode) = self.streaming else { return Err(Error("the Kinect is not streaming".into())) };
+        let Some(completion) = self.stream.wait_next_complete(timeout) else { return Ok(None) };
+        let mut buffer = completion.buffer;
+        let result = match completion.status {
+            Ok(()) if buffer.len() >= mode.frame_bytes() => Some(use_frame(&buffer[..mode.frame_bytes()])),
+            Ok(()) => None,
+            Err(e) => return Err(usb("reading a depth frame", e)),
+        };
+        buffer.clear();
+        buffer.set_requested_len(mode.transfer_bytes());
+        self.stream.submit(buffer);
+        Ok(result)
+    }
+
+    /// Stops the stream; also done on drop.
+    pub fn stop(&mut self) {
+        if self.streaming.take().is_none() {
+            return;
+        }
+        let _ = self.command(CMD_STREAM_STOP, &[], None);
+        let _ = self.command(CMD_STOP, &[], None);
+        self.stream.cancel_all();
+        while self.stream.pending() > 0 && self.stream.wait_next_complete(COMMAND_TIMEOUT).is_some() {}
+    }
+
+    /// One command transaction. Returns the bytes read into `payload`.
+    fn command(&mut self, command: u32, arguments: &[u8], payload: Option<&mut [u8]>) -> Result<usize, Error> {
+        let id = self.transaction;
+        self.transaction = self.transaction.wrapping_add(1);
+        let payload_size = payload.as_ref().map_or(0, |p| p.len()) as u32;
+        let mut packet = Buffer::new(20 + arguments.len());
+        for word in [PACKET_TYPE, id, payload_size, command, 0] {
+            packet.extend_from_slice(&word.to_le_bytes());
+        }
+        packet.extend_from_slice(arguments);
+        self.out.transfer_blocking(packet, COMMAND_TIMEOUT).status.map_err(|e| usb(&format!("command {command:#x}"), e))?;
+
+        let mut read = 0;
+        if let Some(payload) = payload {
+            let got = self.read(payload.len())?;
+            read = got.len().min(payload.len());
+            payload[..read].copy_from_slice(&got[..read]);
+        }
+        // A response for an earlier, abandoned command can still be queued: skip those.
+        for _ in 0..3 {
+            let response = self.read(RESPONSE_BYTES)?;
+            if response.len() != RESPONSE_BYTES {
+                return Err(Error(format!("command {command:#x}: a {}-byte response", response.len())));
+            }
+            let word = |i: usize| u32::from_le_bytes(response[i * 4..i * 4 + 4].try_into().unwrap());
+            if word(0) == PACKET_TYPE_RESPONSE && word(1) == id {
+                return match word(2) {
+                    0 => Ok(read),
+                    status => Err(Error(format!("command {command:#x} refused with status {status}"))),
+                };
+            }
+        }
+        Err(Error(format!("command {command:#x}: no response carried its id")))
+    }
+
+    /// Reads one transfer of up to `len` bytes from the response endpoint, past zero-length packets.
+    fn read(&mut self, len: usize) -> Result<Vec<u8>, Error> {
+        let packet = self.command_in.max_packet_size();
+        let requested = len.div_ceil(packet).max(1) * packet;
+        for _ in 0..READ_ATTEMPTS {
+            let completion = self.command_in.transfer_blocking(Buffer::new(requested), COMMAND_TIMEOUT);
+            completion.status.map_err(|e| usb("reading from the Kinect", e))?;
+            if !completion.buffer.is_empty() {
+                return Ok(completion.buffer.into_vec());
+            }
+        }
+        Ok(Vec::new())
+    }
+}
+
+impl Drop for Kinect {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

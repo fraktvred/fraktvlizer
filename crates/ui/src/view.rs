@@ -177,8 +177,8 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     // generators that keep a state of their own (`GeneratorDef::simulates`, Life's `prev`)
     ("Simulations", Color32::from_rgb(0x9a, 0xd8, 0xe8), &["Life", "Brian's Brain", "Reaction diffusion", "Fluid", "Flow field", "Swarm"]),
     ("Custom", OUT, &["Patch", "Shader", "Text", "Countdown", "Image"]),
-    // what comes in from outside the app; a depth camera's channels join the camera here
-    ("Live", LIVE, &["Camera"]),
+    // what comes in from outside the app
+    ("Live", LIVE, &["Camera", "Depth"]),
 ];
 /// The browser's folders of effects and their swatches, in the order everywhere (browser, patch
 /// library, Add effect menus); the shape effects are a folder of their own after these.

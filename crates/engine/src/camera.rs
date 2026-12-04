@@ -15,11 +15,54 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-/// What a clip plays from outside the app. One kind so far; a depth camera's channels come here.
+/// What a clip plays from outside the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Feed {
     /// The camera chosen in Settings.
     Camera,
+    /// An Azure Kinect's depth, near white (`depth.rs`).
+    Depth,
+}
+
+impl Feed {
+    pub fn name(self) -> &'static str {
+        match self {
+            Feed::Camera => "Camera",
+            Feed::Depth => "Depth",
+        }
+    }
+
+    /// Its clip's parameters and their defaults.
+    pub fn params(self) -> &'static [(&'static str, f32)] {
+        match self {
+            Feed::Camera => &CAMERA_PARAMS,
+            Feed::Depth => &crate::DEPTH_PARAMS,
+        }
+    }
+
+    /// How its clip's value at `index` reads.
+    pub fn reading(self, index: usize) -> crate::Reading {
+        match self {
+            Feed::Camera => crate::Reading::Plain,
+            Feed::Depth => crate::depth::depth_reading(index),
+        }
+    }
+
+    /// Why it gives no picture, when it tried and failed.
+    pub fn error(self) -> Option<String> {
+        match self {
+            Feed::Camera => camera_error(),
+            Feed::Depth => crate::depth_error(),
+        }
+    }
+
+    /// The newest frame, starting the capture when it is not running. Never waits.
+    pub(crate) fn newest_frame(self) -> Option<Frame> {
+        match self {
+            Feed::Camera => newest(),
+            Feed::Depth => crate::depth::newest(),
+        }
+    }
 }
 
 /// A camera clip's parameters (`Clip::params`) and a Camera node's: Fill (1 crops the camera to

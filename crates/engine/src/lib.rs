@@ -8,6 +8,8 @@ mod bloom;
 mod blur;
 mod camera;
 mod centre;
+mod depth;
+pub use depth::{DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, depth_error, put_test_depth};
 mod colour;
 pub use colour::{Colour, hsb_of, rgb_of};
 pub mod completion;
@@ -345,9 +347,12 @@ pub struct Engine {
     folders: HashMap<String, (Instant, Vec<String>)>,
     image_pipeline: wgpu::RenderPipeline,
     camera_pipeline: wgpu::RenderPipeline,
+    depth_pipeline: wgpu::RenderPipeline,
     /// The camera's newest frame this engine uploaded (0 for none), and its texture in group 1,
     /// bound for camera clips and every patch.
     camera: (u64, wgpu::Texture, wgpu::BindGroup),
+    /// The depth camera's newest picture this engine uploaded, as `camera`, bound for depth clips.
+    depth: (u64, wgpu::Texture, wgpu::BindGroup),
     /// The Text nodes' glyph atlas (`text::glyph_atlas`) in group 2, bound for every patch.
     glyphs: wgpu::BindGroup,
     dim_pipeline: wgpu::RenderPipeline,
@@ -418,6 +423,8 @@ impl Engine {
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{IMAGE_FRAGMENT}")), WORK_FORMAT, None);
         let camera_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{CAMERA_FRAGMENT}")), WORK_FORMAT, None);
+        let depth_pipeline =
+            pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{DEPTH_FRAGMENT}")), WORK_FORMAT, None);
         let video_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{VIDEO_FRAGMENT}")), WORK_FORMAT, None);
         let hap_pipeline =
@@ -474,6 +481,7 @@ impl Engine {
             ..Default::default()
         });
         let camera = camera_texture(&device, &blit_bind_layout, &sampler, (1, 1));
+        let depth = camera_texture(&device, &blit_bind_layout, &sampler, (1, 1));
         let patch_dummy = target(&device, (1, 1), WORK_FORMAT, "patch dummy").1;
         let patch_dummy_ring = target(&device, (1, 1), PREVIEW_FORMAT, "patch dummy ring")
             .0
@@ -585,7 +593,9 @@ impl Engine {
             folders: HashMap::new(),
             image_pipeline,
             camera_pipeline,
+            depth_pipeline,
             camera,
+            depth,
             glyphs,
             blit_pipelines: HashMap::new(),
             video_pipeline,

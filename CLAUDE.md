@@ -32,6 +32,7 @@ Not decided, not built. Ask before building one.
 - **Video is the `ffmpeg` program as a child process** (any codec, no native build dep), bundled beside the binary in releases, PATH as fallback. Frames come as 4:2:0 at file size (≤1920 wide; wider is scaled on the GPU by VideoToolbox / CUDA / D3D12, CPU on Linux) and the GPU converts and letterboxes.
 - **HAP is read in-process, ffmpeg plays everything else** (user, 2026-11-17). `engine::hap` reads a QuickTime HAP track (every kind, HAP R and HAP Q Alpha included; ffmpeg 9 cannot read HAP R) and uploads the blocks as BC textures; Capture's export stays ffmpeg. HAP R export would need our own BC7 compressor: not built.
 - **Lights** (user, 2026-11-21): its own tab after Output; the rig is saved in the output setup (per venue), DMX in only in Control's mappings; Blackout takes screens and lights, Dark (⇧B) the lights only; one Lights master, in Perform; strobe cap 3 Hz by default; a bridge universe on a desk's port is refused.
+- **The Azure Kinect's depth is decoded in the app, without Microsoft's SDK** (user, 2026-12-04): Microsoft's depth engine is closed and has no macOS build, so `crates/kinect` ports OpenK4A's clean-room decode as DK Link carries it (MIT, `crates/kinect/NOTICE.md`), over `nusb` (pure Rust, no libusb) on every platform. The depth camera needs USB 3: on USB 2 it shows only a UVC device that sends nothing. Its colour camera is a plain webcam for the Camera source. Captured frames show a room and the camera's serial: never commit them (the parity test reads them from `KINECT_GOLD`). A Depth clip (`Feed::Depth`, `engine/src/depth.rs`) draws the wide binned mode grey from its Near (white) to its Far (black); the frame reaches the GPU packed into RGBA8 so linear filtering keeps the millimetres (`packed`). The decode in WGSL is still to come.
 - **Claude is reached through `claude -p`** (the user's login, no API key, no HTTP client).
 
 ## Standing user preferences (do not re-propose)
@@ -51,7 +52,8 @@ Not decided, not built. Ask before building one.
 
 | Crate | Job | May depend on |
 |---|---|---|
-| `engine` | show model, renderer: layers, clips, effect chains, patch → WGSL, video, camera, text, pipelines | nothing in this repo |
+| `engine` | show model, renderer: layers, clips, effect chains, patch → WGSL, video, camera, depth camera, text, pipelines | `kinect` |
+| `kinect` | Azure Kinect depth camera: its USB command set over `nusb`, the calibration block, the depth decode (CPU), no threads | nothing in this repo |
 | `output` | output windows per screen, render and picture threads, slices / warp / blend / masks (mapper) | `engine` |
 | `control` | tempo (tap and auto), audio bands + FFT (cpal), MIDI (midir), OSC (rosc) as events, DMX over the network and USB | nothing in this repo |
 | `ui` | egui app, binary `fraktvlizer`, owns the one winit event loop, the Agent chat, Jam | all |

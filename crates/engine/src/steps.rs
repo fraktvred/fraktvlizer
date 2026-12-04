@@ -22,7 +22,8 @@ pub(crate) enum Step {
     /// A still picture, by its file's path (`Engine::stills`).
     Image(String),
     Text(TextKey),
-    Camera,
+    /// A clip playing from outside the app, drawn by the camera's pipeline from its feed's texture.
+    Camera(crate::Feed),
     /// A 3D clip: the picture its mesh pass drew this frame, by the pass's place (`three/draw.rs`).
     Object(usize),
     /// An effect, with the frames it keeps if it reads earlier ones.
@@ -62,7 +63,7 @@ impl Step {
             Step::Video((layer, _, _, _)) => format!("Video, layer {}", layer + 1),
             Step::Image(_) => "Image".into(),
             Step::Text(_) => "Text".into(),
-            Step::Camera => "Camera".into(),
+            Step::Camera(feed) => feed.name().into(),
             Step::Object(_) => "3D".into(),
             Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
@@ -237,10 +238,11 @@ impl Engine {
                 .p([param(0), param(2), param(3), text.scrolled(signals.beat)])
                 .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
             self.step(Step::Text(key), values);
-        } else if clip.feed == Some(crate::Feed::Camera) {
-            self.update_camera();
-            let param = |i: usize| clip.params.get(i).map_or(CAMERA_PARAMS[i].1, |param| param.at(signals));
-            self.step(Step::Camera, self.frame.p([param(0), param(1), 0.0, 0.0]));
+        } else if let Some(feed) = clip.feed {
+            self.update_feed(feed);
+            let defaults = feed.params();
+            let param = |i: usize| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals));
+            self.step(Step::Camera(feed), self.frame.p([param(0), param(1), param(2), param(3)]));
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
@@ -252,7 +254,7 @@ impl Engine {
                 graph = self.patch_keeping_frames(slot, graph);
             }
             if patch.nodes.iter().any(|node| node.kind == crate::CAMERA_NODE) {
-                self.update_camera();
+                self.update_feed(crate::Feed::Camera);
             }
             if remember {
                 // a Video node follows the clip's own play state: its launch, hold and retrigger
