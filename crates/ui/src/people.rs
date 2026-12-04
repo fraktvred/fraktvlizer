@@ -56,8 +56,8 @@ impl App {
     pub(crate) fn people_status(&mut self, ui: &mut Ui) {
         let state = engine::people::state();
         let line = match &state {
-            PeopleState::Downloading(share) => return progress(ui, "Downloading the people finder", *share, true, Some(80.0)),
-            PeopleState::Loading(share) => return progress(ui, "Loading the people finder", *share, false, Some(80.0)),
+            PeopleState::Downloading(share) => return progress(ui, "Downloading the people finder", Some(*share), Some(80.0)),
+            PeopleState::Loading => return progress(ui, "Loading the people finder", None, Some(80.0)),
             // the output is not the show: People keeps everything between Near and Far
             PeopleState::NoModel if engine::people::asked() => ("People needs the people finder: download it".to_string(), ORANGE),
             PeopleState::DownloadFailed(error) => (format!("{error}: try again"), RED),
@@ -74,18 +74,30 @@ impl App {
     }
 }
 
-/// `words` with a bar `width` wide (None: what is left, less the share's room) filling to `share`, and with
-/// `percent` the share in mono (a load's share is a guess from its usual time, so it shows none). Redraws while it
-/// shows: the share moves without input.
-pub(crate) fn progress(ui: &mut Ui, words: &str, share: f32, percent: bool, width: Option<f32>) {
+/// `words` with a bar `width` wide (None: what is left, less the share's room): filling to `share` with the share in
+/// mono, or for None (a load, which says nothing until it ends) a block sliding back and forth. Redraws while it
+/// shows: it moves without input.
+pub(crate) fn progress(ui: &mut Ui, words: &str, share: Option<f32>, width: Option<f32>) {
     ui.label(egui::RichText::new(words).font(body(TYPE_NOTE)).color(MUTE));
-    let width = width.unwrap_or_else(|| ui.available_width() - if percent { 40.0 } else { 0.0 });
+    let width = width.unwrap_or_else(|| ui.available_width() - if share.is_some() { 40.0 } else { 0.0 });
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 6.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, CONTROL);
-    let filled = Rect::from_min_size(rect.min, Vec2::new(rect.width() * share.clamp(0.0, 1.0), rect.height()));
+    let (from, to) = match share {
+        Some(share) => (0.0, share.clamp(0.0, 1.0)),
+        None => {
+            // a third of the bar, once across and back every 2 s, eased at the ends
+            let swing = (1.0 - (ui.input(|input| input.time) * std::f64::consts::PI).cos() as f32) / 2.0;
+            let start = swing * (2.0 / 3.0);
+            (start, start + 1.0 / 3.0)
+        }
+    };
+    let filled = Rect::from_x_y_ranges(rect.left() + rect.width() * from..=rect.left() + rect.width() * to, rect.y_range());
     ui.painter().rect_filled(filled, 0.0, FILL_ACTIVE);
-    if percent {
+    if let Some(share) = share {
         ui.label(egui::RichText::new(format!("{:.0} %", share * 100.0)).font(mono(TYPE_NOTE)).color(MUTE));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+    } else {
+        // smooth only at the frame rate; the bar is the one thing moving while it shows
+        ui.ctx().request_repaint();
     }
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
 }

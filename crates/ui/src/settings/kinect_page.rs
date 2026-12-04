@@ -46,9 +46,9 @@ impl App {
             },
             None => {}
         }
-        // what changes by itself: a download's share, a load ending, a Kinect plugged in (no input comes with those)
-        let moving = matches!(state, PeopleState::Downloading(_) | PeopleState::Loading(_));
-        ui.ctx().request_repaint_after(Duration::from_millis(if moving { 250 } else { 2000 }));
+        // what changes by itself, a load or download ending or a Kinect plugged in, comes without input (a bar
+        // that shows redraws itself)
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
     }
 }
 
@@ -72,11 +72,11 @@ fn model_row(ui: &mut Ui, state: &PeopleState) -> Option<Act> {
         PeopleState::Failed(_) => &[("Try again", Act::Load), ("Remove", Act::Remove)],
         PeopleState::Running(_) => &[("Remove", Act::Remove)],
         PeopleState::Downloading(share) => {
-            crate::people::progress(ui, "Downloading", *share, true, None);
+            crate::people::progress(ui, "Downloading", Some(*share), None);
             return None;
         }
-        PeopleState::Loading(share) => {
-            crate::people::progress(ui, "Loading", *share, false, None);
+        PeopleState::Loading => {
+            crate::people::progress(ui, "Loading", None, None);
             return None;
         }
     };
@@ -100,7 +100,7 @@ fn people_line(state: &PeopleState) -> (String, eframe::egui::Color32) {
         PeopleState::Downloading(_) => ("Downloading".into(), MUTE),
         PeopleState::DownloadFailed(error) | PeopleState::Failed(error) => (error.clone(), RED),
         PeopleState::Idle => ("Not loaded yet".into(), MUTE),
-        PeopleState::Loading(_) => ("Loading".into(), MUTE),
+        PeopleState::Loading => ("Loading".into(), MUTE),
         PeopleState::Running(_) => ("Ready".into(), focus()),
     }
 }
