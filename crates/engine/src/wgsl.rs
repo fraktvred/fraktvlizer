@@ -668,15 +668,28 @@ pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror:
 pub(crate) const CAMERA_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(camera(v.uv, u.p.x, u.p.y), 1.0); }";
 
-/// A depth clip (`depth.rs` `packed`): `u.p` is Fill, Mirror, Near and Far (`DEPTH_PARAMS`). Placed as
-/// the camera is; grey from Near (white) to Far (black), black where under half the pixels around have
-/// a reading, so a silhouette's edge stays sharp.
+/// A depth clip (`depth.rs` `packed`): `u.p` is Fill, Mirror, Near and Far, `u.q[0].x` Colour
+/// (`DEPTH_PARAMS`). Placed as the camera is; grey from Near (white) to Far (black), black where under
+/// half the pixels around have a reading, so a silhouette's edge stays sharp. Above Colour 0 the
+/// hue runs half round `vivid` from Near (at Colour) to Far, dimming to a quarter.
 pub(crate) const DEPTH_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let c = camera(v.uv, u.p.x, u.p.y);
     let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
-    let grey = clamp((u.p.w - depth) / max(u.p.w - u.p.z, 1e-4), 0.0, 1.0);
-    return vec4f(vec3f(select(0.0, grey, c.b > 0.5)), 1.0);
+    let near = clamp((u.p.w - depth) / max(u.p.w - u.p.z, 1e-4), 0.0, 1.0);
+    let coloured = vivid(u.q[0].x + 0.5 * (1.0 - near)) * mix(0.25, 1.0, near);
+    let shown = select(vec3f(near), coloured, u.q[0].x > 0.005);
+    return vec4f(select(vec3f(0.0), shown, c.b > 0.5), 1.0);
+}";
+
+/// An infrared clip (`depth.rs` `packed_infrared`): `u.p` is Fill, Mirror and Gain
+/// (`INFRARED_PARAMS`). The square root of the infrared against a white level Gain sets, 1 (Gain 0)
+/// down to 1/64 of `INFRARED_RANGE` (Gain 1), so dim rooms read.
+pub(crate) const INFRARED_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f {
+    let c = camera(v.uv, u.p.x, u.p.y);
+    let share = c.r + c.g / 255.0;
+    return vec4f(vec3f(sqrt(clamp(share * exp2(6.0 * u.p.z), 0.0, 1.0))), 1.0);
 }";
 
 /// A text clip: its rasterized lines placed on the composition. `u.p` is size, x, y and how far

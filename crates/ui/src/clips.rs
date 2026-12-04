@@ -171,7 +171,7 @@ pub fn duplicate(show: &mut Show, at: Slot) -> Option<Slot> {
 
 /// The browser's sources after the generators, in index order (`source`). New ones go on the end,
 /// so an armed index stays the source it was.
-pub const CUSTOM: [&str; 7] = ["Patch", "Text", "Camera", "Shader", "Countdown", "Image", "Depth"];
+pub const CUSTOM: [&str; 8] = ["Patch", "Text", "Camera", "Shader", "Countdown", "Image", "Depth", "Infrared"];
 
 /// How many sources the browser lists.
 pub const SOURCES: usize = GENERATORS.len() + CUSTOM.len();
@@ -189,6 +189,7 @@ pub fn source(armed: usize) -> Option<Clip> {
         "Countdown" => countdown(crate::local_clock()),
         "Image" => Clip::video(&pick_image()?),
         "Depth" => Clip::depth(),
+        "Infrared" => Clip::infrared(),
         _ => Clip::camera(),
     })
 }
@@ -480,6 +481,7 @@ mod tests {
         assert!(custom("Patch").patch.is_some() && custom("Text").text.is_some() && custom("Camera").feed.is_some());
         assert!(custom("Shader").lone_shader().is_some());
         assert_eq!(custom("Depth").feed, Some(engine::Feed::Depth));
+        assert_eq!(custom("Infrared").feed, Some(engine::Feed::Infrared));
         assert_eq!(custom("Countdown").title(), "Countdown");
         // at 22:40 it counts to midnight; at 23:10 to 01:00
         let until = |clock: f32| countdown(clock).text.unwrap().until;

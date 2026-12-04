@@ -919,6 +919,16 @@ impl Clip {
         }
     }
 
+    /// A clip playing an Azure Kinect's infrared picture, as `depth`.
+    pub fn infrared() -> Clip {
+        Clip {
+            feed: Some(crate::Feed::Infrared),
+            generator: "Infrared".into(),
+            params: crate::INFRARED_PARAMS.iter().map(|(_, default)| Param::new(*default)).collect(),
+            ..Clip::camera()
+        }
+    }
+
     /// A shape effect clip of `kind`, on every slice, one beat a step.
     pub fn shape_effect(kind: crate::ShapeKind) -> Clip {
         Clip { shape: Some(crate::ShapeEffect::new(kind)), ..Clip::new(kind.name()) }

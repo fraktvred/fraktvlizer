@@ -22,6 +22,8 @@ pub enum Feed {
     Camera,
     /// An Azure Kinect's depth, near white (`depth.rs`).
     Depth,
+    /// The same Kinect's infrared picture, from the same stream.
+    Infrared,
 }
 
 impl Feed {
@@ -29,6 +31,7 @@ impl Feed {
         match self {
             Feed::Camera => "Camera",
             Feed::Depth => "Depth",
+            Feed::Infrared => "Infrared",
         }
     }
 
@@ -37,6 +40,7 @@ impl Feed {
         match self {
             Feed::Camera => &CAMERA_PARAMS,
             Feed::Depth => &crate::DEPTH_PARAMS,
+            Feed::Infrared => &crate::INFRARED_PARAMS,
         }
     }
 
@@ -45,6 +49,16 @@ impl Feed {
         match self {
             Feed::Camera => crate::Reading::Plain,
             Feed::Depth => crate::depth::depth_reading(index),
+            Feed::Infrared => crate::depth::infrared_reading(index),
+        }
+    }
+
+    /// What it is, for people (`*Name*` its values), for a feed with its own.
+    pub fn about(self) -> Option<&'static str> {
+        match self {
+            Feed::Camera => None,
+            Feed::Depth => Some(crate::DEPTH_ABOUT),
+            Feed::Infrared => Some(crate::INFRARED_ABOUT),
         }
     }
 
@@ -52,16 +66,17 @@ impl Feed {
     pub fn error(self) -> Option<String> {
         match self {
             Feed::Camera => camera_error(),
-            Feed::Depth => crate::depth_error(),
+            Feed::Depth | Feed::Infrared => crate::depth_error(),
         }
     }
 
     /// The newest frame, starting the capture when it is not running. Never waits. The depth camera
-    /// decodes on `device`.
-    pub(crate) fn newest_frame(self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Frame> {
+    /// decodes on `device`, in `mode` (None: whichever runs).
+    pub(crate) fn newest_frame(self, device: &wgpu::Device, queue: &wgpu::Queue, mode: Option<kinect::Mode>) -> Option<Frame> {
         match self {
             Feed::Camera => newest(),
-            Feed::Depth => crate::depth::newest(device, queue),
+            Feed::Depth => crate::depth::newest(device, queue, false, mode),
+            Feed::Infrared => crate::depth::newest(device, queue, true, mode),
         }
     }
 }

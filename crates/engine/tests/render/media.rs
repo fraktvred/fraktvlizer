@@ -397,6 +397,45 @@ fn depth_is_grey_from_near_to_far() {
     near(grey_at(0.5, 1.5, 0.8), 0);
 }
 
+/// Above Colour 0 a depth clip draws its depth in colours, and still black where nothing was measured.
+#[test]
+fn depth_colour_runs_through_hues() {
+    put_half_at_one_metre();
+    let mut e = engine();
+    let mut rgb_at = |colour: f32, x: f32| {
+        let mut clip = Clip::depth();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        clip.params = vec![Param::new(1.0), Param::new(0.0), metres(0.5), metres(1.5), Param::new(colour), Param::new(0.0)];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Depth", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let at = ((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * (PREVIEW_SIZE.0 - 1) as f32) as u32) * 4) as usize;
+        [pixels[at] as i32, pixels[at + 1] as i32, pixels[at + 2] as i32]
+    };
+    let [r, g, b] = rgb_at(0.0, 0.2);
+    assert!(r == g && g == b, "Colour 0 is grey: {r} {g} {b}");
+    let [r, g, b] = rgb_at(0.3, 0.2);
+    assert!(r.max(g).max(b) - r.min(g).min(b) > 60, "Colour 0.3 is a colour: {r} {g} {b}");
+    assert_eq!(rgb_at(0.3, 0.8), [0, 0, 0]);
+}
+
+/// An infrared clip draws the square root of the infrared against Gain's white level: 2048 is white
+/// at the default Gain (white at 2048), a little over a third at Gain 0 (white at 16384).
+#[test]
+fn infrared_is_brighter_with_gain() {
+    engine::put_test_infrared((2, 1), &[2048, 2048]);
+    let mut e = engine();
+    let mut red_at = |gain: f32| {
+        let mut clip = Clip::infrared();
+        clip.params[2] = Param::new(gain);
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Infrared", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    near(red_at(0.5), 255);
+    near(red_at(0.0), 90);
+}
+
 /// The depth frame both depth tests draw, the same in each, since the newest depth frame is the
 /// process's: the left half 1 m away, the right half no reading.
 fn put_half_at_one_metre() {
@@ -456,6 +495,34 @@ fn a_kinect_streams_stops_when_idle_and_starts_again() {
     std::thread::sleep(std::time::Duration::from_secs(4));
     let again = lit_within(10).unwrap_or_else(|| panic!("no picture after the restart: {:?}", engine::depth_error()));
     println!("picture again after {again:?}");
+    assert_eq!(engine::depth_error(), None);
+}
+
+/// With a Kinect plugged in: a Narrow depth clip switches the stream to the narrow mode and draws, and
+/// an Infrared clip beside it draws from the same stream. Run alone, by name, with `--ignored --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3"]
+fn a_kinect_streams_narrow_and_infrared() {
+    let mut e = engine();
+    let mut depth = Clip::depth();
+    depth.params[5] = Param::new(1.0);
+    let lit_within = |e: &mut Engine, show: &Show, seconds: u64| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(seconds) {
+            e.render(show, 0.0, &Signals::default());
+            if e.read_preview().chunks(4).filter(|p| p[0] > 0).count() > 50 {
+                return Some(start.elapsed());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        None
+    };
+    let narrow = show(vec![Layer { clips: vec![Some(depth)], playing: Some(0), ..Layer::new("Depth", 1) }]);
+    let first = lit_within(&mut e, &narrow, 10).unwrap_or_else(|| panic!("no narrow depth picture: {:?}", engine::depth_error()));
+    println!("narrow depth after {first:?}");
+    let infrared = show(vec![Layer { clips: vec![Some(Clip::infrared())], playing: Some(0), ..Layer::new("Infrared", 1) }]);
+    let lit = lit_within(&mut e, &infrared, 10).unwrap_or_else(|| panic!("no infrared picture: {:?}", engine::depth_error()));
+    println!("infrared after {lit:?}");
     assert_eq!(engine::depth_error(), None);
 }
 

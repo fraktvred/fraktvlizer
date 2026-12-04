@@ -265,13 +265,11 @@ impl App {
                 if clip.params.len() <= index {
                     clip.params.push(engine::Param::new(*default));
                 }
-                let response = match feed {
-                    engine::Feed::Camera => {
-                        crate::params::param(ui, ("camera", index), name, &mut clip.params[index], *default, &signals, width)
-                    }
-                    engine::Feed::Depth => {
-                        let read = (*default, feed.reading(index), engine::DEPTH_ABOUT);
-                        crate::params::param_read(ui, ("depth", index), name, &mut clip.params[index], read, &signals, width)
+                let response = match feed.about() {
+                    None => crate::params::param(ui, (feed.name(), index), name, &mut clip.params[index], *default, &signals, width),
+                    Some(about) => {
+                        let read = (*default, feed.reading(index), about);
+                        crate::params::param_read(ui, (feed.name(), index), name, &mut clip.params[index], read, &signals, width)
                     }
                 };
                 mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
@@ -279,7 +277,9 @@ impl App {
             match (feed.error(), feed) {
                 (Some(error), _) => crate::widgets::note(ui, &error),
                 (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
-                (None, engine::Feed::Depth) => crate::widgets::note(ui, "An Azure Kinect on USB 3, reaching 0.25 to 2.9 m."),
+                (None, engine::Feed::Depth | engine::Feed::Infrared) => {
+                    crate::widgets::note(ui, "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m.")
+                }
             }
         }
         if let Some((column, clip)) = layer

@@ -71,8 +71,8 @@ fn source_values(clip: &Clip, layer: usize, column: usize) -> Vec<Value> {
     let generator = engine::GENERATORS.iter().find(|def| def.name == clip.generator).filter(|_| clip.object.is_none());
     let defs: &[(&str, f32)] = if clip.text.is_some() {
         &engine::TEXT_PARAMS
-    } else if clip.feed.is_some() {
-        &engine::CAMERA_PARAMS
+    } else if let Some(feed) = clip.feed {
+        feed.params()
     } else if image {
         &engine::IMAGE_PARAMS
     } else if let Some(def) = generator {

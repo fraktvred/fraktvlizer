@@ -3,35 +3,75 @@
 //! "kinect" worker, started when a clip first draws it and stopped `IDLE` after the last one did,
 //! its newest frame read by every engine.
 //!
-//! The worker decodes each frame on the GPU (`GpuDecode`, the `kinect` crate's shader) into one
-//! picture, `packed` RGBA, that every engine binds; a mode the shader does not decode goes through
-//! the CPU decode and is uploaded as that RGBA. `DEPTH_FRAGMENT` draws it grey between the clip's
-//! Near (white) and Far (black).
+//! The worker decodes each frame on the GPU (`GpuDecode`, the `kinect` crate's shader) into two
+//! pictures, the depth and the infrared, `packed` RGBA, that every engine binds; a mode the shader
+//! does not decode goes through the CPU decode and is uploaded as that RGBA. `DEPTH_FRAGMENT` draws
+//! the depth grey (or through colours) between the clip's Near (white) and Far (black),
+//! `INFRARED_FRAGMENT` the infrared.
 //!
-//! shortcut: the wide binned mode only; the others come with the clip's Wide / Narrow choice.
+//! The stream runs one mode at a time: narrow while a clip asked for Narrow within `IDLE`, else wide
+//! (`wanted_mode`), so two clips wanting each never make it switch back and forth.
 use crate::camera::{Frame, Pixels};
+use kinect::Mode;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-const MODE: kinect::Mode = kinect::Mode::WfovBinned;
+const WIDE: Mode = Mode::WfovBinned;
+const NARROW: Mode = Mode::NfovUnbinned;
 const FPS: u32 = 30;
 /// The distance the packed depth and Near / Far reach, in metres: past the farthest mode's 5.46 m.
 pub const DEPTH_RANGE_M: f32 = 6.0;
+/// The infrared the packed picture reaches: about the brightest a frame holds (16354 seen on a
+/// lamp); brighter is packed as this.
+const INFRARED_RANGE: f32 = 16384.0;
 
-/// A depth clip's parameters: the camera's Fill and Mirror, then Near and Far as shares of
-/// `DEPTH_RANGE_M`, at the wide binned mode's own reach, 0.25 to 2.88 m.
-pub const DEPTH_PARAMS: [(&str, f32); 4] = [("Fill", 1.0), ("Mirror", 1.0), ("Near", 0.25 / DEPTH_RANGE_M), ("Far", 2.88 / DEPTH_RANGE_M)];
+/// A depth clip's parameters: the camera's Fill and Mirror, Near and Far as shares of
+/// `DEPTH_RANGE_M` (at the wide mode's own reach, 0.25 to 2.88 m), Colour (0 grey, else a run of
+/// colours from Near to Far) and View (Wide or Narrow).
+pub const DEPTH_PARAMS: [(&str, f32); 6] =
+    [("Fill", 1.0), ("Mirror", 1.0), ("Near", 0.25 / DEPTH_RANGE_M), ("Far", 2.88 / DEPTH_RANGE_M), ("Colour", 0.0), ("View", 0.0)];
 
-pub const DEPTH_ABOUT: &str = "An Azure Kinect's depth, grey from *Near* (white) to *Far* (black); \
-    nothing measured is black. Needs USB 3.";
+pub const DEPTH_ABOUT: &str = "An Azure Kinect's depth, from *Near* (bright) to *Far* (dark), grey or in \
+    colours; nothing measured is black. Needs USB 3.";
 
-/// How a depth clip's value at `index` reads: Near and Far in metres.
+/// An infrared clip's parameters: Fill, Mirror, Gain (how bright), View (Wide or Narrow).
+pub const INFRARED_PARAMS: [(&str, f32); 4] = [("Fill", 1.0), ("Mirror", 1.0), ("Gain", 0.5), ("View", 0.0)];
+
+pub const INFRARED_ABOUT: &str = "An Azure Kinect's infrared picture: it sees in the dark by its own \
+    light. *Gain* sets how bright. Needs USB 3.";
+
+/// Where the View value sits in each clip's parameters.
+const DEPTH_VIEW: usize = 5;
+const INFRARED_VIEW: usize = 3;
+const VIEWS: &[&str] = &["Wide", "Narrow"];
+
+/// How a depth clip's value at `index` reads: Near and Far in metres, View by name.
 pub fn depth_reading(index: usize) -> crate::Reading {
     match index {
         2 | 3 => crate::Reading::Range { min: 0.0, max: DEPTH_RANGE_M },
+        DEPTH_VIEW => crate::Reading::Steps(crate::Steps::names(VIEWS)),
         _ => crate::Reading::Plain,
     }
 }
+
+/// How an infrared clip's value at `index` reads.
+pub fn infrared_reading(index: usize) -> crate::Reading {
+    match index {
+        INFRARED_VIEW => crate::Reading::Steps(crate::Steps::names(VIEWS)),
+        _ => crate::Reading::Plain,
+    }
+}
+
+/// The mode a clip of `feed` asks for with `params` (its values at the frame, by position).
+pub(crate) fn mode_asked(feed: crate::Feed, params: &[f32]) -> Option<Mode> {
+    let view = match feed {
+        crate::Feed::Camera => return None,
+        crate::Feed::Depth => DEPTH_VIEW,
+        crate::Feed::Infrared => INFRARED_VIEW,
+    };
+    Some(if params.get(view).is_some_and(|v| *v >= 0.5) { NARROW } else { WIDE })
+}
+
 const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 
@@ -39,10 +79,18 @@ const RETRY: Duration = Duration::from_secs(5);
 struct State {
     running: bool,
     wanted: Option<Instant>,
+    narrow_wanted: Option<Instant>,
     failed: Option<Instant>,
     error: Option<String>,
-    frame: Option<Frame>,
+    depth: Option<Frame>,
+    infrared: Option<Frame>,
     serial: u64,
+}
+
+impl State {
+    fn wanted_mode(&self) -> Mode {
+        if self.narrow_wanted.is_some_and(|at| at.elapsed() <= IDLE) { NARROW } else { WIDE }
+    }
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -52,15 +100,19 @@ pub fn depth_error() -> Option<String> {
     crate::lock(&STATE).error.clone()
 }
 
-/// The newest depth picture, starting the stream, decoding on `device`, when it is not running.
-/// Never waits.
-pub(crate) fn newest(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Frame> {
+/// The newest depth (or, with `infrared`, infrared) picture, starting the stream, decoding on
+/// `device`, when it is not running. `mode` is the one the clip asks for; None takes whichever
+/// runs (the Depth mask). Never waits.
+pub(crate) fn newest(device: &wgpu::Device, queue: &wgpu::Queue, infrared: bool, mode: Option<Mode>) -> Option<Frame> {
     let mut state = crate::lock(&STATE);
     state.wanted = Some(Instant::now());
+    if mode == Some(NARROW) {
+        state.narrow_wanted = state.wanted;
+    }
     if !state.running && state.failed.is_none_or(|at| at.elapsed() > RETRY) {
         state.running = stream(device.clone(), queue.clone());
     }
-    state.frame.clone()
+    if infrared { state.infrared.clone() } else { state.depth.clone() }
 }
 
 /// Put `depth` (millimetres, 0 = no reading) of `size` in as the newest depth frame and hold off a
@@ -70,7 +122,16 @@ pub fn put_test_depth(size: (u32, u32), depth: &[u16]) {
     let mut state = crate::lock(&STATE);
     state.running = true;
     state.serial += 1;
-    state.frame = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(packed(depth))) });
+    state.depth = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(packed(depth))) });
+}
+
+/// Put `infrared` of `size` in as the newest infrared frame, as `put_test_depth` does the depth.
+#[doc(hidden)]
+pub fn put_test_infrared(size: (u32, u32), infrared: &[u16]) {
+    let mut state = crate::lock(&STATE);
+    state.running = true;
+    state.serial += 1;
+    state.infrared = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(packed_infrared(infrared))) });
 }
 
 /// Start the "kinect" worker; whether it started.
@@ -90,52 +151,92 @@ fn stream(device: wgpu::Device, queue: wgpu::Queue) -> bool {
 
 fn ended(result: Result<(), String>) {
     let mut state = crate::lock(&STATE);
-    (state.running, state.frame) = (false, None);
+    (state.running, state.depth, state.infrared) = (false, None, None);
     if let Err(error) = result {
         (state.failed, state.error) = (Some(Instant::now()), Some(error));
     }
 }
 
-/// Stream until nothing has drawn the depth for `IDLE`; the camera is stopped when `kinect` drops.
+/// Stream until nothing has drawn the depth for `IDLE`, starting again in the other mode when the
+/// clips ask for it; the camera is stopped when `kinect` drops.
 fn read_frames(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), String> {
     let mut kinect = kinect::Kinect::open().map_err(|e| format!("The depth camera did not start: {e}"))?;
     let json = kinect.calibration_json().map_err(|e| format!("The depth camera did not start: {e}"))?;
-    let block = kinect.start(MODE, FPS).map_err(|e| format!("The depth camera did not start: {e}"))?;
-    let mut decoder = kinect::Decoder::new(MODE, &block, &json).map_err(|e| format!("The depth camera's calibration: {e}"))?;
+    let mut mode = crate::lock(&STATE).wanted_mode();
+    while let Some(next) = stream_mode(&mut kinect, &json, mode, device, queue)? {
+        mode = next;
+    }
+    Ok(())
+}
+
+/// Stream in `mode` until nothing has drawn the depth for `IDLE` (None) or the clips ask for
+/// another mode (that mode).
+fn stream_mode(
+    kinect: &mut kinect::Kinect,
+    json: &str,
+    mode: Mode,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Result<Option<Mode>, String> {
+    let block = kinect.start(mode, FPS).map_err(|e| format!("The depth camera did not start: {e}"))?;
+    let mut decoder = kinect::Decoder::new(mode, &block, json).map_err(|e| format!("The depth camera's calibration: {e}"))?;
     let mut gpu = decoder.gpu_tables().map(|tables| GpuDecode::new(device, queue, &tables));
-    crate::trail::note(if gpu.is_some() { "kinect: streaming, decoded on the GPU" } else { "kinect: streaming, decoded on the CPU" });
-    let (width, height) = MODE.size();
+    crate::trail::note(format!("kinect: streaming {mode:?}, decoded on the {}", if gpu.is_some() { "GPU" } else { "CPU" }));
+    let (width, height) = mode.size();
+    let size = (width as u32, height as u32);
     let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
     loop {
-        if crate::lock(&STATE).wanted.is_none_or(|at| at.elapsed() > IDLE) {
-            return Ok(());
+        {
+            let state = crate::lock(&STATE);
+            if state.wanted.is_none_or(|at| at.elapsed() > IDLE) {
+                return Ok(None);
+            }
+            if state.wanted_mode() != mode {
+                return Ok(Some(state.wanted_mode()));
+            }
         }
         let decoded = kinect.next_frame(Duration::from_millis(500), |raw| match &mut gpu {
             Some(gpu) => {
                 let params = decoder.follow(raw)?;
                 gpu.decode(device, queue, raw, &params);
-                Ok(Pixels::Texture(gpu.picture.clone()))
+                Ok((Pixels::Texture(gpu.picture.clone()), Pixels::Texture(gpu.infrared.clone())))
             }
-            None => decoder.decode(raw, &mut depth, &mut ir).map(|()| Pixels::Rgba(Arc::new(packed(&depth)))),
+            None => decoder
+                .decode(raw, &mut depth, &mut ir)
+                .map(|()| (Pixels::Rgba(Arc::new(packed(&depth))), Pixels::Rgba(Arc::new(packed_infrared(&ir))))),
         });
-        let pixels = match decoded.map_err(|e| format!("The depth camera stopped: {e}"))? {
+        let (depth_pixels, infrared_pixels) = match decoded.map_err(|e| format!("The depth camera stopped: {e}"))? {
             Some(Ok(pixels)) => pixels,
             Some(Err(e)) => return Err(format!("A depth frame did not decode: {e}")),
             None => continue,
         };
         let mut state = crate::lock(&STATE);
         state.serial += 1;
-        state.frame = Some(Frame { serial: state.serial, size: (width as u32, height as u32), pixels });
+        state.depth = Some(Frame { serial: state.serial, size, pixels: depth_pixels });
+        state.infrared = Some(Frame { serial: state.serial, size, pixels: infrared_pixels });
         state.error = None;
     }
 }
 
-/// Packs the decode's millimetres into the picture as `packed` does.
+/// Packs the decode's millimetres and infrared into their pictures as `packed` and
+/// `packed_infrared` do.
 fn pack_shader() -> String {
     format!(
         "
 @group(0) @binding(0) var<storage, read> depth: array<u32>;
 @group(0) @binding(1) var picture: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(2) var<storage, read> ir: array<u32>;
+@group(0) @binding(3) var infrared: texture_storage_2d<rgba8unorm, write>;
+
+// a share of the range in 255ths as a whole part (red) and its 255ths (green), blue 1 where measured
+fn packed(value: f32, range: f32, measured: bool) -> vec4f {{
+    if !measured {{
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }}
+    let v = min(value / range * 255.0, 255.0);
+    let whole = floor(v);
+    return vec4f(whole / 255.0, round((v - whole) * 255.0) / 255.0, 1.0, 1.0);
+}}
 
 @compute @workgroup_size({side}, {side})
 fn pack(@builtin(global_invocation_id) id: vec3u) {{
@@ -143,17 +244,13 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {{
     if id.x >= size.x || id.y >= size.y {{
         return;
     }}
-    let mm = depth[id.y * size.x + id.x];
-    if mm == 0u {{
-        textureStore(picture, id.xy, vec4f(0.0, 0.0, 0.0, 1.0));
-        return;
-    }}
-    let v = min(f32(mm) / {range_mm:?}f * 255.0, 255.0);
-    let whole = floor(v);
-    textureStore(picture, id.xy, vec4f(whole / 255.0, round((v - whole) * 255.0) / 255.0, 1.0, 1.0));
+    let at = id.y * size.x + id.x;
+    textureStore(picture, id.xy, packed(f32(depth[at]), {range_mm:?}f, depth[at] != 0u));
+    textureStore(infrared, id.xy, packed(f32(ir[at]), {infrared_range:?}f, true));
 }}",
         side = kinect::gpu::WORKGROUP_SIDE,
         range_mm = DEPTH_RANGE_M * 1000.0,
+        infrared_range = INFRARED_RANGE,
     )
 }
 
@@ -176,6 +273,8 @@ pub struct GpuDecode {
     rotation_built: Option<u64>,
     size: (u32, u32),
     pub picture: wgpu::Texture,
+    /// The infrared, packed as `packed_infrared` packs it.
+    pub infrared: wgpu::Texture,
 }
 
 impl GpuDecode {
@@ -245,26 +344,46 @@ impl GpuDecode {
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("depth decode"), layout: &layout, entries: &entries });
 
         let size = (width as u32, height as u32);
-        let picture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("depth picture"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: crate::PREVIEW_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-            view_formats: &[],
-        });
-        let view = picture.create_view(&Default::default());
+        let texture = |label: &str| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::PREVIEW_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let (picture, infrared) = (texture("depth picture"), texture("infrared picture"));
+        let (view, infrared_view) = (picture.create_view(&Default::default()), infrared.create_view(&Default::default()));
         let pack_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("depth pack"),
             layout: &pack.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: depth.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: ir.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&infrared_view) },
             ],
         });
-        GpuDecode { project, conclude, pack, bind, pack_bind, uniform, raw, rotate, depth, ir, rotation_built: None, size, picture }
+        GpuDecode {
+            project,
+            conclude,
+            pack,
+            bind,
+            pack_bind,
+            uniform,
+            raw,
+            rotate,
+            depth,
+            ir,
+            rotation_built: None,
+            size,
+            picture,
+            infrared,
+        }
     }
 
     /// Decodes one frame; `params` from `Decoder::follow` for this frame.
@@ -323,17 +442,21 @@ fn floats(values: &[f32]) -> Vec<u8> {
 /// a sum the sampler's linear filter keeps, so `(r + g / 255) / b` in the shader is the depth averaged
 /// over the readings around, never pulled toward the 0 of a pixel without one.
 fn packed(depth: &[u16]) -> Vec<u8> {
-    depth
-        .iter()
-        .flat_map(|&mm| {
-            if mm == 0 {
-                return [0, 0, 0, 255];
-            }
-            let v = (mm as f32 / (DEPTH_RANGE_M * 1000.0) * 255.0).min(255.0);
-            let whole = v.floor();
-            [whole as u8, ((v - whole) * 255.0).round() as u8, 255, 255]
-        })
-        .collect()
+    depth.iter().flat_map(|&mm| packed_one(mm as f32 / (DEPTH_RANGE_M * 1000.0), mm != 0)).collect()
+}
+
+/// The infrared packed as the depth is, as a share of `INFRARED_RANGE`; every pixel is measured.
+fn packed_infrared(ir: &[u16]) -> Vec<u8> {
+    ir.iter().flat_map(|&value| packed_one(value as f32 / INFRARED_RANGE, true)).collect()
+}
+
+fn packed_one(share: f32, measured: bool) -> [u8; 4] {
+    if !measured {
+        return [0, 0, 0, 255];
+    }
+    let v = (share * 255.0).min(255.0);
+    let whole = v.floor();
+    [whole as u8, ((v - whole) * 255.0).round() as u8, 255, 255]
 }
 
 #[cfg(test)]

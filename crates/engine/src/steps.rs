@@ -239,10 +239,12 @@ impl Engine {
                 .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
             self.step(Step::Text(key), values);
         } else if let Some(feed) = clip.feed {
-            self.update_feed(feed);
             let defaults = feed.params();
-            let param = |i: usize| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals));
-            self.step(Step::Camera(feed), self.frame.p([param(0), param(1), param(2), param(3)]));
+            let params: Vec<f32> = (0..defaults.len().max(6))
+                .map(|i| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals)))
+                .collect();
+            self.update_feed(feed, crate::depth::mode_asked(feed, &params));
+            self.step(Step::Camera(feed), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..5]));
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
@@ -254,7 +256,7 @@ impl Engine {
                 graph = self.patch_keeping_frames(slot, graph);
             }
             if patch.nodes.iter().any(|node| node.kind == crate::CAMERA_NODE) {
-                self.update_feed(crate::Feed::Camera);
+                self.update_feed(crate::Feed::Camera, None);
             }
             if remember {
                 // a Video node follows the clip's own play state: its launch, hold and retrigger
@@ -345,7 +347,7 @@ impl Engine {
             return;
         }
         if EFFECTS[index].reads_depth() {
-            self.update_feed(crate::Feed::Depth);
+            self.update_feed(crate::Feed::Depth, None);
         }
         // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
         let mut all = [0.0; 12];

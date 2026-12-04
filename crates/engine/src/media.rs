@@ -87,13 +87,15 @@ impl Engine {
 
     /// Upload `feed`'s newest frame if this engine does not have it yet; black while there is none.
     /// A frame already on the GPU is bound instead, once: it is filled in place.
-    pub(crate) fn update_feed(&mut self, feed: crate::Feed) {
+    /// The depth camera's feeds ask for `mode` (None: whichever runs).
+    pub(crate) fn update_feed(&mut self, feed: crate::Feed, mode: Option<kinect::Mode>) {
         use crate::camera::Pixels;
-        let frame = feed.newest_frame(&self.device, &self.queue);
+        let frame = feed.newest_frame(&self.device, &self.queue, mode);
         let (serial, size) = frame.as_ref().map_or((0, (1, 1)), |frame| (frame.serial, frame.size));
         let slot = match feed {
             crate::Feed::Camera => &mut self.camera,
             crate::Feed::Depth => &mut self.depth,
+            crate::Feed::Infrared => &mut self.infrared,
         };
         if serial == slot.0 {
             return;
@@ -110,7 +112,8 @@ impl Engine {
                 return;
             }
         };
-        if (slot.1.width(), slot.1.height()) != size {
+        // a picture the depth decode fills is not this engine's to upload into
+        if (slot.1.width(), slot.1.height()) != size || !slot.1.usage().contains(wgpu::TextureUsages::COPY_DST) {
             *slot = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
         }
         slot.0 = serial;
@@ -123,6 +126,7 @@ impl Engine {
         match feed {
             crate::Feed::Camera => &self.camera_pipeline,
             crate::Feed::Depth => &self.depth_pipeline,
+            crate::Feed::Infrared => &self.infrared_pipeline,
         }
     }
 
@@ -131,6 +135,7 @@ impl Engine {
         match feed {
             crate::Feed::Camera => &self.camera.2,
             crate::Feed::Depth => &self.depth.2,
+            crate::Feed::Infrared => &self.infrared.2,
         }
     }
 
