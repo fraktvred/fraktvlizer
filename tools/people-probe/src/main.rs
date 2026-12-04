@@ -39,7 +39,7 @@ struct People {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: people-probe <model.onnx> <out-dir> (<picture>... | --live [seconds])";
+    let usage = "usage: people-probe <model.onnx> <out-dir> (<picture>... | --live [seconds] [wide | narrow])";
     let (Some(model), Some(out)) = (args.first(), args.get(1)) else { panic!("{usage}") };
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).expect("making the out folder");
@@ -51,7 +51,16 @@ fn main() {
         started.elapsed().as_secs_f32()
     );
     match args.get(2).map(String::as_str) {
-        Some("--live") => live(&mut session, &out, args.get(3).map_or(20, |s| s.parse().expect("seconds is a number"))),
+        Some("--live") => {
+            let seconds = args.get(3).map_or(20, |s| s.parse().expect("seconds is a number"));
+            // Narrow is no fisheye, nearer the photos the model learnt on, and reaches farther (0.5 to 3.9 m)
+            let mode = match args.get(4).map(String::as_str) {
+                None | Some("wide") => kinect::Mode::WfovBinned,
+                Some("narrow") => kinect::Mode::NfovUnbinned,
+                Some(other) => panic!("{other}: wide or narrow"),
+            };
+            live(&mut session, &out, seconds, mode)
+        }
         Some(_) => {
             for path in &args[2..] {
                 let picture = read(Path::new(path));
@@ -132,8 +141,7 @@ fn find(session: &mut Session, picture: &Picture) -> ort::Result<People> {
 
 /// The Kinect's infrared live through the model for `seconds`: its time a frame, and every 15th frame saved (the
 /// picture with its mask, and the infrared and depth as `grab` writes them, to run again from the files).
-fn live(session: &mut Session, out: &Path, seconds: u64) {
-    let mode = kinect::Mode::WfovBinned;
+fn live(session: &mut Session, out: &Path, seconds: u64, mode: kinect::Mode) {
     let mut device = kinect::Kinect::open(None).unwrap_or_else(|e| panic!("{e}"));
     let json = device.calibration_json().unwrap_or_else(|e| panic!("{e}"));
     let block = device.start(mode, 30).unwrap_or_else(|e| panic!("{e}"));

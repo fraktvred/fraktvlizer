@@ -33,8 +33,13 @@ On a Mac the first run compiles the model for CoreML (about 30 to 50 s, cached i
 - CoreML's ML Program format on CPU and GPU: 30 ms a frame (CPU alone 120 ms; the older CoreML format split the graph
   into 108 parts and took 170 ms; the Neural Engine 62 ms). Live with the CPU depth decode: 24 fps.
 - Colour photos: people found and cleanly separated (COCO pictures, scores 0.95 / 0.94).
-- Infrared, an empty room in the dark: nobody found, no false person (a chair under a blanket). Not yet tried
-  with people in it.
-- Open: people in the infrared, far away, at the edges of the wide mode's fisheye, under strobes and haze; how to
-  scale the infrared's brightness (now the square root against the frame's 99th percentile, which a near desk
-  takes over, so the far room comes out dark).
+- The same photos darkened to a quarter and grey: still found (0.95; 0.87 and 0.74), so it does not lean on colour.
+- Infrared, an empty room in the dark (Wide): nobody found, no false person (a chair under a blanket).
+- Infrared, Narrow (`--live 4 narrow`), one person sitting close in a dark room: found at 0.96 every frame, the mask
+  following head, shoulders and a raised hand; snapped to the depth a clean silhouette, but an arm nearer the camera
+  than `BODY_DEPTH_MM` (400 mm) from the body's middle was cut off. 33 ms a frame, 20 fps live (the CPU decode of
+  Narrow is the rest).
+- Open: several people, far away, standing, at the edges of Wide's fisheye; strobes and haze; the 30 ms with the
+  app drawing a show on the same GPU (measured on an idle one); how to scale the infrared's brightness (now the
+  square root against the frame's 99th percentile, which a near desk takes over, so the far room comes out dark);
+  the depth snap's reach.
