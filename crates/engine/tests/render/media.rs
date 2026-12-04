@@ -520,6 +520,9 @@ fn a_kinect_streams_narrow_and_infrared() {
     let narrow = show(vec![Layer { clips: vec![Some(depth)], playing: Some(0), ..Layer::new("Depth", 1) }]);
     let first = lit_within(&mut e, &narrow, 10).unwrap_or_else(|| panic!("no narrow depth picture: {:?}", engine::depth_error()));
     println!("narrow depth after {first:?}");
+    // a Wide clip shown meanwhile gets the narrow picture, and the inspector says so
+    let wide: Vec<f32> = engine::DEPTH_PARAMS.iter().map(|(_, default)| *default).collect();
+    assert_eq!(engine::depth_view_elsewhere(engine::Feed::Depth, &wide), Some("Narrow"));
     let infrared = show(vec![Layer { clips: vec![Some(Clip::infrared())], playing: Some(0), ..Layer::new("Infrared", 1) }]);
     let lit = lit_within(&mut e, &infrared, 10).unwrap_or_else(|| panic!("no infrared picture: {:?}", engine::depth_error()));
     println!("infrared after {lit:?}");

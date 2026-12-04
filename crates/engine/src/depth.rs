@@ -72,6 +72,14 @@ pub(crate) fn mode_asked(feed: crate::Feed, params: &[f32]) -> Option<Mode> {
     Some(if params.get(view).is_some_and(|v| *v >= 0.5) { NARROW } else { WIDE })
 }
 
+/// The view the depth camera runs in ("Wide" or "Narrow") when it is not the one a clip of `feed` with
+/// `params` asks for: the Kinect sends one view at a time, and Narrow wins while any layer plays a Narrow
+/// clip (`State::wanted_mode`). None while it runs the clip's own view, or not at all.
+pub fn depth_view_elsewhere(feed: crate::Feed, params: &[f32]) -> Option<&'static str> {
+    let running = crate::lock(&STATE).streaming?;
+    (mode_asked(feed, params)? != running).then_some(if running == NARROW { VIEWS[1] } else { VIEWS[0] })
+}
+
 const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 
@@ -91,6 +99,8 @@ struct State {
     colours_wanted: Option<Instant>,
     /// The newest cloud (`cloud.rs`) and the frame's serial it was built from.
     cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
+    /// The mode the stream runs in, while it does.
+    streaming: Option<Mode>,
 }
 
 impl State {
@@ -213,7 +223,7 @@ fn stream(device: wgpu::Device, queue: wgpu::Queue) -> bool {
 
 fn ended(result: Result<(), String>) {
     let mut state = crate::lock(&STATE);
-    (state.running, state.depth, state.infrared, state.cloud) = (false, None, None, None);
+    (state.running, state.depth, state.infrared, state.cloud, state.streaming) = (false, None, None, None, None);
     if let Err(error) = result {
         (state.failed, state.error) = (Some(Instant::now()), Some(error));
     }
@@ -244,6 +254,7 @@ fn stream_mode(
     let mut decoder = kinect::Decoder::new(mode, &block, json).map_err(|e| format!("The depth camera's calibration: {e}"))?;
     let mut gpu = decoder.gpu_tables().map(|tables| GpuDecode::new(device, queue, &tables));
     crate::trail::note(format!("kinect: streaming {mode:?}, decoded on the {}", if gpu.is_some() { "GPU" } else { "CPU" }));
+    crate::lock(&STATE).streaming = Some(mode);
     let (width, height) = mode.size();
     let size = (width as u32, height as u32);
     // the colour camera's lens for the size of the pictures it sends (`colour_of`)

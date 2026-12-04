@@ -277,9 +277,18 @@ impl App {
             match (feed.error(), feed) {
                 (Some(error), _) => crate::widgets::note(ui, &error),
                 (None, engine::Feed::Camera) => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
-                (None, engine::Feed::Depth | engine::Feed::Infrared) => {
-                    crate::widgets::note(ui, "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m.")
-                }
+                (None, engine::Feed::Depth | engine::Feed::Infrared) => crate::widgets::note(
+                    ui,
+                    "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. It sends one View at a \
+                     time: while any layer plays a Narrow clip, every Kinect clip shows Narrow.",
+                ),
+            }
+            // the rule above, when it bites this clip (a Wide one shown Narrow; the other way round lasts only while the
+            // stream switches): say so in the warning colour, as other things that are not what the show asks
+            let values: Vec<f32> = clip.params.iter().map(|param| param.value).collect();
+            if engine::depth_view_elsewhere(feed, &values) == Some("Narrow") {
+                let text = "Showing Narrow: another layer plays a Narrow clip, and the Kinect sends one View at a time.";
+                ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
             }
         }
         if let Some((column, clip)) = layer
