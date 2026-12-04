@@ -35,6 +35,7 @@ mod mac {
         if source.exists() {
             a_source_draws_without_input(&gpu, &source);
         }
+        a_picture_shows_the_plugin_once_it_answered(&gpu, &bundle);
         a_clip_plays_the_plugin_and_a_missing_one_says_so(gpu, &bundle);
         println!("ffgl: all passed");
     }
@@ -88,6 +89,88 @@ mod mac {
         assert!(problems.len() == 1 && problems[0].file == "Nope.bundle" && problems[0].why.contains("no plugin folder"), "{problems:?}");
         // the plugin that played is dropped with its helper once no clip draws it
         println!("ffgl: a missing plugin says so: {}", problems[0].why);
+    }
+
+    /// A thumbnails engine (`plugins_in_pictures`) draws a picture through its plugin beside one
+    /// without, in one batch, over Gradient (red and blue follow x, green y): not drawn until the
+    /// plugin first answered, then lifted in red as on the output, upright and in its own cell (its
+    /// green and blue are the plain picture's, quarter by quarter); an edit keeps it drawn but
+    /// behind until the answer is the new clip's. An engine leaving plugins out draws it as it is.
+    fn a_picture_shows_the_plugin_once_it_answered(gpu: &engine::Gpu, bundle: &Path) {
+        use engine::{Clip, Effect, Param, ffgl};
+        type Quarters = [[[i32; 3]; 4]; 2];
+        let found = ffgl::scan(&[bundle.parent().unwrap().to_path_buf()], &[]);
+        let plugin = found.iter().find(|found| found.path == bundle).expect("the scan finds the plugin");
+        let info = plugin.info.clone().expect("the plugin loads in the scan");
+        ffgl::set_found(found.clone());
+        let plain = Clip::new("Gradient");
+        let with = |brightness: f32| Clip {
+            effects: vec![Effect {
+                params: vec![Param::new(brightness), Param::new(0.5), Param::new(0.5)],
+                ..ffgl::effect(&plugin.file(), &info)
+            }],
+            ..plain.clone()
+        };
+        let atlas = engine::preview_texture(&gpu.device, (128, 72));
+        let view = atlas.create_view(&Default::default());
+        // a batch of `clip` in cell 0 and the plain clip in cell 1: whether `clip` was drawn, and each cell's
+        // quarters' middles as [r, g, b]
+        let batch = |engine: &mut engine::Engine, clip: &Clip| -> (bool, Quarters) {
+            let pictures = [(clip, (0, 0), 0), (&plain, (0, 1), 1)];
+            let drawn = engine.render_pictures(&pictures, 1.0, &engine::Signals::default(), &view, 2, (64, 36));
+            assert!(drawn[1], "the plain picture is drawn");
+            let pixels = bytes(gpu, &atlas, 4);
+            let at = |cell: usize, quarter: usize| {
+                let (x, y) = (cell * 64 + 16 + 32 * (quarter % 2), 9 + 18 * (quarter / 2));
+                let i = (y * 128 + x) * 4;
+                [pixels[i] as i32, pixels[i + 1] as i32, pixels[i + 2] as i32]
+            };
+            (drawn[0], [0, 1].map(|cell| [0, 1, 2, 3].map(|quarter| at(cell, quarter))))
+        };
+        let alike = |a: [i32; 3], b: [i32; 3], channels: &[usize]| channels.iter().all(|c| (a[*c] - b[*c]).abs() <= 3);
+
+        let mut without = engine::Engine::new(gpu.device.clone(), gpu.queue.clone(), 64, 36);
+        let (drawn, cells) = batch(&mut without, &with(0.75));
+        assert!(drawn);
+        assert!(
+            (0..4).all(|q| alike(cells[0][q], cells[1][q], &[0, 1, 2])),
+            "an engine leaving plugins out draws the clip as it is: {cells:?}"
+        );
+        let plain_cell = cells[1];
+        assert!((plain_cell[0][1] - plain_cell[2][1]).abs() > 10, "green changes top to bottom: {plain_cell:?}");
+        assert!((plain_cell[0][2] - plain_cell[1][2]).abs() > 10, "blue changes left to right: {plain_cell:?}");
+
+        let mut thumbnails = engine::Engine::new(gpu.device.clone(), gpu.queue.clone(), 64, 36);
+        thumbnails.plugins_in_pictures = true;
+        let start = Instant::now();
+        let (mut drawn, mut cells, mut batches) = (false, cells, 0);
+        while !drawn && start.elapsed() < Duration::from_secs(5) {
+            (drawn, cells) = batch(&mut thumbnails, &with(0.75));
+            batches += 1;
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(drawn, "the picture was never reported drawn");
+        for q in 0..4 {
+            assert!(alike(cells[0][q], cells[1][q], &[1, 2]), "quarter {q}: green and blue moved, {cells:?}");
+            assert!(cells[0][q][0] >= (cells[1][q][0] + 100).min(250), "quarter {q}: red not lifted, {cells:?}");
+        }
+        println!("ffgl: a picture shows the plugin, upright in its cell, after {batches} batches");
+
+        // an edit: drawn every batch, behind until the plugin's answer is the new clip's (red as the plain picture's)
+        let (mut behind_for, start) = (0, Instant::now());
+        loop {
+            let (drawn, cells) = batch(&mut thumbnails, &with(0.5));
+            assert!(drawn, "an edited picture keeps its cell");
+            if !thumbnails.picture_behind((0, 0)) {
+                assert!((0..4).all(|q| alike(cells[0][q], cells[1][q], &[0, 1, 2])), "no longer behind, yet {cells:?}");
+                break;
+            }
+            behind_for += 1;
+            assert!(start.elapsed() < Duration::from_secs(5), "the edited picture stayed behind");
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(behind_for > 0, "the first batch after an edit shows the answer of the clip before it");
+        println!("ffgl: an edited picture stays drawn, behind for {behind_for} batches");
     }
 
     /// The SDK's Gradients example, beside the effect: a source, given no picture, draws one.
@@ -293,8 +376,14 @@ mod mac {
     }
 
     fn read(gpu: &engine::Gpu, texture: &wgpu::Texture) -> Vec<[f32; 4]> {
+        let bytes = bytes(gpu, texture, 8);
+        bytes.as_chunks::<8>().0.iter().map(|p| std::array::from_fn(|c| from_half(u16::from_le_bytes([p[c * 2], p[c * 2 + 1]])))).collect()
+    }
+
+    /// The bytes of `texture`, `per_pixel` a pixel, row after row.
+    fn bytes(gpu: &engine::Gpu, texture: &wgpu::Texture, per_pixel: u32) -> Vec<u8> {
         let size = texture.size();
-        let bytes_per_row = size.width * 8;
+        let bytes_per_row = size.width * per_pixel;
         assert_eq!(bytes_per_row % 256, 0, "rows must be whole 256-byte steps");
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ffgl test read"),
@@ -314,8 +403,7 @@ mod mac {
         gpu.queue.submit([encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map"));
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU");
-        let mapped = buffer.slice(..).get_mapped_range().expect("mapped");
-        mapped.as_chunks::<8>().0.iter().map(|p| std::array::from_fn(|c| from_half(u16::from_le_bytes([p[c * 2], p[c * 2 + 1]])))).collect()
+        buffer.slice(..).get_mapped_range().expect("mapped").to_vec()
     }
 
     /// Whether `pixels` show `want`'s top and bottom halves where they should.

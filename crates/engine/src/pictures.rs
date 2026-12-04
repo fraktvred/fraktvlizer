@@ -26,6 +26,10 @@ impl Engine {
     ) -> Vec<bool> {
         self.drop_old_patches();
         self.drop_old_texts();
+        if self.plugins_in_pictures {
+            self.tend_picture_plugins();
+        }
+        self.pictures_behind.clear();
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         self.values.clear();
         self.steps.clear();
@@ -36,6 +40,8 @@ impl Engine {
         let mut drawn = Vec::new();
         for (clip, slot, cell) in pictures {
             let first = self.values.len();
+            let has_plugin = self.plugins_in_pictures && clip.effects.iter().any(|effect| ffgl::parse(&effect.kind).is_some());
+            self.picture_fingerprint = if has_plugin { plugins::fingerprint(clip) } else { 0 };
             let draws = clip.video.is_none() && !clip.fx && self.clip_steps(clip, *slot, None, Base::Comp, false, signals, &mut Vec::new());
             let mut steps: Vec<Step> = self.steps.drain(..).map(|(step, _)| step).collect();
             // a patch whose passes are still building is never drawn as one shader, where its sampling nodes multiply
@@ -53,7 +59,17 @@ impl Engine {
                 }
             }
             let draws = draws && !waits;
-            drawn.push(draws);
+            // drawn all the same, so its plugins get the picture, but asked for again until they first answer
+            let shown = steps.iter().all(|step| !matches!(step, Step::Plugin(key) if !self.plugin_shown(key)));
+            drawn.push(draws && shown);
+            if has_plugin {
+                let plugged = steps.iter().filter(|step| matches!(step, Step::Plugin(_))).count();
+                let wanted = clip.effects.iter().filter(|effect| effect.enabled && ffgl::parse(&effect.kind).is_some()).count();
+                let behind = steps.iter().any(|step| matches!(step, Step::Plugin(key) if self.plugin_behind(key)));
+                if plugged < wanted || behind {
+                    self.pictures_behind.insert(*slot);
+                }
+            }
             if draws {
                 plans.push((*cell, steps, first, *slot));
             }
@@ -92,12 +108,15 @@ impl Engine {
                     |step| matches!(step, Step::Effect(effect, _) if EFFECTS[*effect].memory() != Memory::None || trace::is_trace(*effect)),
                 );
                 let half = self.objects_at_half && matches!(steps.first(), Some(Step::Object(_))) && !keeps_frames;
+                // an FFGL helper takes the whole cell and gives back a picture of the engine's size, which
+                // the scaling pass's values must read whole too: such a picture draws at full size throughout
+                let plugin = steps.iter().any(|step| matches!(step, Step::Plugin(_)));
                 (0..steps.len())
                     .map(|level| {
                         let keeps_input = matches!(steps.get(level + 1), Some(Step::Effect(effect, _))
                             if matches!(EFFECTS[*effect].memory(), Memory::Input));
                         let scale = self.step_scale(&steps[level], None);
-                        if keeps_input {
+                        if keeps_input || plugin {
                             1.0
                         } else if half {
                             scale.min(0.5)
@@ -172,6 +191,14 @@ impl Engine {
                             phosphors[index] = self.feed_trace(&mut encoder, key, &offset(first + level), &textures[1 - level % 2].1, None);
                         }
                     }
+                    // an FFGL step's cell goes to its helper before the pass, which shows the helper's newest picture
+                    let mut plugged: Vec<Option<wgpu::BindGroup>> = vec![None; plans.len()];
+                    for (index, (_, steps, _, _)) in plans.iter().enumerate() {
+                        if let Some(Step::Plugin(key)) = steps.get(level) {
+                            plugged[index] =
+                                self.encode_picture_plugin(&mut encoder, key, &textures[1 - level % 2].1, &offset(scaling + index));
+                        }
+                    }
                     let slot = self
                         .timing
                         .as_mut()
@@ -181,6 +208,24 @@ impl Engine {
                     let mut pass =
                         begin_with(&mut encoder, &textures[level % 2].0, (level < 2).then_some(wgpu::Color::TRANSPARENT), writes);
                     for (index, (_, steps, first, _)) in plans.iter().enumerate() {
+                        if let Some(Step::Plugin(_)) = steps.get(level) {
+                            let (x, y) = ((index as u32 % side) as f32 * width, (index as u32 / side) as f32 * height);
+                            pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                            match &plugged[index] {
+                                Some(shown) => {
+                                    pass.set_pipeline(&self.three.keep);
+                                    pass.set_bind_group(0, shown, &[]);
+                                }
+                                // nothing from the plugin yet, or it stopped: the cell as it was
+                                None => {
+                                    pass.set_pipeline(&self.picture_cell_pipeline);
+                                    pass.set_bind_group(0, &self.uniform.1, &offset(scaling + index));
+                                    pass.set_bind_group(1, &textures[1 - level % 2].1, &[]);
+                                }
+                            }
+                            pass.draw(0..3, 0..1);
+                            continue;
+                        }
                         let (pipeline, source, frames) = match steps.get(level) {
                             Some(Step::Generator(generator, Some(key))) => {
                                 (self.pipelines.get(Key::Generator(*generator)), None, Some(self.memory_bind(key)))

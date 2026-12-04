@@ -4,14 +4,39 @@
 //! layer so far into the helper's input and shows its newest output; until the plugin has drawn
 //! one, or once it stopped, the layer passes through as it was.
 //!
-//! Plugins run in the show alone: pictures (thumbnails, Jam's tiles, looks) leave them out
-//! (shortcut: a helper per picture would be many; Jam offers plugins since 2026-12-04, so a tile
-//! adding one shows the look without it, named only in its label: give the pictures thread a
-//! helper per plugin file next, before FFGL sources, whose thumbnails would be black).
+//! The thumbnails engine (`Engine::plugins_in_pictures`) runs them too, so Jam's tiles show what a
+//! plugin does: a helper per picture slot and place, as on the output, its output a batch or two
+//! behind. A picture whose plugin has not answered at all is reported not drawn, so it is asked for
+//! again (`plugin_shown`); one showing the answer for an earlier clip (an edit, a Morph) is drawn,
+//! but `picture_behind`, so a still is drawn again until it shows its own clip. At most
+//! `PICTURE_HELPERS` run there at once; a picture past them is drawn without its plugin and behind
+//! until a helper is free (one no picture drew is dropped after `PICTURE_SWEEP`). Never Try again
+//! or the status bar's problems: those are the output's. The looks thread and the 3D view leave
+//! plugins out (shortcut: Jam's profile learns from looks measured without their plugins; give the
+//! looks thread helpers if plugin tiles are judged wrongly).
 use super::*;
+use std::hash::{Hash, Hasher};
 
 /// An FFGL effect's place: its chain and its place there.
 pub(crate) type PluginKey = (Chain, usize);
+
+/// The most helpers a pictures engine keeps: two Jam rounds' tiles each with a plugin, and a few
+/// thumbnails (a guess; each is a process with an OpenGL context).
+const PICTURE_HELPERS: usize = 20;
+/// A pictures engine drops the helpers no picture drew within this long: a batch holds only some
+/// pictures, so it can't sweep after each.
+const PICTURE_SWEEP: std::time::Duration = std::time::Duration::from_secs(5);
+/// Frames that may be with a helper when its picture's clip changes (one copied, one away), so the
+/// output after them is the new clip's.
+const IN_FLIGHT: u64 = 2;
+
+/// What a picture is, so its plugins' slots tell when the clip changed (a still thumbnail is drawn
+/// once more after an edit, and must not keep the plugin's picture of the clip before).
+pub(crate) fn fingerprint(clip: &Clip) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{clip:?}").hash(&mut hasher);
+    hasher.finish()
+}
 
 /// One FFGL effect playing, and its helper.
 pub(crate) struct Slot {
@@ -25,6 +50,10 @@ pub(crate) struct Slot {
     time: (f64, f32, f32),
     /// The layer was drawn into the helper's input: `copied` is owed once it is submitted.
     owed: bool,
+    /// In a pictures engine: the picture last drawn (`fingerprint`), and the frames the helper must
+    /// have finished before its output shows that picture.
+    fingerprint: u64,
+    ready_at: u64,
 }
 
 enum State {
@@ -54,7 +83,46 @@ impl Slot {
             #[cfg(not(target_os = "macos"))]
             Some(_) => State::Failed("FFGL plugins do not run on this system yet".into()),
         };
-        Slot { file: file.to_string(), state, generation, values: Vec::new(), time: (0.0, 0.0, 0.0), owed: false }
+        Slot {
+            file: file.to_string(),
+            state,
+            generation,
+            values: Vec::new(),
+            time: (0.0, 0.0, 0.0),
+            owed: false,
+            fingerprint: 0,
+            ready_at: 0,
+        }
+    }
+
+    /// Frames the plugin has finished.
+    fn finished(&self) -> u64 {
+        match &self.state {
+            #[cfg(target_os = "macos")]
+            State::Running(helper) => helper.finished,
+            _ => 0,
+        }
+    }
+
+    /// Whether a picture through this slot shows anything of the plugin's: an answer, for this clip
+    /// or one before it, or, once it can't give one, the picture passed through.
+    fn shown(&self) -> bool {
+        match &self.state {
+            State::Failed(_) => true,
+            #[cfg(target_os = "macos")]
+            State::Starting(_) => false,
+            #[cfg(target_os = "macos")]
+            State::Running(helper) => helper.health() != &ffgl::Health::Running || helper.output().is_some(),
+        }
+    }
+
+    /// Whether the answer shown is still of a clip before this one (`ready_at`).
+    fn behind(&self) -> bool {
+        match &self.state {
+            #[cfg(target_os = "macos")]
+            State::Running(helper) => helper.health() == &ffgl::Health::Running && helper.finished < self.ready_at,
+            _ => false,
+        }
     }
 
     /// Why it draws nothing, if it is not starting or running.
@@ -73,9 +141,13 @@ impl Slot {
 }
 
 impl Engine {
-    /// The step of the FFGL effect `effect` (in the file `file`) at `at`; none without `at` (a picture).
+    /// The step of the FFGL effect `effect` (in the file `file`) at `at`; none without `at` (a picture
+    /// in an engine that leaves plugins out), nor for a picture past `PICTURE_HELPERS`.
     pub(crate) fn plugin_step(&mut self, effect: &Effect, file: &str, at: Option<(Chain, usize)>, signals: &Signals) {
         let Some(key) = at else { return };
+        if self.plugins_in_pictures && !self.plugins.contains_key(&key) && self.plugins.len() >= PICTURE_HELPERS {
+            return;
+        }
         self.plugins.mark(&key);
         let slot = self.plugins.entry(key).or_insert_with(|| Slot::start(file));
         if slot.file != file {
@@ -83,14 +155,49 @@ impl Engine {
         }
         slot.values = effect.params.iter().map(|param| param.at(signals)).collect();
         slot.time = (f64::from(signals.seconds), signals.bpm, (signals.beat / crate::beats_per_bar()).rem_euclid(1.0));
+        if self.plugins_in_pictures && slot.fingerprint != self.picture_fingerprint {
+            slot.fingerprint = self.picture_fingerprint;
+            slot.ready_at = slot.finished() + IN_FLIGHT + 1;
+        }
         let frame = self.frame;
         self.step(Step::Plugin(key), frame);
+    }
+
+    /// Whether the picture's plugin at `key` shows anything of the plugin's yet (`Slot::shown`); a
+    /// picture past the helpers (no slot) is drawn without it, and `plugin_behind`.
+    pub(crate) fn plugin_shown(&self, key: &PluginKey) -> bool {
+        self.plugins.get(key).is_none_or(Slot::shown)
+    }
+
+    /// Whether the picture's plugin at `key` shows an earlier clip, or none for want of a helper:
+    /// the picture is kept, but not as a still that is done (`Engine::picture_behind`).
+    pub(crate) fn plugin_behind(&self, key: &PluginKey) -> bool {
+        self.plugins.get(key).is_none_or(Slot::behind)
+    }
+
+    /// Whether the last batch drew the picture of `slot` with a plugin's answer of an earlier clip,
+    /// or without a plugin for want of a helper: show it, but draw it again, as a still too.
+    pub fn picture_behind(&self, slot: (usize, usize)) -> bool {
+        self.pictures_behind.contains(&slot)
+    }
+
+    /// Before a batch of pictures: what the helpers answered, a scan's news, and, every
+    /// `PICTURE_SWEEP`, the helpers no picture drew since dropped.
+    pub(crate) fn tend_picture_plugins(&mut self) {
+        self.poll_plugin_slots(&[]);
+        if self.plugins_swept.elapsed() > PICTURE_SWEEP {
+            self.plugins.sweep();
+            self.plugins_swept = Instant::now();
+        }
     }
 
     /// Before a frame is planned: start again what was asked to (Try again) or what a new scan may
     /// have found, take in helpers that started, and what each helper answered.
     pub(crate) fn poll_plugins(&mut self) {
-        let retries = ffgl::take_retries();
+        self.poll_plugin_slots(&ffgl::take_retries());
+    }
+
+    fn poll_plugin_slots(&mut self, retries: &[String]) {
         let generation = ffgl::generation();
         for slot in self.plugins.values_mut() {
             let missing = matches!(slot.state, State::Failed(_)) && slot.generation != generation;
@@ -143,6 +250,28 @@ impl Engine {
         drawing.set_pipeline(&self.three.keep);
         drawing.set_bind_group(0, shown.as_ref().unwrap_or_else(|| self.bind_at(from)), &[]);
         drawing.draw(0..3, 0..1);
+    }
+
+    /// A picture's plugin step at `key` (`render_pictures`): its cell of `read` (the cell the values at
+    /// `offset` name, the whole cell, as a plugin picture draws at full size) into the helper's input
+    /// when it takes a frame, and the newest output to show; None while there is none, to pass the
+    /// cell on as it is.
+    pub(crate) fn encode_picture_plugin(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        key: &PluginKey,
+        read: &wgpu::BindGroup,
+        offset: &[u32],
+    ) -> Option<wgpu::BindGroup> {
+        let (input, output) = self.plugin_views(key);
+        if let Some(input) = &input {
+            let mut drawing = begin_over(encoder, input, None);
+            drawing.set_pipeline(&self.picture_cell_pipeline);
+            drawing.set_bind_group(0, &self.uniform.1, offset);
+            drawing.set_bind_group(1, read, &[]);
+            drawing.draw(0..3, 0..1);
+        }
+        output.map(|view| blit_bind(&self.device, &self.blit_bind_layout, &view, &self.sampler))
     }
 
     /// The helper's input to draw this frame into (when it can take one) and its newest output.

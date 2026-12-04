@@ -320,7 +320,9 @@ impl Engine {
         }
         // a 3D source's Post rows: effects on the drawn object, before the clip's own
         // a Scope trace keeps its pen per slot in pictures too, so a Jam tile draws what the output will
-        let keeps = |effect: &Effect| remember || effect.kind == trace::NAME;
+        // and an FFGL effect gets its helper there in the thumbnails engine (`plugins.rs`)
+        let plugins = self.plugins_in_pictures;
+        let keeps = |effect: &Effect| remember || effect.kind == trace::NAME || plugins && ffgl::parse(&effect.kind).is_some();
         for (child, effect) in clip.object.map(|id| self.post_effects(id)).unwrap_or_default() {
             let at = keeps(&effect).then_some((Chain::Clip(slot.0, slot.1), POST_PLACE + child as usize));
             self.object_effect_step(&effect, at, signals, true);
