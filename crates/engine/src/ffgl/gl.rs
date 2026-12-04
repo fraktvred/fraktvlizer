@@ -1,20 +1,24 @@
-//! The helper's OpenGL: a 4.1 core context (CGL), what FFGL 2 plugins are written against, and the
-//! few calls the helper itself makes. OpenGL binds an IOSurface only as a rectangle texture while
-//! plugins sample `sampler2D`, so the input is blitted into a 2D texture and the plugin draws into
-//! a 2D one that is blitted back; both blits flip, as Metal's rows run top down and OpenGL's
-//! bottom up (the spike, 2026-12-03, checked the plugin sees the picture upright).
+//! The helper's OpenGL: the few calls the helper itself makes, on the context plugins draw with.
+//! On macOS that is a 4.1 core context (CGL), what FFGL 2 plugins are written against, and OpenGL
+//! binds an IOSurface only as a rectangle texture; on Windows a compatibility context (`wgl.rs`) and
+//! the shared pictures are 2D textures over memory Vulkan exported (`Target::memory`). Plugins sample
+//! `sampler2D`, so the input is blitted into a 2D texture and the plugin draws into a 2D one that is
+//! blitted back; both blits flip, as Metal's and Vulkan's rows run top down and OpenGL's bottom up
+//! (the spike, 2026-12-03, checked the plugin sees the picture upright).
+#[cfg(target_os = "macos")]
 use objc2_io_surface::IOSurfaceRef;
 use std::ffi::c_void;
 
 pub(super) type GLenum = u32;
 pub(super) type GLuint = u32;
-type GLint = i32;
-type GLsizei = i32;
+pub(super) type GLint = i32;
+pub(super) type GLsizei = i32;
 
-const GL_TEXTURE_2D: GLenum = 0x0DE1;
+pub(super) const GL_TEXTURE_2D: GLenum = 0x0DE1;
+#[cfg(target_os = "macos")]
 const GL_TEXTURE_RECTANGLE: GLenum = 0x84F5;
 const GL_RGBA: GLenum = 0x1908;
-const GL_RGBA16F: GLenum = 0x881A;
+pub(super) const GL_RGBA16F: GLenum = 0x881A;
 const GL_HALF_FLOAT: GLenum = 0x140B;
 const GL_TEXTURE_MIN_FILTER: GLenum = 0x2801;
 const GL_TEXTURE_MAG_FILTER: GLenum = 0x2800;
@@ -27,27 +31,56 @@ const GL_COLOR_ATTACHMENT0: GLenum = 0x8CE0;
 const GL_FRAMEBUFFER_COMPLETE: GLenum = 0x8CD5;
 pub(super) const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 
-const CGL_ACCELERATED: i32 = 73;
-const CGL_OPENGL_PROFILE: i32 = 99;
-const CGL_GL4_CORE: i32 = 0x4100;
+/// Declares OpenGL functions once for both systems: linked from the OpenGL framework on macOS; on
+/// Windows, where opengl32.dll exports only OpenGL 1.1, each is a pointer `load` asks the context for
+/// (one `load` per use of the macro, so a second list goes in a module of its own).
+macro_rules! gl_functions {
+    ($($(#[$meta:meta])* $vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)*) => {
+        #[cfg(target_os = "macos")]
+        #[link(name = "OpenGL", kind = "framework")]
+        unsafe extern "C" {
+            $($(#[$meta])* $vis fn $name($($arg: $ty),*) $(-> $ret)?;)*
+        }
 
-#[link(name = "OpenGL", kind = "framework")]
-unsafe extern "C" {
-    fn CGLChoosePixelFormat(attributes: *const i32, format: *mut *mut c_void, count: *mut i32) -> i32;
-    fn CGLCreateContext(format: *mut c_void, share: *mut c_void, context: *mut *mut c_void) -> i32;
-    fn CGLDestroyPixelFormat(format: *mut c_void) -> i32;
-    fn CGLSetCurrentContext(context: *mut c_void) -> i32;
-    fn CGLTexImageIOSurface2D(
-        context: *mut c_void,
-        target: GLenum,
-        internal_format: GLenum,
-        width: GLsizei,
-        height: GLsizei,
-        format: GLenum,
-        kind: GLenum,
-        surface: *const c_void,
-        plane: u32,
-    ) -> i32;
+        #[cfg(windows)]
+        #[allow(non_upper_case_globals)]
+        mod loaded {
+            $(pub(super) static $name: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);)*
+        }
+
+        /// Finds every function of the list with `find` (null for one the context lacks).
+        #[cfg(windows)]
+        pub(super) fn load(find: &dyn Fn(&std::ffi::CStr) -> usize) -> Result<(), String> {
+            $(
+                let name = concat!(stringify!($name), "\0");
+                let at = std::ffi::CStr::from_bytes_with_nul(name.as_bytes()).map_or(0, find);
+                if at == 0 {
+                    return Err(format!("this computer's OpenGL has no {}", stringify!($name)));
+                }
+                loaded::$name.store(at, std::sync::atomic::Ordering::Relaxed);
+            )*
+            Ok(())
+        }
+
+        $(
+            #[cfg(windows)]
+            #[allow(non_snake_case)]
+            $(#[$meta])*
+            $vis unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
+                let at = loaded::$name.load(std::sync::atomic::Ordering::Relaxed);
+                // SAFETY: `load` stored OpenGL's own pointer for this name, which has this signature,
+                // before the helper calls any of these (the helper ends when `load` fails)
+                let function = unsafe { std::mem::transmute::<usize, unsafe extern "system" fn($($ty),*) $(-> $ret)?>(at) };
+                // SAFETY: as the caller promises for the OpenGL call
+                unsafe { function($($arg),*) }
+            }
+        )*
+    };
+}
+#[cfg(windows)]
+pub(super) use gl_functions;
+
+gl_functions! {
     fn glGetError() -> GLenum;
     fn glGenTextures(count: GLsizei, textures: *mut GLuint);
     fn glDeleteTextures(count: GLsizei, textures: *const GLuint);
@@ -89,7 +122,35 @@ unsafe extern "C" {
     pub(super) fn glFinish();
 }
 
+#[cfg(target_os = "macos")]
+const CGL_ACCELERATED: i32 = 73;
+#[cfg(target_os = "macos")]
+const CGL_OPENGL_PROFILE: i32 = 99;
+#[cfg(target_os = "macos")]
+const CGL_GL4_CORE: i32 = 0x4100;
+
+#[cfg(target_os = "macos")]
+#[link(name = "OpenGL", kind = "framework")]
+unsafe extern "C" {
+    fn CGLChoosePixelFormat(attributes: *const i32, format: *mut *mut c_void, count: *mut i32) -> i32;
+    fn CGLCreateContext(format: *mut c_void, share: *mut c_void, context: *mut *mut c_void) -> i32;
+    fn CGLDestroyPixelFormat(format: *mut c_void) -> i32;
+    fn CGLSetCurrentContext(context: *mut c_void) -> i32;
+    fn CGLTexImageIOSurface2D(
+        context: *mut c_void,
+        target: GLenum,
+        internal_format: GLenum,
+        width: GLsizei,
+        height: GLsizei,
+        format: GLenum,
+        kind: GLenum,
+        surface: *const c_void,
+        plane: u32,
+    ) -> i32;
+}
+
 /// Makes an OpenGL 4.1 core context current on this thread, for the rest of the process.
+#[cfg(target_os = "macos")]
 pub(super) fn make_context() -> Result<*mut c_void, String> {
     let attributes = [CGL_ACCELERATED, CGL_OPENGL_PROFILE, CGL_GL4_CORE, 0];
     let (mut format, mut count, mut context) = (std::ptr::null_mut(), 0, std::ptr::null_mut());
@@ -132,7 +193,7 @@ pub(super) struct Target {
 }
 
 impl Target {
-    fn onto(target: GLenum, texture: GLuint) -> Result<Target, String> {
+    pub(super) fn onto(target: GLenum, texture: GLuint) -> Result<Target, String> {
         let mut framebuffer = 0;
         // SAFETY: a context is current and `texture` is one of its textures
         let status = unsafe {
@@ -167,7 +228,27 @@ impl Target {
         Target::onto(GL_TEXTURE_2D, texture)
     }
 
+    /// A new texture name, bound as a 2D texture, for `wgl.rs` to give storage.
+    #[cfg(windows)]
+    pub(super) fn new_texture() -> GLuint {
+        let mut texture = 0;
+        // SAFETY: a context is current
+        unsafe {
+            glGenTextures(1, &mut texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+        }
+        texture
+    }
+
+    /// Unbinds the 2D texture `new_texture` bound.
+    #[cfg(windows)]
+    pub(super) fn unbind_texture() {
+        // SAFETY: a context is current
+        unsafe { glBindTexture(GL_TEXTURE_2D, 0) };
+    }
+
     /// The IOSurface `surface` (RGBA half floats, `width` × `height`) as a rectangle texture.
+    #[cfg(target_os = "macos")]
     pub(super) fn surface(context: *mut c_void, surface: &IOSurfaceRef, width: u32, height: u32) -> Result<Target, String> {
         let mut texture = 0;
         // SAFETY: `context` is current; the surface holds width × height RGBA half floats and outlives

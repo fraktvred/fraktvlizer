@@ -1,23 +1,29 @@
-//! An FFGL plugin in its helper process on wgpu's frames (macOS): the picture comes back drawn by
-//! the plugin, upright and of the frame it was sent with; the render side never waits; a slow or
-//! crashing plugin is stopped while the app goes on. The test binary is its own helper
+//! An FFGL plugin in its helper process on wgpu's frames (macOS, Windows): the picture comes back
+//! drawn by the plugin, upright and of the frame it was sent with; the render side never waits; a
+//! slow or crashing plugin is stopped while the app goes on. The test binary is its own helper
 //! (`serve_if_asked`), as the app is.
 //!
 //! Needs a built plugin, so it passes without one: `FRAKTVLIZER_FFGL=<path>/AddSubtract.bundle cargo
 //! test --release -p engine --test ffgl`, the bundle built from the FFGL SDK's examples
-//! (github.com/resolume/ffgl, `build/osx`). `FRAKTVLIZER_FFGL_SIZE=3840x2160` sets the timed size.
+//! (github.com/resolume/ffgl, `build/osx`); on Windows `AddSubtract.dll`, built from `build/windows`
+//! (each `.vcxproj` with MSBuild, `/p:Configuration=Release /p:Platform=x64`). The SDK's Gradients
+//! source beside it (`Gradients.bundle`, or `Gradient.dll` as Windows names it) is tested too.
+//! `FRAKTVLIZER_FFGL_SIZE=3840x2160` sets the timed size.
 
 fn main() {
     engine::ffgl::serve_if_asked();
-    #[cfg(target_os = "macos")]
-    mac::run();
+    #[cfg(any(target_os = "macos", windows))]
+    with_a_plugin::run();
 }
 
-#[cfg(target_os = "macos")]
-mod mac {
+#[cfg(any(target_os = "macos", windows))]
+mod with_a_plugin {
     use engine::ffgl::{Health, Helper, ParamKind};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
+
+    /// A plugin file's extension here.
+    const EXTENSION: &str = if cfg!(windows) { "dll" } else { "bundle" };
 
     pub fn run() {
         let Some(bundle) = std::env::var_os("FRAKTVLIZER_FFGL").map(PathBuf::from) else {
@@ -27,10 +33,11 @@ mod mac {
         let gpu = engine::Gpu::open();
         a_missing_plugin_is_refused_with_why();
         // the SDK's Gradients example beside the effect, first: the timing checks below are the ones a busy machine trips
-        let source = bundle.with_file_name("Gradients.bundle");
-        if source.exists() {
-            a_source_draws_without_input(&gpu, &source);
-            a_clip_plays_a_source(&gpu, &source);
+        let sources = ["Gradients", "Gradient"].map(|name| bundle.with_file_name(format!("{name}.{EXTENSION}")));
+        if let Some(source) = sources.iter().find(|source| source.exists()) {
+            let source = source.as_path();
+            a_source_draws_without_input(&gpu, source);
+            a_clip_plays_a_source(&gpu, source);
         }
         the_plugin_draws_each_picture_upright(&gpu, &bundle);
         the_render_side_never_waits(&gpu, &bundle);

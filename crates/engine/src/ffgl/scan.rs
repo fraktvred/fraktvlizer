@@ -6,7 +6,9 @@ use super::{Found, PluginInfo};
 use std::path::{Path, PathBuf};
 
 /// The folders looked in by default: the FreeFrame folders Resolume reads, then `own` (the
-/// settings folder's, `own_folder`).
+/// settings folder's, `own_folder`). On Windows: the shared FreeFrame folders in Common Files (the
+/// 32-bit one too, so its plugins are listed with why they don't run) and Resolume's Extra Effects
+/// in Documents (shortcut: Documents under the user's profile, not a moved Documents folder).
 pub fn default_folders(own: &Path) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if cfg!(target_os = "macos") {
@@ -15,6 +17,19 @@ pub fn default_folders(own: &Path) -> Vec<PathBuf> {
             folders.push(Path::new(&home).join("Library/Graphics/FreeFrame Plug-Ins"));
         }
     }
+    if cfg!(windows) {
+        for common in ["CommonProgramFiles", "CommonProgramFiles(x86)"] {
+            if let Some(common) = std::env::var_os(common) {
+                folders.push(Path::new(&common).join("FreeFrame"));
+            }
+        }
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            for app in ["Resolume Arena", "Resolume Avenue"] {
+                folders.push(Path::new(&profile).join("Documents").join(app).join("Extra Effects"));
+            }
+        }
+    }
+    folders.dedup();
     folders.push(own.to_path_buf());
     folders
 }
@@ -65,6 +80,12 @@ pub fn not_for_this_computer(path: &Path) -> Option<String> {
         Some("dll") => "Windows",
         _ => "Linux",
     };
+    if cfg!(windows) {
+        if system != "Windows" {
+            return Some(format!("A plugin for {system}, which cannot run on Windows"));
+        }
+        return not_for_this_windows(path);
+    }
     if !cfg!(target_os = "macos") {
         return Some("FFGL plugins do not run on this system yet".into());
     }
@@ -91,6 +112,43 @@ pub fn not_for_this_computer(path: &Path) -> Option<String> {
 
 const ARM64: u32 = 0x0100_000c;
 const X86_64: u32 = 0x0100_0007;
+
+/// Why the `.dll` at `path` cannot run in this app, read from its PE header; None when it can.
+fn not_for_this_windows(path: &Path) -> Option<String> {
+    let Ok(bytes) = read_head(path) else {
+        return Some("The plugin's file could not be read".into());
+    };
+    let Some(machine) = pe_machine(&bytes) else {
+        return Some("Not an FFGL plugin: not a Windows program library".into());
+    };
+    let here = if cfg!(target_arch = "aarch64") { PE_ARM64 } else { PE_X64 };
+    if machine == here {
+        return None;
+    }
+    Some(match machine {
+        PE_X86 => "A 32-bit plugin, which cannot run in a 64-bit app: ask its maker for a 64-bit version".into(),
+        PE_X64 => "Built for Intel and AMD processors only".into(),
+        PE_ARM64 => "Built for Windows on Arm only".into(),
+        _ => "Built for another kind of processor".into(),
+    })
+}
+
+const PE_X86: u16 = 0x014c;
+const PE_X64: u16 = 0x8664;
+const PE_ARM64: u16 = 0xaa64;
+
+/// The processor a PE file (a Windows `.dll`) is built for: the COFF header's machine, found
+/// through the DOS header's offset to it at 0x3c; None for anything else.
+fn pe_machine(bytes: &[u8]) -> Option<u16> {
+    if bytes.get(..2)? != b"MZ" {
+        return None;
+    }
+    let at = u32::from_le_bytes(bytes.get(0x3c..0x40)?.try_into().ok()?) as usize;
+    if bytes.get(at..at + 4)? != b"PE\0\0" {
+        return None;
+    }
+    Some(u16::from_le_bytes(bytes.get(at + 4..at + 6)?.try_into().ok()?))
+}
 
 /// The first bytes of `path`: enough for a Mach-O header and a fat header's slices.
 fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -140,7 +198,7 @@ pub fn scan(folders: &[PathBuf], known: &[Found]) -> Vec<Found> {
         .collect()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn describe(path: &Path) -> Result<PluginInfo, String> {
     let helper = super::Helper::start(path)?;
     match helper.info.kind {
@@ -149,7 +207,7 @@ fn describe(path: &Path) -> Result<PluginInfo, String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn describe(_: &Path) -> Result<PluginInfo, String> {
     Err("FFGL plugins do not run on this system yet".into())
 }
@@ -170,6 +228,41 @@ mod tests {
         }
         assert_eq!(cpu_kinds(&fat), [X86_64, ARM64]);
         assert!(cpu_kinds(b"MZ\x90\0").is_empty());
+    }
+
+    /// A PE header's start: the DOS header pointing at `PE\0\0` and the machine after it.
+    fn pe(machine: u16) -> Vec<u8> {
+        let mut bytes = vec![0; 0x80];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        bytes[0x40..0x44].copy_from_slice(b"PE\0\0");
+        bytes[0x44..0x46].copy_from_slice(&machine.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_windows_plugins_processor_is_read_from_its_header() {
+        assert_eq!(pe_machine(&pe(PE_X64)), Some(PE_X64));
+        assert_eq!(pe_machine(&pe(PE_X86)), Some(PE_X86));
+        assert_eq!(pe_machine(b"MZ"), None);
+        assert_eq!(pe_machine(&[0xcf, 0xfa, 0xed, 0xfe]), None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_32_bit_plugin_says_so() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-ffgl-scan-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Vendor")).unwrap();
+        std::fs::write(dir.join("Old.dll"), pe(PE_X86)).unwrap();
+        std::fs::write(dir.join("Vendor/Text.dll"), b"not a program").unwrap();
+        std::fs::create_dir_all(dir.join("Mac.bundle")).unwrap();
+        let found = scan(std::slice::from_ref(&dir), &[]);
+        let whys: Vec<_> = found.iter().map(|found| (found.file(), found.info.clone().err().unwrap_or_default())).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(whys.len(), 3, "{whys:?}");
+        assert!(whys[0].0 == "Mac.bundle" && whys[0].1.contains("for macOS"), "{whys:?}");
+        assert!(whys[1].0 == "Old.dll" && whys[1].1.starts_with("A 32-bit plugin"), "{whys:?}");
+        assert!(whys[2].0 == "Text.dll" && whys[2].1.contains("not a Windows program"), "{whys:?}");
     }
 
     #[test]

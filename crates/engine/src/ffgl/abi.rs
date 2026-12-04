@@ -125,17 +125,29 @@ struct HostInfo {
 }
 
 /// The binary inside a `.bundle`: `Contents/MacOS/<the bundle's name>`.
+#[cfg(target_os = "macos")]
 pub(super) fn binary_of(bundle: &Path) -> std::path::PathBuf {
     let stem = bundle.file_stem().unwrap_or_default();
     bundle.join("Contents/MacOS").join(stem)
 }
 
+/// A Windows plugin is its `.dll`.
+#[cfg(windows)]
+pub(super) fn binary_of(dll: &Path) -> std::path::PathBuf {
+    dll.to_path_buf()
+}
+
 /// A string the plugin owns, copied; None for a null pointer or the FFGL failure value.
 ///
+/// A failing call sets only the low half of `FFMixed` to `FF_FAIL` (`retval.UIntValue = FF_FAIL`
+/// in the SDK), so the high half is whatever was there: zero with clang on macOS, garbage with MSVC
+/// (2026-12-04: the helper crashed reading it as a name). So the low half alone says failure; no
+/// string's address ends in 0xFFFFFFFF.
+///
 /// # Safety
-/// `pointer` is null, `FF_FAIL` or a nul-terminated string alive for this call.
+/// `pointer` is null, has `FF_FAIL` in its low half, or is a nul-terminated string alive for this call.
 unsafe fn text(pointer: *mut c_void) -> Option<String> {
-    if pointer.is_null() || pointer as usize == FF_FAIL as usize {
+    if pointer.is_null() || pointer as usize as u32 == FF_FAIL {
         return None;
     }
     // SAFETY: as the caller promises
@@ -196,7 +208,8 @@ impl Plugin {
         let mut viewport = Viewport { x: 0, y: 0, width, height };
         // SAFETY: as `load`
         let instance = unsafe { (self.main)(FF_INSTANTIATE_GL, Mixed::pointer(&mut viewport), std::ptr::null_mut()).pointer };
-        if instance.is_null() || instance as usize == FF_FAIL as usize {
+        // the low half alone says failure, as `text` explains
+        if instance.is_null() || instance as usize as u32 == FF_FAIL {
             return Err("the plugin made no instance".into());
         }
         self.instance = instance;

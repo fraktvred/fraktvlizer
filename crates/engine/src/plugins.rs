@@ -60,9 +60,9 @@ pub(crate) struct Slot {
 }
 
 enum State {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Starting(std::sync::mpsc::Receiver<Result<ffgl::Helper, String>>),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Running(Box<ffgl::Helper>),
     Failed(String),
 }
@@ -72,7 +72,7 @@ impl Slot {
         let generation = ffgl::generation();
         let state = match ffgl::usable(file) {
             None => State::Failed(ffgl::why_not(file)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Some((path, _)) => {
                 let (tell, started) = std::sync::mpsc::channel();
                 let spawned = std::thread::Builder::new().name("ffgl start".into()).spawn(move || {
@@ -83,7 +83,7 @@ impl Slot {
                     Err(e) => State::Failed(format!("no thread to start the plugin: {e}")),
                 }
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", windows)))]
             Some(_) => State::Failed("FFGL plugins do not run on this system yet".into()),
         };
         Slot {
@@ -101,7 +101,7 @@ impl Slot {
     /// Frames the plugin has finished.
     fn finished(&self) -> u64 {
         match &self.state {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Running(helper) => helper.finished,
             _ => 0,
         }
@@ -112,9 +112,9 @@ impl Slot {
     fn shown(&self) -> bool {
         match &self.state {
             State::Failed(_) => true,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Starting(_) => false,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Running(helper) => helper.health() != &ffgl::Health::Running || helper.output().is_some(),
         }
     }
@@ -122,7 +122,7 @@ impl Slot {
     /// Whether the answer shown is still of a clip before this one (`ready_at`).
     fn behind(&self) -> bool {
         match &self.state {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Running(helper) => helper.health() == &ffgl::Health::Running && helper.finished < self.ready_at,
             _ => false,
         }
@@ -132,12 +132,12 @@ impl Slot {
     fn problem(&self) -> Option<String> {
         match &self.state {
             State::Failed(why) => Some(why.clone()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Running(helper) => match helper.health() {
                 ffgl::Health::Stopped(why) => Some(why.clone()),
                 ffgl::Health::Running => None,
             },
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             State::Starting(_) => None,
         }
     }
@@ -233,7 +233,7 @@ impl Engine {
             if missing || retries.contains(&slot.file) {
                 *slot = Slot::start(&slot.file);
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             match &mut slot.state {
                 State::Starting(started) => match started.try_recv() {
                     Ok(Ok(helper)) => slot.state = State::Running(Box::new(helper)),
@@ -321,7 +321,7 @@ impl Engine {
     }
 
     /// The helper's input to draw this frame into (when it can take one) and its newest output.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn plugin_views(&mut self, key: &PluginKey) -> (Option<wgpu::TextureView>, Option<wgpu::TextureView>) {
         let Some(slot) = self.plugins.get_mut(key) else { return (None, None) };
         let State::Running(helper) = &mut slot.state else { return (None, None) };
@@ -330,7 +330,7 @@ impl Engine {
         (input, helper.output().map(|texture| texture.create_view(&Default::default())))
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn plugin_views(&mut self, _: &PluginKey) -> (Option<wgpu::TextureView>, Option<wgpu::TextureView>) {
         (None, None)
     }
@@ -339,7 +339,7 @@ impl Engine {
     pub(crate) fn plugins_submitted(&mut self) {
         for slot in self.plugins.values_mut().filter(|slot| slot.owed) {
             slot.owed = false;
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             if let State::Running(helper) = &mut slot.state {
                 let (time, bpm, bar_phase) = slot.time;
                 helper.copied(&self.queue, slot.values.clone(), time, bpm, bar_phase);

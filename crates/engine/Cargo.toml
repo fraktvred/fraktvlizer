@@ -38,6 +38,20 @@ objc2-io-surface = "0.3"
 objc2-core-foundation = "0.3"
 mach2 = "0.6"
 
+# FFGL plugins on Windows: the helper's OpenGL (WGL) imports memory wgpu's Vulkan device exported,
+# its handles duplicated into the helper. All already in the lockfile through wgpu and winit.
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+ash = "0.38"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 # The FFGL helper test starts itself as the helper (`ffgl::serve_if_asked`), which libtest's own
 # argument parsing would refuse.
 [[test]]

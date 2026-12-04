@@ -73,6 +73,12 @@ pub fn folders(settings: Option<&Path>, added: &[PathBuf]) -> Vec<PathBuf> {
 pub fn tag(why: &str) -> &'static str {
     if why.contains("Intel Macs only") {
         "Intel only"
+    } else if why.starts_with("A 32-bit plugin") {
+        "32-bit"
+    } else if why.contains("Windows on Arm only") {
+        "Arm only"
+    } else if why.contains("for macOS") {
+        "macOS"
     } else if why.contains("for Windows") {
         "Windows"
     } else if why.contains("for Linux") {
@@ -360,7 +366,7 @@ impl App {
 /// Measure each effect of `found` that `costs` has no cost for yet, one after another (user,
 /// 2026-12-04: in the background when first found; Jam leaves a plugin out until then), keeping the
 /// costs in `COSTS` after each.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn measure_new(
     found: &[Found],
     device: &wgpu::Device,
@@ -396,7 +402,7 @@ fn measure_new(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn measure_new(
     _: &[Found],
     _: &wgpu::Device,
@@ -416,6 +422,8 @@ mod tests {
     fn each_reason_a_plugin_cannot_run_gets_its_tag() {
         assert_eq!(tag("Built for Intel Macs only: ask its maker for an Apple silicon version"), "Intel only");
         assert_eq!(tag("A plugin for Windows, which cannot run on a Mac"), "Windows");
+        assert_eq!(tag("A plugin for macOS, which cannot run on Windows"), "macOS");
+        assert_eq!(tag("A 32-bit plugin, which cannot run in a 64-bit app: ask its maker for a 64-bit version"), "32-bit");
         assert_eq!(tag("A mixer, which takes two pictures: not offered"), "mixer");
         assert_eq!(tag("Not an FFGL plugin: the bundle holds no program"), "won't load");
     }

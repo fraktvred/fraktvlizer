@@ -1408,6 +1408,7 @@ name = "engine"
 version = "1.0.1"
 dependencies = [
  "ab_glyph",
+ "ash",
  "gltf",
  "image",
  "libloading 0.8.9",
@@ -1426,6 +1427,7 @@ dependencies = [
  "tobj",
  "usvg",
  "wgpu",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

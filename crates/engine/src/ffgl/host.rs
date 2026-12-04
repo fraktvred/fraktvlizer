@@ -3,16 +3,47 @@
 //! and ends the helper; the app then stops the plugin (`helper.rs`).
 use super::abi::Plugin;
 use super::gl::{self, Target};
+#[cfg(target_os = "macos")]
 use super::mach::Inbox;
-use super::{FromHost, SLOTS, ToHost};
-use objc2_core_foundation::CFRetained;
-use objc2_io_surface::IOSurfaceRef;
+use super::{FromHost, Handover, SLOTS, ToHost};
 use std::ffi::c_void;
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
+/// What keeps the shared pictures alive under their textures: the IOSurfaces on macOS, the
+/// imported memory on Windows.
+#[cfg(target_os = "macos")]
+type Kept = objc2_core_foundation::CFRetained<objc2_io_surface::IOSurfaceRef>;
+#[cfg(windows)]
+type Kept = super::wgl::Memory;
+
+/// Where the shared pictures arrive besides the `Surfaces` line: the mach inbox on macOS; on
+/// Windows the line carries them.
+#[cfg(windows)]
+struct Inbox;
+
 /// How long the surfaces may take to arrive after `Surfaces`.
+#[cfg(target_os = "macos")]
 const SURFACES_WITHIN: Duration = Duration::from_secs(5);
+
+/// The `2 × SLOTS` shared pictures of one `Surfaces` line, as textures, and what keeps them.
+#[cfg(target_os = "macos")]
+fn take_in(inbox: &Inbox, context: *mut c_void, _: Handover, width: u32, height: u32) -> Result<(Vec<Target>, Vec<Kept>), String> {
+    let surfaces = inbox.receive(2 * SLOTS, SURFACES_WITHIN)?;
+    let targets = surfaces.iter().map(|surface| Target::surface(context, surface, width, height)).collect::<Result<_, _>>()?;
+    Ok((targets, surfaces))
+}
+
+#[cfg(windows)]
+fn take_in(_: &Inbox, _: *mut c_void, handover: Handover, width: u32, height: u32) -> Result<(Vec<Target>, Vec<Kept>), String> {
+    super::wgl::same_gpu(handover.gpu)?;
+    if handover.handles.len() != 2 * SLOTS {
+        return Err(format!("{} of {} pictures arrived", handover.handles.len(), 2 * SLOTS));
+    }
+    let memories: Vec<Kept> = handover.handles.iter().map(|handle| Kept::import(*handle, handover.bytes)).collect::<Result<_, _>>()?;
+    let targets = memories.iter().map(|memory| memory.target(width, height)).collect::<Result<_, _>>()?;
+    Ok((targets, memories))
+}
 
 /// Runs the helper until the app closes its stdin; the exit code.
 pub(super) fn serve(service: &str) -> i32 {
@@ -43,13 +74,11 @@ struct Frames {
     outputs: Vec<Target>,
     plugin_in: Target,
     plugin_out: Target,
-    _surfaces: Vec<CFRetained<IOSurfaceRef>>,
+    _surfaces: Vec<Kept>,
 }
 
 impl Frames {
-    fn new(context: *mut c_void, surfaces: Vec<CFRetained<IOSurfaceRef>>, width: u32, height: u32) -> Result<Frames, String> {
-        let targets: Vec<Target> =
-            surfaces.iter().map(|surface| Target::surface(context, surface, width, height)).collect::<Result<_, _>>()?;
+    fn new(targets: Vec<Target>, surfaces: Vec<Kept>, width: u32, height: u32) -> Result<Frames, String> {
         let mut targets = targets.into_iter();
         let inputs = targets.by_ref().take(SLOTS).collect();
         let outputs = targets.collect();
@@ -82,8 +111,14 @@ impl Knobs {
 }
 
 fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
     let inbox = Inbox::check_in(service)?;
+    #[cfg(target_os = "macos")]
     let context = gl::make_context()?;
+    #[cfg(windows)]
+    let (inbox, context) = (Inbox, super::wgl::make_context()?);
+    #[cfg(windows)]
+    let _ = service;
     let knobs = Knobs::read();
     let mut plugin: Option<Plugin> = None;
     let mut frames: Option<Frames> = None;
@@ -96,12 +131,12 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
                 say(out, &FromHost::Loaded(loaded.info.clone()));
                 plugin = Some(loaded);
             }
-            ToHost::Surfaces { width, height } => {
+            ToHost::Surfaces { width, height, handover } => {
                 let plugin = plugin.as_mut().ok_or("pictures before a plugin")?;
                 // the old frames go first, so the plugin's instance never outlives the textures it drew into
                 drop(frames.take());
-                let surfaces = inbox.receive(2 * SLOTS, SURFACES_WITHIN)?;
-                frames = Some(Frames::new(context, surfaces, width, height)?);
+                let (targets, surfaces) = take_in(&inbox, context, handover, width, height)?;
+                frames = Some(Frames::new(targets, surfaces, width, height)?);
                 plugin.instantiate(width, height)?;
                 gl::check("making the plugin's instance")?;
                 say(out, &FromHost::Ready);
