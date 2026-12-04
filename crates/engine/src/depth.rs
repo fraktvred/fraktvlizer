@@ -30,9 +30,18 @@ const INFRARED_RANGE: f32 = 16384.0;
 
 /// A depth clip's parameters: the camera's Fill and Mirror, Near and Far as shares of
 /// `DEPTH_RANGE_M` (at the wide mode's own reach, 0.25 to 2.88 m), Colour (0 grey, else a run of
-/// colours from Near to Far) and View (Wide or Narrow).
-pub const DEPTH_PARAMS: [(&str, f32); 6] =
-    [("Fill", 1.0), ("Mirror", 1.0), ("Near", 0.25 / DEPTH_RANGE_M), ("Far", 2.88 / DEPTH_RANGE_M), ("Colour", 0.0), ("View", 0.0)];
+/// colours from Near to Far), View (Wide or Narrow) and People (on: only the people the people finder found).
+pub const DEPTH_PARAMS: [(&str, f32); 7] = [
+    ("Fill", 1.0),
+    ("Mirror", 1.0),
+    ("Near", 0.25 / DEPTH_RANGE_M),
+    ("Far", 2.88 / DEPTH_RANGE_M),
+    ("Colour", 0.0),
+    ("View", 0.0),
+    ("People", 0.0),
+];
+/// Where People sits in a depth clip's parameters.
+pub(crate) const DEPTH_PEOPLE: usize = 6;
 
 pub const DEPTH_ABOUT: &str = "An Azure Kinect's depth, from *Near* (bright) to *Far* (dark), grey or in \
     colours; nothing measured is black. Needs USB 3.";
@@ -53,6 +62,7 @@ pub fn depth_reading(index: usize) -> crate::Reading {
     match index {
         2 | 3 => crate::Reading::Range { min: 0.0, max: DEPTH_RANGE_M },
         DEPTH_VIEW => crate::Reading::Steps(crate::Steps::names(VIEWS)),
+        DEPTH_PEOPLE => crate::Reading::Steps(crate::Steps::names(&["Off", "On"])),
         _ => crate::Reading::Plain,
     }
 }
@@ -133,6 +143,9 @@ struct Stream {
     people_wanted: Option<Instant>,
     /// The newest people mask.
     people: Option<PeopleMask>,
+    /// When a 3D clip with People on last drew the cloud, and the newest cloud of only the people (`people_only`).
+    people_cloud_wanted: Option<Instant>,
+    people_cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
 }
 
 /// The people finder's answer for a stream: when it came, its size, and each pixel's alpha (`person_alpha`).
@@ -204,24 +217,43 @@ pub(crate) fn newest(device: &wgpu::Device, queue: &wgpu::Queue, infrared: bool,
 
 /// The newest cloud of the Kinect `which`'s points (None: the first; `cloud.rs`) with its frame's
 /// serial, starting the stream (in whichever mode runs) and the clouds' building when they are not;
-/// with `colours`, in the colour camera's colours too (`colour_of`). Never waits.
+/// with `colours`, in the colour camera's colours too (`colour_of`); with `people`, of only the people the
+/// people finder found (`people_only`), running it. Never waits.
 pub(crate) fn newest_cloud(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    colours: bool,
+    (colours, people): (bool, bool),
     which: Option<&str>,
 ) -> Option<(u64, Arc<crate::mesh::Mesh>)> {
     let key = stream_key(which);
     {
         let mut state = crate::lock(&STATE);
         let stream = state.streams.entry(key.clone()).or_default();
-        stream.cloud_wanted = Some(Instant::now());
+        let now = Some(Instant::now());
+        if people {
+            (stream.people_cloud_wanted, stream.people_wanted) = (now, now);
+        } else {
+            stream.cloud_wanted = now;
+        }
         if colours {
-            stream.colours_wanted = stream.cloud_wanted;
+            stream.colours_wanted = now;
         }
     }
     newest(device, queue, false, None, Some(&key));
-    crate::lock(&STATE).streams.get(&key)?.cloud.clone()
+    let state = crate::lock(&STATE);
+    let stream = state.streams.get(&key)?;
+    if people { stream.people_cloud.clone() } else { stream.cloud.clone() }
+}
+
+/// `depth` with every pixel the people mask `alpha` gives to nobody (as `person_in` reads it) taken out, so the
+/// cloud built from it holds only the people; all of it while no mask stands.
+fn people_only(depth: &[u16], alpha: Option<&[u8]>) -> Vec<u16> {
+    let Some(alpha) = alpha else { return depth.to_vec() };
+    let reach_mm = PERSON_REACH_M * 1000.0;
+    let middle_mm = |a: u8| (a as f32 - 1.0) / MIDDLE_STEPS * DEPTH_RANGE_M * 1000.0;
+    (depth.iter().zip(alpha))
+        .map(|(&mm, &a)| if a == NO_MASK || (a > 0 && (mm as f32 - middle_mm(a)).abs() < reach_mm) { mm } else { 0 })
+        .collect()
 }
 
 /// A source with People on draws the Kinect `which` (None: the first): its frames go to the people finder.
@@ -364,8 +396,8 @@ fn start_stream(key: String, device: wgpu::Device, queue: wgpu::Queue) -> bool {
 
 fn ended(key: &str, result: Result<(), String>) {
     with_stream(key, |stream, _| {
-        (stream.running, stream.depth, stream.infrared, stream.cloud, stream.streaming, stream.people) =
-            (false, None, None, None, None, None);
+        (stream.running, stream.depth, stream.infrared, stream.cloud, stream.streaming) = (false, None, None, None, None);
+        (stream.people, stream.people_cloud) = (None, None);
         if let Err(error) = result {
             (stream.failed, stream.error) = (Some(Instant::now()), Some(error));
         }
@@ -431,17 +463,18 @@ fn stream_mode(
             Some(Err(e)) => return Err(format!("A depth frame did not decode: {e}")),
             None => continue,
         };
-        let (serial, cloud_wanted, colours_wanted, people_wanted) = with_stream(key, |stream, serial| {
+        let (serial, cloud_wanted, colours_wanted, people_wanted, people_cloud_wanted) = with_stream(key, |stream, serial| {
             *serial += 1;
             stream.depth = Some(Frame { serial: *serial, size, pixels: depth_pixels });
             stream.infrared = Some(Frame { serial: *serial, size, pixels: infrared_pixels });
             stream.error = None;
             let recent = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() <= IDLE);
-            (*serial, recent(stream.cloud_wanted), recent(stream.colours_wanted), recent(stream.people_wanted))
+            let wanted = [stream.cloud_wanted, stream.colours_wanted, stream.people_wanted, stream.people_cloud_wanted].map(recent);
+            (*serial, wanted[0], wanted[1], wanted[2], wanted[3])
         });
         // the people finder takes a frame whenever it is free: about one in two at 30 ms a find
         let offer_people = people_wanted && crate::people::free();
-        let cloud_rays = decoder.rays().filter(|_| cloud_wanted);
+        let cloud_rays = decoder.rays().filter(|_| cloud_wanted || people_cloud_wanted);
         if offer_people || cloud_rays.is_some() {
             // the GPU's depth and infrared read back (a megabyte or two); the CPU decode's are here already
             let read = gpu.as_ref().map(|gpu| gpu.read(device, queue));
@@ -456,8 +489,15 @@ fn stream_mode(
             let colour_frame = colours_wanted.then(|| crate::camera::kinect_colour(key)).flatten();
             let colours = colour_frame.as_ref().and_then(|frame| colour_of(json, frame, &mut lens));
             let colours = colours.as_ref().map(|colour| colour as &dyn Fn([f32; 3]) -> Option<[f32; 3]>);
-            let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, colours));
-            with_stream(key, |stream, _| stream.cloud = Some((serial, cloud)));
+            if cloud_wanted {
+                let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, colours));
+                with_stream(key, |stream, _| stream.cloud = Some((serial, cloud)));
+            }
+            if people_cloud_wanted {
+                let only = people_only(&depth, alpha);
+                let cloud = Arc::new(crate::cloud::mesh(&only, (width, height), rays, colours));
+                with_stream(key, |stream, _| stream.people_cloud = Some((serial, cloud)));
+            }
         }
     }
 }

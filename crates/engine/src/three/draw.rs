@@ -71,13 +71,18 @@ impl Engine {
         }
         let body = as_drawn(&object.body, signals);
         let mut key = mesh_key(&body, object.subdivision, object.device.as_deref());
+        // the depth camera's cloud of only the people is a mesh of its own, beside the whole one another object may draw
+        let people = matches!(body, Body::DepthCamera) && object.people.at(signals) >= 0.5;
+        if people {
+            key += ":people";
+        }
         if self.three.asked.len() > 256 {
             self.three.asked.clear();
         }
         self.three.asked.insert(id, key.clone());
         // the depth camera's cloud is coloured only while its Colours (the object's Texture) is above 0
         let colours = object.texture.at(signals) > 0.0;
-        if !self.ready_mesh(&key, &body, object.subdivision, (colours, object.device.as_deref())) {
+        if !self.ready_mesh(&key, &body, object.subdivision, ((colours, people), object.device.as_deref())) {
             // the last good mesh plays while the next builds (new words, a new Bevel); a file that failed draws nothing
             let building = matches!(self.three.loading.get(&key), Some(Loading::Reading(_)));
             key = self.three.shown.get(&id).filter(|last| building && self.three.meshes.get(*last).is_some_and(Option::is_some))?.clone();
@@ -261,13 +266,13 @@ impl Engine {
 
     /// Whether the mesh under `key` (of `body`) is there to draw: a shape is made at once; a file,
     /// text or SVG is built on the "model" thread, false meanwhile, and a failed one is tried
-    /// again after `RETRY`. The depth camera's cloud is coloured with `colours`, from the Kinect
-    /// `which` (None: the first).
-    fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32, (colours, which): (bool, Option<&str>)) -> bool {
+    /// again after `RETRY`. The depth camera's cloud is coloured with `colours` and holds only the
+    /// people with `people`, from the Kinect `which` (None: the first).
+    fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32, (cloud_of, which): ((bool, bool), Option<&str>)) -> bool {
         let key = key.to_string();
         // the depth camera's cloud: the worker's newest, in place of the last, so the one before draws on meanwhile
         if let Body::DepthCamera = body {
-            if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue, colours, which)
+            if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue, cloud_of, which)
                 && self.three.cloud_serials.get(&key) != Some(&serial)
             {
                 let uploaded = self.uploaded(cloud.as_ref().clone(), None);

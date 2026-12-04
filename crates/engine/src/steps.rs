@@ -243,13 +243,17 @@ impl Engine {
             self.step(Step::Text(key), values);
         } else if let Some(feed) = clip.feed {
             let defaults = feed.params();
-            let params: Vec<f32> = (0..defaults.len().max(6))
+            let params: Vec<f32> = (0..defaults.len().max(7))
                 .map(|i| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals)))
                 .collect();
             // only a layer's draw chooses the depth camera's mode: a Narrow clip's thumbnail must not switch the stream
             let mode = self.drawing_for.and_then(|_| crate::depth::mode_asked(feed, &params));
             self.update_feed(feed, mode, clip.device.as_deref());
-            self.step(Step::Camera(feed, clip.device.clone()), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..5]));
+            if feed == crate::Feed::Depth && params[crate::depth::DEPTH_PEOPLE] >= 0.5 {
+                crate::depth::want_people(clip.device.as_deref());
+            }
+            // the depth's Colour, View and People in `u.q[0]`
+            self.step(Step::Camera(feed, clip.device.clone()), self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..7]));
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
@@ -370,6 +374,9 @@ impl Engine {
         }
         for (slot, param) in all.iter_mut().zip(&effect.params) {
             *slot = param.at(signals);
+        }
+        if EFFECTS[index].people_value().is_some_and(|at| all[at] >= 0.5) {
+            crate::depth::want_people(kinect.as_deref());
         }
         let modulated = |at: usize| effect.params.get(at).is_some_and(|param| param.modulation.is_some());
         let gliding = |at: usize| EFFECTS[index].glides(at) && !modulated(at);

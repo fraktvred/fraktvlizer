@@ -621,6 +621,43 @@ fn depth_dust_with_people_keeps_only_the_people() {
     assert!(left < 1.0 && right < 1.0, "a mask 1 m off the depth counts for nobody: {left} {right}");
 }
 
+/// The Depth clip and the Depth mask with People on, over a wall at 1 m with a person on its left half: the clip
+/// draws only the person; a black layer masked over white stays black only on the person, white shows round them.
+#[test]
+fn the_depth_clip_and_mask_with_people_keep_only_the_people() {
+    let kinect = "test kinect for people in clips";
+    engine::put_test_people((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], Some(kinect));
+    engine::put_test_depth((4, 2), &[1000; 8], Some(kinect));
+    let mut e = engine();
+    let mut red_at = |layers: Vec<Layer>, x: f32| {
+        e.render(&show(layers), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    // Fill on, Mirror off, Near 0.5 m, Far 2 m, grey, Wide, People on
+    let mut depth = Clip::depth();
+    let values = [1.0, 0.0, 0.5 / 6.0, 2.0 / 6.0, 0.0, 0.0, 1.0];
+    depth.params = values.iter().map(|value| Param::new(*value)).collect();
+    depth.device = Some(kinect.into());
+    let clip_layer = || Layer { clips: vec![Some(depth.clone())], playing: Some(0), ..Layer::new("Depth", 1) };
+    assert!(red_at(vec![clip_layer()], 0.2) > 50, "the clip draws the person");
+    near(red_at(vec![clip_layer()], 0.8), 0);
+    let mut mask = Effect::new("Depth mask").unwrap();
+    // Near 0.5 m, Far 1.5 m, Softness 0, Fill on, Mirror off, People on
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.0, 1.0, 0.0, 1.0];
+    mask.params = values.iter().map(|value| Param::new(*value)).collect();
+    mask.device = Some(kinect.into());
+    let solid = |level: f32, effects: Vec<Effect>| {
+        let mut clip = Clip::new("Solid");
+        clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+        clip.effects = effects;
+        Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+    };
+    near(red_at(vec![solid(1.0, vec![]), solid(0.0, vec![mask.clone()])], 0.2), 0);
+    near(red_at(vec![solid(1.0, vec![]), solid(0.0, vec![mask])], 0.8), 255);
+}
+
 /// A black layer with a Depth mask over white: black stays where something is between Near and
 /// Far, the white below shows where it is nearer, farther or not measured.
 #[test]

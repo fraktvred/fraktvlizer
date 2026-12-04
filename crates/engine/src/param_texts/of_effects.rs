@@ -468,6 +468,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How gently the edges at Near and Far fade.",
             "On crops the depth to fill the frame, off fits it whole.",
             "On flips the depth like a mirror.",
+            "On keeps only people: walls and tables go see-through.",
         ],
     ),
     (

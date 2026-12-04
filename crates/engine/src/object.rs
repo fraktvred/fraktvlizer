@@ -146,6 +146,10 @@ pub struct Object {
     /// The depth camera's Kinect, by serial number (`kinects`); None is the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// The depth camera's People, its own value after Colours: at 0.5 and up its cloud holds only the people the
+    /// people finder found (`depth::newest_cloud`). Off where a file leaves it out.
+    #[serde(default = "untextured", skip_serializing_if = "is_untextured")]
+    pub people: Param,
 }
 
 fn untextured() -> Param {
@@ -254,6 +258,7 @@ impl Object {
             subdivision: 0.0,
             texture: untextured(),
             device: None,
+            people: untextured(),
         }
     }
 
@@ -333,6 +338,7 @@ impl Object {
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some((name, 1.0, &mut self.texture)),
             // white until asked: the colours need the Kinect's own colour camera as the Camera source
             Body::DepthCamera if index == DEPTH_VALUE => Some((name, 0.0, &mut self.texture)),
+            Body::DepthCamera if index == DEPTH_VALUE + 1 => Some((name, 0.0, &mut self.people)),
             _ => None,
         }
     }
@@ -355,21 +361,19 @@ impl Object {
             Body::Generative { .. } if index == DEPTH_VALUE => Some("Drift"),
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some("Texture"),
             Body::DepthCamera if index == DEPTH_VALUE => Some("Colours"),
+            Body::DepthCamera if index == DEPTH_VALUE + 1 => Some("People"),
             _ => None,
         }
     }
 
     /// How many own values it has: `PLACEMENT`'s, and Depth for text or an SVG, Shape for a crazy shape,
-    /// Drift for Generative, Texture for a model file.
+    /// Drift for Generative, Texture for a model file, Colours and People for the depth camera.
     pub fn own_values(&self) -> usize {
         match self.body {
-            Body::Text { .. }
-            | Body::Svg { .. }
-            | Body::Crazy { .. }
-            | Body::Generative { .. }
-            | Body::File(_)
-            | Body::Model(_)
-            | Body::DepthCamera => DEPTH_VALUE + 1,
+            Body::DepthCamera => DEPTH_VALUE + 2,
+            Body::Text { .. } | Body::Svg { .. } | Body::Crazy { .. } | Body::Generative { .. } | Body::File(_) | Body::Model(_) => {
+                DEPTH_VALUE + 1
+            }
             Body::Shape(_) => PLACEMENT.len(),
         }
     }

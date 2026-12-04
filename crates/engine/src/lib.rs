@@ -439,8 +439,8 @@ impl Engine {
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{IMAGE_FRAGMENT}")), WORK_FORMAT, None);
         let camera_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{CAMERA_FRAGMENT}")), WORK_FORMAT, None);
-        let depth_pipeline =
-            pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{DEPTH_FRAGMENT}")), WORK_FORMAT, None);
+        let depth_source = format!("{VERTEX}{UNIFORM}{CAMERA}{}{DEPTH_FRAGMENT}", depth::people_wgsl());
+        let depth_pipeline = pipeline(&device, &source_layout, &shader(&device, &depth_source), WORK_FORMAT, None);
         let infrared_pipeline = pipeline(
             &device,
             &source_layout,
