@@ -16,12 +16,26 @@ fn ascii_glyph(i: u32) -> vec2u {
     return glyphs[min(i, 31u)];
 }
 fn ascii_luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
-// The edge glyph along a cell's outline (28 + one of four turns), or 0 where the cell holds no edge. Brightness rises
-// down the cell by `down`, rightwards by `across`; the outline runs across that slope. 0.6 is 0.3 of the most a sharp
-// edge gives (2), a guess, so a soft gradient keeps its shades.
-fn ascii_edge(across: f32, down: f32) -> u32 {
-    if length(vec2f(across, down)) < 0.6 { return 0u; }
-    let turn = atan2(across, -down);
+// How brightness rises across cell `cell` of `grid` (rightwards, downwards), from four reads in it.
+fn ascii_slope(cell: vec2f, grid: vec2f) -> vec2f {
+    let l = vec4f(
+        ascii_luma(src((cell + vec2f(0.25, 0.25)) / grid)),
+        ascii_luma(src((cell + vec2f(0.75, 0.25)) / grid)),
+        ascii_luma(src((cell + vec2f(0.25, 0.75)) / grid)),
+        ascii_luma(src((cell + vec2f(0.75, 0.75)) / grid)),
+    );
+    return vec2f(l.y + l.w - l.x - l.z, l.z + l.w - l.x - l.y);
+}
+// The edge glyph along a cell's outline (28 + one of four turns), or 0 where the cell holds no edge. The outline runs
+// across `slope`. 1.3 is 0.65 of the most a sharp edge gives (2), a guess, so a soft gradient keeps its shades; and only
+// the cell whose slope is steepest of it and its neighbours across the outline draws it (user, 2026-12-04: every cell
+// a band's edge touched drew one, so thin bands turned to all / | \).
+fn ascii_edge(cell: vec2f, grid: vec2f, slope: vec2f) -> u32 {
+    let steep = length(slope);
+    if steep < 1.3 { return 0u; }
+    let step = round(slope / steep);
+    if length(ascii_slope(cell + step, grid)) > steep || length(ascii_slope(cell - step, grid)) >= steep { return 0u; }
+    let turn = atan2(slope.x, -slope.y);
     return 28u + u32(round((turn + 3.14159265) / 0.78539816)) % 4u;
 }
 fn fx(uv: vec2f) -> vec3f {
@@ -36,7 +50,7 @@ fn fx(uv: vec2f) -> vec3f {
     let br = src((cell + vec2f(0.75, 0.75)) / grid);
     let c = (tl + tr + bl + br) * 0.25;
     let l = vec4f(ascii_luma(tl), ascii_luma(tr), ascii_luma(bl), ascii_luma(br));
-    let edge = ascii_edge(l.y + l.w - l.x - l.z, l.z + l.w - l.x - l.y);
+    let edge = ascii_edge(cell, grid, vec2f(l.y + l.w - l.x - l.z, l.z + l.w - l.x - l.y));
     let level = u32(clamp((ascii_luma(c) - 0.5) * mix(1.0, 3.0, u.p.z) + 0.5, 0.0, 1.0) * 13.99);
     // which of the shade's two glyphs a cell shows is fixed per cell, so the text stays steady
     let id = vec2u(cell);
