@@ -66,7 +66,10 @@ pub(crate) fn lightboks() -> FixtureDef {
         name: "Lightboks".into(),
         kind: LightKind::Par,
         modes: vec![Mode { name: "Simple · 5 ch".into(), channels: simple }, Mode { name: "Full · 15 ch".into(), channels: full }],
-        // no colour_hold: the bridge sends the newest colour at most every 250 ms by itself (user, 2026-12-04)
+        // each colour change may be a flash write on the light, and the bridge sends the newest at most every
+        // 250 ms: a short hold with its hue step keeps a drifting picture from writing all night, without the
+        // 0.3 s lag the bridge's old 150 ms-still rule needed (user, 2026-12-04)
+        colour_hold: Some(0.05),
         ..FixtureDef::default()
     }
 }
@@ -707,7 +710,7 @@ mod tests {
         let cells: Vec<u16> = lightboks.modes[1].channels.iter().map(|c| c.cell).collect();
         assert_eq!(cells, [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 0]);
         assert_eq!((lightboks.modes[1].channels[1].home, lightboks.modes[1].channels[14].home), (0, 0), "Chill, FX off");
-        assert_eq!(lightboks.colour_hold, None, "the bridge paces colours itself");
+        assert_eq!(lightboks.colour_hold, Some(0.05), "a short hold, sparing the light's flash");
         let mut rig = rig_of(lightboks.clone());
         rig.fixtures[0].mode = "Full · 15 ch".into();
         assert_eq!(capped(&rig, 14, 60), 60, "Flash plays");

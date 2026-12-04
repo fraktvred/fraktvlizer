@@ -26,9 +26,10 @@ const HUE_STEP: f32 = 0.08;
 const HUE_DARK: f32 = 0.03;
 
 /// `held` for this frame: the live colour's hue once `hold` seconds have passed and it moved past
-/// `HUE_STEP`; the first frame takes it at once.
-fn hold_hue(held: &mut HeldHue, live: [f32; 3], hold: f32, dt: f32) -> [f32; 3] {
-    let top = live.iter().copied().fold(0.0, f32::max);
+/// `HUE_STEP`; the first frame takes it at once. `lead`: the brightest cell's level, for a light whose
+/// one dimmer serves several cells: each is then held relative to it, keeping its share of the level.
+fn hold_hue(held: &mut HeldHue, live: [f32; 3], lead: Option<f32>, hold: f32, dt: f32) -> [f32; 3] {
+    let top = lead.unwrap_or_else(|| level(&live));
     let hue = if top > 0.0 { live.map(|c| c / top) } else { [0.0; 3] };
     *held = match *held {
         Some((kept, age)) if top < HUE_DARK => Some((kept, age + dt)),
@@ -100,7 +101,8 @@ pub fn universes(rig: &Rig, frame: Frame, values: &mut Values, dt: f32) -> Vec<(
             if kept.len() != count {
                 *kept = vec![None; count];
             }
-            shaped.iter().zip(kept.iter_mut()).map(|(live, kept)| hold_hue(kept, *live, hold, dt)).collect()
+            let lead = shares_its_dimmer(mode, count).then(|| level(&brightest(&shaped)));
+            shaped.iter().zip(kept.iter_mut()).map(|(live, kept)| hold_hue(kept, *live, lead, hold, dt)).collect()
         });
         let held: Vec<&Held> = frame.held.iter().filter(|h| h.light == index).collect();
         let pads = frame.pads.get(index).filter(|p| !p.is_empty());
@@ -108,6 +110,21 @@ pub fn universes(rig: &Rig, frame: Frame, values: &mut Values, dt: f32) -> Vec<(
         light.write(&shaped, tints.as_deref(), &mut values.wheels[index], channels);
     }
     out
+}
+
+/// One dimmer for several cells (the Lightboks' four colours): it follows the brightest cell, or a dark
+/// first cell would put out the whole light, and every cell's colour is measured against that one, or a
+/// near-black cell would go out at full colour. A dimmer per pixel keeps its own cell.
+fn shares_its_dimmer(mode: &Mode, cells: usize) -> bool {
+    cells > 1 && mode.channels.iter().filter(|c| c.feature == Feature::Dimmer).count() == 1
+}
+
+fn level(c: &[f32; 3]) -> f32 {
+    c.iter().copied().fold(0.0, f32::max)
+}
+
+fn brightest(cells: &[[f32; 3]]) -> [f32; 3] {
+    cells.iter().copied().fold([0.0; 3], |a, b| if level(&b) > level(&a) { b } else { a })
 }
 
 /// One light being worked out.
@@ -129,12 +146,10 @@ impl Lit<'_> {
     /// `colour_hold`.
     fn write(&self, cells: &[[f32; 3]], tints: Option<&[[f32; 3]]>, wheel: &mut Option<(usize, f32)>, channels: &mut [u8; 512]) {
         let start = self.fixture.address as usize - 1;
-        // one dimmer for several cells (the Lightboks' four colours) follows the brightest cell, or a dark
-        // first cell would put out the whole light, and every cell's colour is measured against that one,
-        // or a near-black cell would go out at full colour; a dimmer per pixel keeps its own cell
-        let shared = cells.len() > 1 && self.mode.channels.iter().filter(|c| c.feature == Feature::Dimmer).count() == 1;
-        let level = |c: &[f32; 3]| c.iter().copied().fold(0.0, f32::max);
-        let lead = shared.then(|| cells.iter().copied().fold([0.0; 3], |a, b| if level(&b) > level(&a) { b } else { a }));
+        let shared = shares_its_dimmer(self.mode, cells.len());
+        let lead = shared.then(|| brightest(cells));
+        // held tints are relative to the brightest cell when held, so they are measured against the brightest tint
+        let tint_lead = tints.filter(|_| shared).map(brightest);
         for (offset, channel) in self.mode.channels.iter().enumerate() {
             let Some(slot) = channels.get_mut(start + offset) else { break };
             let mut cell = cells[(channel.cell as usize).min(cells.len() - 1)];
@@ -156,9 +171,11 @@ impl Lit<'_> {
                 feature => self.driven(feature).or_else(|| {
                     let dimmed = self.driven(&Feature::Dimmer).is_none();
                     // the held hue only where the dimmer carries the brightness, or holding it would hold that too
-                    let colour = match tints {
-                        Some(tints) if dimmed && *feature != Feature::Dimmer => tints[(channel.cell as usize).min(tints.len() - 1)],
-                        _ => cell,
+                    let (colour, lead) = match tints {
+                        Some(tints) if dimmed && *feature != Feature::Dimmer => {
+                            (tints[(channel.cell as usize).min(tints.len() - 1)], tint_lead)
+                        }
+                        _ => (cell, lead),
                     };
                     picture(self.fixture, self.mode, channel.cell, feature, colour, lead, dimmed)
                 }),

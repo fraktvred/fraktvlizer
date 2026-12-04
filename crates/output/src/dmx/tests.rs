@@ -456,8 +456,9 @@ fn a_held_colour_stays_exactly_still_while_the_dimmer_follows() {
     assert_eq!(&later[7][2..5], &[0, 0, 255], "past 0.3 s blue lands");
 }
 
-/// The Lightboks' Full mode: each palette colour from its own quarter, with the hue only, and the
-/// one dimmer following the brightest quarter, so a dark first quarter doesn't put the light out.
+/// The Lightboks' Full mode: each palette colour from its own quarter, measured against the brightest,
+/// which the one dimmer follows, so a dark first quarter doesn't put the light out; its short colour hold
+/// keeps a drifting picture's colours exactly still.
 #[test]
 fn the_lightboks_four_colours_come_from_its_quarters_and_the_dimmer_from_the_brightest() {
     let lightboks = crate::library().into_iter().find(|d| d.key == "boks-remote/lightboks").unwrap();
@@ -472,4 +473,19 @@ fn the_lightboks_four_colours_come_from_its_quarters_and_the_dimmer_from_the_bri
     // a near-black quarter stays near black, not a full colour
     let sent = universes(&rig, picture(&[[3, 1, 2], [200, 200, 200], [0, 0, 0], [0, 0, 0]]), &mut Values::default(), 0.0);
     assert!(sent[0].1[2..5].iter().all(|&v| v <= 4), "{:?}", &sent[0].1[2..5]);
+    // a picture drifting by less than the hue step leaves the colours exactly still (no flash writes on
+    // the light) while the dimmer follows; a real change lands within the 0.05 s hold
+    let mut values = Values::default();
+    let mut frames = Vec::new();
+    for tick in 0..40u8 {
+        let (level, drift) = (150 + tick * 2, tick % 4);
+        let sent =
+            universes(&rig, picture(&[[level, drift, 0], [0, level / 2, drift], [0, 0, level / 4], [0, 0, 0]]), &mut values, 1.0 / 40.0);
+        frames.push(sent[0].1);
+    }
+    assert!(frames.windows(2).all(|w| w[0][2..14] == w[1][2..14]), "colours held");
+    assert_ne!(frames[0][0], frames[39][0], "the dimmer followed");
+    let sent: Vec<[u8; 512]> =
+        (0..3).map(|_| universes(&rig, picture(&[[0, 0, 200], [0, 0, 0], [0, 0, 0], [0, 0, 0]]), &mut values, 1.0 / 40.0)[0].1).collect();
+    assert_eq!(&sent[2][2..5], &[0, 0, 255], "blue lands within 0.075 s");
 }
