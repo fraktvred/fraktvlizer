@@ -129,14 +129,17 @@ impl Lit<'_> {
     /// `colour_hold`.
     fn write(&self, cells: &[[f32; 3]], tints: Option<&[[f32; 3]]>, wheel: &mut Option<(usize, f32)>, channels: &mut [u8; 512]) {
         let start = self.fixture.address as usize - 1;
+        // one dimmer for several cells (the Lightboks' four colours) follows the brightest cell, or a dark
+        // first cell would put out the whole light, and every cell's colour is measured against that one,
+        // or a near-black cell would go out at full colour; a dimmer per pixel keeps its own cell
+        let shared = cells.len() > 1 && self.mode.channels.iter().filter(|c| c.feature == Feature::Dimmer).count() == 1;
+        let level = |c: &[f32; 3]| c.iter().copied().fold(0.0, f32::max);
+        let lead = shared.then(|| cells.iter().copied().fold([0.0; 3], |a, b| if level(&b) > level(&a) { b } else { a }));
         for (offset, channel) in self.mode.channels.iter().enumerate() {
             let Some(slot) = channels.get_mut(start + offset) else { break };
             let mut cell = cells[(channel.cell as usize).min(cells.len() - 1)];
-            if channel.feature == Feature::Dimmer && self.mode.channels.iter().filter(|c| c.feature == Feature::Dimmer).count() == 1 {
-                // one dimmer for several cells (the Lightboks' four colours) follows the brightest, or a
-                // dark first cell would put out the whole light; a dimmer per pixel keeps its own
-                let level = |c: &[f32; 3]| c.iter().copied().fold(0.0, f32::max);
-                cell = cells.iter().copied().fold(cell, |a, b| if level(&b) > level(&a) { b } else { a });
+            if let (Feature::Dimmer, Some(lead)) = (&channel.feature, lead) {
+                cell = lead;
             }
             let cell_pads =
                 self.pads.and_then(|p| p.cells.get(channel.cell as usize)).filter(|c| !c.levels.is_empty() || !c.colours.is_empty());
@@ -157,7 +160,7 @@ impl Lit<'_> {
                         Some(tints) if dimmed && *feature != Feature::Dimmer => tints[(channel.cell as usize).min(tints.len() - 1)],
                         _ => cell,
                     };
-                    picture(self.fixture, self.mode, channel.cell, feature, colour, dimmed)
+                    picture(self.fixture, self.mode, channel.cell, feature, colour, lead, dimmed)
                 }),
             };
             *slot = match value {
@@ -309,9 +312,18 @@ pub(super) fn nearest_slot(channel: &crate::Channel, colour: [f32; 3]) -> Option
     slots.min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b))).map(|(at, _)| at)
 }
 
-/// What the picture gives a channel, 0..1; None for a feature the picture does not drive. `dimmed`:
-/// the picture drives the light's dimmer too (not Fixed, a Modulator or a mapped input).
-fn picture(fixture: &Fixture, mode: &Mode, cell: u16, feature: &Feature, colour: [f32; 3], dimmed: bool) -> Option<f32> {
+/// What the picture gives a channel, 0..1; None for a feature the picture does not drive. `lead`: the
+/// brightest cell, for a light whose one dimmer serves several. `dimmed`: the picture drives the light's
+/// dimmer too (not Fixed, a Modulator or a mapped input).
+fn picture(
+    fixture: &Fixture,
+    mode: &Mode,
+    cell: u16,
+    feature: &Feature,
+    colour: [f32; 3],
+    lead: Option<[f32; 3]>,
+    dimmed: bool,
+) -> Option<f32> {
     let has = |f: Feature| mode.channels.iter().any(|c| c.feature == f && (c.cell == cell || f == Feature::Dimmer));
     let matched: [f32; 3] = std::array::from_fn(|i| colour[i] * fixture.colour_match[i]);
     let brightest = matched.iter().copied().fold(0.0, f32::max);
@@ -325,7 +337,9 @@ fn picture(fixture: &Fixture, mode: &Mode, cell: u16, feature: &Feature, colour:
     // with a dimmer the colour channels carry only the hue, the dimmer the brightness; a dimmer driven
     // otherwise leaves the brightness in the colours, or a near-black picture would go out full colour
     let (dimmer, rgb) = if has(Feature::Dimmer) && dimmed {
-        let hue = if brightest > 0.0 { matched.map(|c| c / brightest) } else { [0.0; 3] };
+        // against the lead cell, a cell darker than it keeps its share of the dimmer's level
+        let top = lead.map_or(brightest, |l| (0..3).map(|i| l[i] * fixture.colour_match[i]).fold(brightest, f32::max));
+        let hue = if top > 0.0 { matched.map(|c| c / top) } else { [0.0; 3] };
         (if wheel_dark { 0.0 } else { curve(brightest) * fixture.trim }, hue.map(curve))
     } else {
         (1.0, matched.map(|c| curve(c) * fixture.trim))

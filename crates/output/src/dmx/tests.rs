@@ -466,6 +466,10 @@ fn the_lightboks_four_colours_come_from_its_quarters_and_the_dimmer_from_the_bri
     let sent = universes(&rig, picture(&[[0, 0, 0], [200, 0, 0], [0, 100, 0], [0, 0, 50]]), &mut Values::default(), 0.0);
     let u = &sent[0].1;
     assert_eq!(u[0], 200, "the brightest quarter");
-    assert_eq!((&u[5..8], &u[8..11], &u[11..14]), (&[255, 0, 0][..], &[0, 255, 0][..], &[0, 0, 255][..]));
+    assert_eq!(&u[5..8], &[255, 0, 0], "the brightest quarter's colour in full");
+    assert_eq!((&u[8..11], &u[11..14]), (&[0, 128, 0][..], &[0, 0, 64][..]), "dimmer quarters keep their share");
     assert_eq!(&u[2..5], &[0, 0, 0], "the dark quarter stays dark");
+    // a near-black quarter stays near black, not a full colour
+    let sent = universes(&rig, picture(&[[3, 1, 2], [200, 200, 200], [0, 0, 0], [0, 0, 0]]), &mut Values::default(), 0.0);
+    assert!(sent[0].1[2..5].iter().all(|&v| v <= 4), "{:?}", &sent[0].1[2..5]);
 }
