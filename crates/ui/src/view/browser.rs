@@ -173,7 +173,9 @@ impl App {
         let found = engine::ffgl::found();
         let plugin_rows: Vec<&engine::ffgl::Found> =
             crate::plugins::effects(&found).filter(|found| matches(&crate::plugins::name(found), PLUGIN_FOLDER)).collect();
-        let sources = source_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>();
+        let plugin_sources: Vec<&engine::ffgl::Found> =
+            crate::plugins::sources(&found).filter(|found| matches(&crate::plugins::name(found), PLUGIN_SOURCES)).collect();
+        let sources = source_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + plugin_sources.len();
         let effects = effect_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + shapes.len() + plugin_rows.len();
         // only for the Media tab or a search, and from the disk once a second at most: this runs every
         // frame, and a slow stick or network drive would otherwise stall the window that applies the inputs
@@ -271,6 +273,19 @@ impl App {
                                 {
                                     (self.three.picked, self.workspace) = (Some(object.id), crate::Workspace::ThreeD);
                                 }
+                            }
+                        }
+                        // drag only: `armed` names a built-in source by an index that must stay put
+                        if !plugin_sources.is_empty() && self.browser_folder(ui, PLUGIN_SOURCES, plugin_sources.len(), searching) {
+                            for found in &plugin_sources {
+                                let Ok(info) = &found.info else { continue };
+                                let name = crate::plugins::name(found);
+                                let response = browser_row(ui, IN_FOLDER, &name, GEN.gamma_multiply(0.8), false, "ffgl", DIM);
+                                response.dnd_set_drag_payload(Drag::PluginSource(engine::ffgl::kind(&info.name, &found.file())));
+                                response.hint_with(ui, || {
+                                    Info::new(&name, "An FFGL source from a plugin folder, played like a built-in source.")
+                                        .key("Drag", "Place")
+                                });
                             }
                         }
                     }
@@ -450,3 +465,5 @@ impl App {
 
 /// The browser's folder of FFGL plugins, after the built-in effects' folders.
 const PLUGIN_FOLDER: &str = "FFGL plugins";
+/// Its folder of FFGL sources, after the 3D sources; a name of its own, as folders fold by name.
+const PLUGIN_SOURCES: &str = "FFGL sources";

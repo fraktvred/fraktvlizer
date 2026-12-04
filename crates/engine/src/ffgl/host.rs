@@ -136,10 +136,13 @@ fn draw(plugin: &Plugin, frames: &Frames, slot: usize) -> Result<(), String> {
     if !source {
         frames.inputs[slot].blit_flipped(&frames.plugin_in, width, height);
     }
+    // cleared, so a source that draws only part of the picture, or blends, leaves no trail of earlier frames
     // SAFETY: the context is current; the framebuffer is its own
     unsafe {
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frames.plugin_out.framebuffer);
         gl::glViewport(0, 0, width as i32, height as i32);
+        gl::glClearColor(0.0, 0.0, 0.0, 0.0);
+        gl::glClear(gl::GL_COLOR_BUFFER_BIT);
     }
     let input = (!source).then_some(frames.plugin_in.texture);
     plugin.process(input, frames.plugin_out.framebuffer, width, height)?;

@@ -1,8 +1,11 @@
-//! FFGL effects in a chain (`ffgl.rs`): each effect in a place of a chain that plays has a helper
-//! of its own (`Slot`), started on a thread of its own so the render thread never waits, and
-//! dropped (its helper killed) once the effect is not drawn. Its step (`Step::Plugin`) draws the
-//! layer so far into the helper's input and shows its newest output; until the plugin has drawn
-//! one, or once it stopped, the layer passes through as it was.
+//! FFGL effects in a chain and sources (`ffgl.rs`): each effect in a place of a chain that plays,
+//! and each clip playing a source (its `generator` an `ffgl::kind`), has a helper of its own
+//! (`Slot`), started on a thread of its own so the render thread never waits, and dropped (its
+//! helper killed) once it is not drawn; a clip going out of a transition keeps its helpers. An
+//! effect's step (`Step::Plugin`) draws the layer so far into the helper's input and shows its
+//! newest output; until the plugin has drawn one, or once it stopped, the layer passes through as
+//! it was. A source's (`Step::PluginSource`) gives the helper a frame without a picture and draws
+//! its newest output, transparent until there is one.
 //!
 //! The thumbnails engine (`Engine::plugins_in_pictures`) runs them too, so Jam's tiles show what a
 //! plugin does: a helper per picture slot and place, as on the output, its output a batch or two
@@ -141,26 +144,52 @@ impl Slot {
 }
 
 impl Engine {
-    /// The step of the FFGL effect `effect` (in the file `file`) at `at`; none without `at` (a picture
-    /// in an engine that leaves plugins out), nor for a picture past `PICTURE_HELPERS`.
-    pub(crate) fn plugin_step(&mut self, effect: &Effect, file: &str, at: Option<(Chain, usize)>, signals: &Signals) {
-        let Some(key) = at else { return };
+    /// The step of the FFGL plugin in the file `file` at `key`, with the values `params`: an effect on
+    /// the layer so far, or a `source` drawing the clip's own picture. False, and no step, for a
+    /// picture past `PICTURE_HELPERS`.
+    pub(crate) fn plugin_step(&mut self, params: &[Param], file: &str, key: PluginKey, signals: &Signals, source: bool) -> bool {
+        self.carry_plugin_into_fade(key);
         if self.plugins_in_pictures && !self.plugins.contains_key(&key) && self.plugins.len() >= PICTURE_HELPERS {
-            return;
+            return false;
         }
         self.plugins.mark(&key);
         let slot = self.plugins.entry(key).or_insert_with(|| Slot::start(file));
         if slot.file != file {
             *slot = Slot::start(file);
         }
-        slot.values = effect.params.iter().map(|param| param.at(signals)).collect();
+        slot.values = params.iter().map(|param| param.at(signals)).collect();
         slot.time = (f64::from(signals.seconds), signals.bpm, (signals.beat / crate::beats_per_bar()).rem_euclid(1.0));
         if self.plugins_in_pictures && slot.fingerprint != self.picture_fingerprint {
             slot.fingerprint = self.picture_fingerprint;
             slot.ready_at = slot.finished() + IN_FLIGHT + 1;
         }
         let frame = self.frame;
-        self.step(Step::Plugin(key), frame);
+        self.step(if source { Step::PluginSource(key) } else { Step::Plugin(key) }, frame);
+        true
+    }
+
+    /// A clip going out of a transition keeps its plugins' helpers, as `carry_into_fade` keeps its
+    /// frames: a new helper would show nothing (a source) or pass the layer through (an effect) for
+    /// as long as it takes to start.
+    fn carry_plugin_into_fade(&mut self, key: PluginKey) {
+        let (Chain::Clip(layer, column), place) = key else { return };
+        if !going_out(column) || self.plugins.contains_key(&key) {
+            return;
+        }
+        let own = |other: &PluginKey| match other {
+            (Chain::Clip(l, other), p) if *l == layer && *p == place => {
+                if column == FADING {
+                    !going_out(*other)
+                } else {
+                    *other == column + 1
+                }
+            }
+            _ => false,
+        };
+        if let Some(from) = self.plugins.keys().find(|other| own(other)).copied() {
+            let slot = self.plugins.remove(&from).expect("found above");
+            self.plugins.insert(key, slot);
+        }
     }
 
     /// Whether the picture's plugin at `key` shows anything of the plugin's yet (`Slot::shown`); a
@@ -252,19 +281,36 @@ impl Engine {
         drawing.draw(0..3, 0..1);
     }
 
-    /// A picture's plugin step at `key` (`render_pictures`): its cell of `read` (the cell the values at
-    /// `offset` name, the whole cell, as a plugin picture draws at full size) into the helper's input
-    /// when it takes a frame, and the newest output to show; None while there is none, to pass the
-    /// cell on as it is.
+    /// The source at `key`: its helper given a frame to draw when it can take one (the input left as it
+    /// is, a source reads none), and its newest picture into `into`, transparent while it has none or
+    /// once it stopped.
+    pub(crate) fn encode_plugin_source(&mut self, encoder: &mut wgpu::CommandEncoder, key: &PluginKey, into: Place, slot: Option<u32>) {
+        let (_, output) = self.plugin_views(key);
+        let writes = slot.and_then(|slot| Some(self.timing.as_ref()?.writes(slot)));
+        let Some(view) = output else {
+            drop(begin_with(encoder, self.view_at(into), Some(wgpu::Color::TRANSPARENT), writes));
+            return;
+        };
+        let shown = blit_bind(&self.device, &self.blit_bind_layout, &view, &self.sampler);
+        let mut drawing = begin_over(encoder, self.view_at(into), writes);
+        drawing.set_pipeline(&self.three.keep);
+        drawing.set_bind_group(0, &shown, &[]);
+        drawing.draw(0..3, 0..1);
+    }
+
+    /// A picture's plugin step at `key` (`render_pictures`): an effect's `cell` (the cell of the bind
+    /// group the values at the offset name, the whole cell, as a plugin picture draws at full size)
+    /// into the helper's input when it takes a frame (a source's input is left as it is), and the
+    /// newest output to show; None while there is none, to pass the cell on as it is (an effect) or
+    /// leave it clear (a source).
     pub(crate) fn encode_picture_plugin(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         key: &PluginKey,
-        read: &wgpu::BindGroup,
-        offset: &[u32],
+        cell: Option<(&wgpu::BindGroup, &[u32])>,
     ) -> Option<wgpu::BindGroup> {
         let (input, output) = self.plugin_views(key);
-        if let Some(input) = &input {
+        if let (Some(input), Some((read, offset))) = (&input, cell) {
             let mut drawing = begin_over(encoder, input, None);
             drawing.set_pipeline(&self.picture_cell_pipeline);
             drawing.set_bind_group(0, &self.uniform.1, offset);

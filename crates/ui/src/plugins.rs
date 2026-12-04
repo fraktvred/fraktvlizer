@@ -122,9 +122,15 @@ pub fn trouble(file: &str) -> Option<Trouble> {
 }
 
 /// The effects the browser offers: the plugins found that are effects, and those that cannot run
-/// here, listed with why (user, 2026-12-04: never hidden). Sources come with FFGL sources.
+/// here, listed with why (user, 2026-12-04: never hidden).
 pub fn effects(found: &[Found]) -> impl Iterator<Item = &Found> {
     found.iter().filter(|found| found.info.as_ref().map_or(true, |info| info.kind == PluginKind::Effect))
+}
+
+/// The sources the browser offers: the plugins found that are sources (one that cannot run here is
+/// listed among the effects, as its kind is unknown).
+pub fn sources(found: &[Found]) -> impl Iterator<Item = &Found> {
+    found.iter().filter(|found| found.info.as_ref().is_ok_and(|info| info.kind == PluginKind::Source))
 }
 
 /// `kind` kept for the rest of the run, so Jam can hold a plugin's kind among its built-in names.
@@ -231,7 +237,7 @@ fn measure_new(
     wake: Option<&(dyn Fn() + Send + Sync)>,
 ) {
     let new = found.iter().filter(|found| {
-        found.info.as_ref().is_ok_and(|info| info.kind == PluginKind::Effect) && !engine::lock(costs).of.contains_key(&found.file())
+        found.info.as_ref().is_ok_and(|info| info.kind != PluginKind::Mixer) && !engine::lock(costs).of.contains_key(&found.file())
     });
     for plugin in new {
         let file = plugin.file();

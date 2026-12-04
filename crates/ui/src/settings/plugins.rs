@@ -53,11 +53,10 @@ impl App {
         for plugin in &found {
             let file = plugin.file();
             rows.row(ui, &crate::plugins::name(plugin), "set-plugin", |ui| match &plugin.info {
-                Ok(info) if info.kind == PluginKind::Source => status(ui, "Source, comes later", focus()),
-                Ok(_) => match self.plugins.cost(&file) {
+                Ok(info) => match self.plugins.cost(&file) {
                     Some(Err(why)) => status(ui, &why, ORANGE),
                     cost => {
-                        status(ui, "Effect", focus());
+                        status(ui, if info.kind == PluginKind::Source { "Source" } else { "Effect" }, focus());
                         let shown = match cost {
                             Some(Ok(ms)) => format!("{ms:.1} ms"),
                             _ if measuring.as_ref() == Some(&file) => "measuring…".into(),

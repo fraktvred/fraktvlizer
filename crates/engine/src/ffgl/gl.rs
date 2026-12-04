@@ -25,7 +25,7 @@ const GL_READ_FRAMEBUFFER: GLenum = 0x8CA8;
 const GL_DRAW_FRAMEBUFFER: GLenum = 0x8CA9;
 const GL_COLOR_ATTACHMENT0: GLenum = 0x8CE0;
 const GL_FRAMEBUFFER_COMPLETE: GLenum = 0x8CD5;
-const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
+pub(super) const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 
 const CGL_ACCELERATED: i32 = 73;
 const CGL_OPENGL_PROFILE: i32 = 99;
@@ -84,6 +84,8 @@ unsafe extern "C" {
         filter: GLenum,
     );
     pub(super) fn glViewport(x: GLint, y: GLint, width: GLsizei, height: GLsizei);
+    pub(super) fn glClearColor(red: f32, green: f32, blue: f32, alpha: f32);
+    pub(super) fn glClear(mask: u32);
     pub(super) fn glFinish();
 }
 

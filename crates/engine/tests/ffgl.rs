@@ -26,15 +26,17 @@ mod mac {
         };
         let gpu = engine::Gpu::open();
         a_missing_plugin_is_refused_with_why();
+        // the SDK's Gradients example beside the effect, first: the timing checks below are the ones a busy machine trips
+        let source = bundle.with_file_name("Gradients.bundle");
+        if source.exists() {
+            a_source_draws_without_input(&gpu, &source);
+            a_clip_plays_a_source(&gpu, &source);
+        }
         the_plugin_draws_each_picture_upright(&gpu, &bundle);
         the_render_side_never_waits(&gpu, &bundle);
         a_plugin_is_measured(&gpu, &bundle);
         a_slow_plugin_is_stopped(&gpu, &bundle);
         a_crashing_plugin_is_stopped(&gpu, &bundle);
-        let source = bundle.with_file_name("Gradients.bundle");
-        if source.exists() {
-            a_source_draws_without_input(&gpu, &source);
-        }
         a_picture_shows_the_plugin_once_it_answered(&gpu, &bundle);
         a_clip_plays_the_plugin_and_a_missing_one_says_so(gpu, &bundle);
         println!("ffgl: all passed");
@@ -186,7 +188,81 @@ mod mac {
         }
         let pixels = read(gpu, helper.output().expect("the source drew"));
         assert!(pixels.iter().any(|p| p[0] + p[1] + p[2] > 0.1), "the source drew only black");
-        println!("ffgl: source {:?} drew a picture", helper.info.name);
+        let alpha = pixels.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p[3]), high.max(p[3])));
+        println!("ffgl: source {:?} drew a picture, alpha {:.2}..{:.2}", helper.info.name, alpha.0, alpha.1);
+    }
+
+    /// A clip playing the source: transparent until it answers, then its picture; going out of a
+    /// transition it keeps its helper and picture, where a new one would leave it blank while it
+    /// starts; a thumbnails engine draws it in its own cell once it answered and an engine leaving
+    /// plugins out does not draw it; a missing source draws nothing and says why.
+    fn a_clip_plays_a_source(gpu: &engine::Gpu, bundle: &Path) {
+        use engine::{Clip, Fade, Layer, Show, Signals, Transition, TransitionKind, ffgl};
+        let found = ffgl::scan(&[bundle.parent().unwrap().to_path_buf()], &[]);
+        let plugin = found.iter().find(|found| found.path == bundle).expect("the scan finds the source");
+        let info = plugin.info.clone().expect("the source loads in the scan");
+        ffgl::set_found(found.clone());
+        let source = Clip::new(&ffgl::kind(&info.name, &plugin.file()));
+        assert_eq!(source.params.len(), info.params.len(), "a new clip has the source's values");
+        assert_eq!(source.title(), info.name);
+        let show = |layer: Layer| Show { width: 64, height: 36, layers: vec![layer], ..Show::new() };
+        let playing = |clip: &Clip| show(Layer { clips: vec![Some(clip.clone())], playing: Some(0), ..Layer::new("L", 1) });
+        let middle = |engine: &mut engine::Engine, show: &Show| {
+            engine.render(show, 0.0, &Signals::default());
+            let pixels = engine.read_preview();
+            let (width, height) = engine::PREVIEW_SIZE;
+            let at = ((height / 2 * width + width / 2) * 4) as usize;
+            pixels[at..at + 3].iter().map(|c| i32::from(*c)).sum::<i32>()
+        };
+        let mut engine = engine::Engine::new(gpu.device.clone(), gpu.queue.clone(), 64, 36);
+        assert_eq!(middle(&mut engine, &playing(&source)), 0, "nothing shows before the source answers");
+        let start = Instant::now();
+        let mut lit = 0;
+        while lit == 0 && start.elapsed() < Duration::from_secs(5) {
+            lit = middle(&mut engine, &playing(&source));
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(lit > 0, "the source never drew");
+        assert!(ffgl::problems().is_empty(), "{:?}", ffgl::problems());
+
+        // Merge keeps the lighter picture whole at first: the source going out over black
+        let mut layer = Layer { clips: vec![Some(Clip::new("Solid"))], playing: Some(0), ..Layer::new("L", 1) };
+        if let Some(Some(black)) = layer.clips.first_mut() {
+            black.params[2] = engine::Param::new(0.0);
+        }
+        let merge = Transition { kind: TransitionKind::Merge, length: 4.0, beats: true };
+        layer.fade = Some(Fade::new(Some(source.clone()), merge, &Signals::default()));
+        let going_out = middle(&mut engine, &show(layer));
+        assert!(going_out > 0, "the source went blank as its clip went out");
+        println!("ffgl: a clip plays the source ({lit}), and keeps it going out ({going_out})");
+
+        let plain = Clip::new("Gradient");
+        let atlas = engine::preview_texture(&gpu.device, (128, 72));
+        let view = atlas.create_view(&Default::default());
+        let batch = |engine: &mut engine::Engine| {
+            let pictures = [(&source, (0, 0), 0), (&plain, (0, 1), 1)];
+            let drawn = engine.render_pictures(&pictures, 1.0, &Signals::default(), &view, 2, (64, 36));
+            let pixels = bytes(gpu, &atlas, 4);
+            // the middle of cell 0, the atlas's top-left quarter
+            let at = (18 * 128 + 32) * 4;
+            (drawn[0], pixels[at..at + 3].iter().map(|c| i32::from(*c)).sum::<i32>())
+        };
+        let mut without = engine::Engine::new(gpu.device.clone(), gpu.queue.clone(), 64, 36);
+        assert!(!batch(&mut without).0, "an engine leaving plugins out draws no source");
+        let mut thumbnails = engine::Engine::new(gpu.device.clone(), gpu.queue.clone(), 64, 36);
+        thumbnails.plugins_in_pictures = true;
+        let (start, mut cell) = (Instant::now(), (false, 0));
+        while !cell.0 && start.elapsed() < Duration::from_secs(5) {
+            cell = batch(&mut thumbnails);
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(cell.0 && cell.1 > 0, "the source's picture was never drawn: {cell:?}");
+        println!("ffgl: a picture shows the source");
+
+        let missing = Clip::new(&ffgl::kind(&info.name, "Nope.bundle"));
+        assert_eq!(middle(&mut engine, &playing(&missing)), 0, "a missing source draws nothing");
+        let problems = ffgl::problems();
+        assert!(problems.iter().any(|problem| problem.file == "Nope.bundle" && problem.why.contains("no plugin folder")), "{problems:?}");
     }
 
     fn a_missing_plugin_is_refused_with_why() {

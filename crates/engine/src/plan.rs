@@ -212,7 +212,14 @@ pub(crate) fn lay_out(
             continue;
         }
         let (into, from) = match step {
-            Step::Generator(..) | Step::Video(_) | Step::Image(_) | Step::Text(_) | Step::Patch(..) | Step::Camera | Step::Object(_) => {
+            Step::Generator(..)
+            | Step::Video(_)
+            | Step::Image(_)
+            | Step::Text(_)
+            | Step::Patch(..)
+            | Step::Camera
+            | Step::Object(_)
+            | Step::PluginSource(_) => {
                 current = 0;
                 (Scratch(0), None)
             }

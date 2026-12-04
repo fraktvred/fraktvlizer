@@ -31,6 +31,8 @@ pub(crate) enum Step {
     Fused(u64, Vec<usize>),
     /// An FFGL effect, drawn by its helper (`plugins.rs`).
     Plugin(crate::plugins::PluginKey),
+    /// An FFGL source, drawn by its helper as a clip's own picture (`plugins.rs`): transparent until it answers.
+    PluginSource(crate::plugins::PluginKey),
     /// Copy the layer so far into a layer of an effect's frames.
     Remember(FramesKey, usize),
     /// Blend the layer so far onto the composition, the open group or a part.
@@ -69,6 +71,7 @@ impl Step {
             Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
             Step::Plugin(_) => "FFGL plugin".into(),
+            Step::PluginSource(_) => "FFGL source".into(),
             Step::Remember((_, GENERATOR_PLACE, index), _) => format!("Keep frame for {}", GENERATORS[*index].name),
             Step::Remember((_, _, index), _) => format!("Keep frame for {}", EFFECTS[*index].name),
             Step::Composite(blend, onto) => format!("{} onto {}", blend.name(), base(onto)),
@@ -77,6 +80,14 @@ impl Step {
             Step::Keep => "Keep outgoing clip".into(),
             Step::Transition => "Transition".into(),
             Step::Dim(onto) => format!("Master dim {}", base(onto)),
+        }
+    }
+
+    /// The FFGL plugin's place, for an effect or source its helper draws.
+    pub(crate) fn plugin(&self) -> Option<&crate::plugins::PluginKey> {
+        match self {
+            Step::Plugin(key) | Step::PluginSource(key) => Some(key),
+            _ => None,
         }
     }
 
@@ -269,6 +280,13 @@ impl Engine {
                 self.patch_way_steps(graph, patch, values, signals);
             }
             self.step(Step::Patch(graph, remembers), values);
+        } else if let Some((_, file)) = ffgl::parse(&clip.generator) {
+            // planned from the first frame, so its helper gets frames to answer; an engine that leaves plugins
+            // out (the looks, the 3D view) has nothing to draw for it
+            let key = (Chain::Clip(slot.0, slot.1), GENERATOR_PLACE);
+            if !(remember || self.plugins_in_pictures) || !self.plugin_step(&clip.params, file, key, signals, true) {
+                return false;
+            }
         } else {
             // a show file can name a generator or effect this build does not have: draw nothing for it
             let Some(generator) = GENERATORS.iter().position(|def| def.name == clip.generator) else { return false };
@@ -342,7 +360,10 @@ impl Engine {
     /// `effect_step`, `on_object` for a 3D object's Post row (`Values::on_object`).
     fn object_effect_step(&mut self, effect: &Effect, at: Option<(Chain, usize)>, signals: &Signals, on_object: bool) {
         if let Some((_, file)) = ffgl::parse(&effect.kind) {
-            return self.plugin_step(effect, file, at, signals);
+            if let Some(key) = at {
+                self.plugin_step(&effect.params, file, key, signals, false);
+            }
+            return;
         }
         let Some(index) = EFFECTS.iter().position(|def| def.name == effect.kind) else { return };
         let memory = EFFECTS[index].memory();

@@ -125,19 +125,12 @@ pub(crate) fn chain(
                                 mappable(&response, target(index, p), spots, mapped);
                             }
                         }
-                        // a plugin's values: shown by kind; one missing here keeps them, unshown
                         if let Some(info) = &plugin_info {
-                            for param in info.params.iter().skip(effect.params.len()) {
-                                effect.params.push(engine::Param::new(param.default));
-                            }
-                            for (p, (param_ref, param)) in effect.params.iter_mut().zip(&info.params).enumerate() {
-                                let Some(reading) = param.kind.reading() else { continue };
-                                let response =
-                                    param_read(ui, (title, index, p), &param.name, param_ref, (param.default, reading, ""), signals, inner);
+                            plugin_values(ui, (title, index), &mut effect.params, info, signals, inner, |response, p| {
                                 if let Some(target) = target {
-                                    mappable(&response, target(index, p), spots, mapped);
+                                    mappable(response, target(index, p), spots, mapped);
                                 }
-                            }
+                            });
                         }
                         if EFFECTS.iter().any(|def| def.name == effect.kind && def.takes_colours()) {
                             let picked = crate::params::colours_row(ui, ("effect colours", title, index), &mut effect.colours, signals);
@@ -174,6 +167,40 @@ pub(crate) fn chain(
             effects.push(effect);
         }
         ui.add_space(4.0);
+    });
+}
+
+/// An FFGL plugin's values, shown by kind (`ParamKind::reading`), those it lacks added at the
+/// plugin's defaults; `each` gets each shown one's response and place. One missing here keeps its
+/// values, unshown, since nothing says what they are.
+fn plugin_values(
+    ui: &mut Ui,
+    id: (&str, usize),
+    params: &mut Vec<Param>,
+    info: &engine::ffgl::PluginInfo,
+    signals: &engine::Signals,
+    width: f32,
+    mut each: impl FnMut(&egui::Response, usize),
+) {
+    for param in info.params.iter().skip(params.len()) {
+        params.push(Param::new(param.default));
+    }
+    for (p, (param_ref, param)) in params.iter_mut().zip(&info.params).enumerate() {
+        let Some(reading) = param.kind.reading() else { continue };
+        each(&param_read(ui, (id.0, id.1, p), &param.name, param_ref, (param.default, reading, ""), signals, width), p);
+    }
+}
+
+/// The few words beside a plugin that draws nothing (missing, can't run here, stopped), with why
+/// on hover, and Try again for one that stopped.
+fn plugin_trouble(ui: &mut Ui, name: &str, file: &str) {
+    let Some(trouble) = crate::plugins::trouble(file) else { return };
+    ui.horizontal(|ui| {
+        let response = ui.label(egui::RichText::new(trouble.tag).font(mono(TYPE_TAG)).color(trouble.colour));
+        response.hint_with(ui, || Info::new(name, trouble.why.clone()));
+        if trouble.stopped && Button::new("Try again").quiet().show(ui).hint(ui, "fxretry").clicked() {
+            engine::ffgl::try_again(file);
+        }
     });
 }
 
@@ -465,6 +492,19 @@ impl App {
                 }
                 if def.hears() {
                     crate::widgets::note(ui, "Follows the audio input by itself: with no sound coming in it stays still or dark.");
+                }
+            }
+            // an FFGL source: its values by kind, and why it draws nothing when it doesn't
+            if let Some((name, file)) = engine::ffgl::parse(&clip.generator)
+                .filter(|_| !clip.fx && clip.patch.is_none() && clip.video.is_none() && clip.object.is_none())
+                .map(|(name, file)| (name.to_string(), file.to_string()))
+            {
+                section_named(ui, "Clip", &title);
+                plugin_trouble(ui, &name, &file);
+                if let Some((_, info)) = engine::ffgl::usable(&file) {
+                    plugin_values(ui, ("ffgl source", 0), &mut clip.params, &info, &signals, width, |response, param| {
+                        mappable(response, Target::ClipParam { layer: selected, column, param }, spots, mapped);
+                    });
                 }
             }
             crate::transitions::clip_row(ui, &mut clip.transition, layer.transition, width);

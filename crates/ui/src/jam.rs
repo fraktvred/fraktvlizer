@@ -665,6 +665,10 @@ pub fn dropped(look: &Clip, drag: &Drag) -> Option<(Clip, String)> {
             let clip = Clip { effects: look.effects.clone(), colours: look.colours.clone(), ..Clip::new(def.name) };
             Some((clip, format!("{} → {}", look.generator, def.name)))
         }
+        Drag::PluginSource(kind) => {
+            let clip = Clip { effects: look.effects.clone(), colours: look.colours.clone(), ..Clip::new(kind) };
+            Some((clip, format!("{} → {}", look.generator, crate::plugins::shown(kind))))
+        }
         Drag::Effect(name) if name == STROBE => None,
         Drag::Effect(name) => {
             let mut clip = Clip { name: None, ..look.clone() };

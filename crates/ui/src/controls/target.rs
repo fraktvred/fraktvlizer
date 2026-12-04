@@ -437,8 +437,22 @@ pub fn bpm_value(bpm: f64) -> f32 {
 
 /// Name of parameter `param` of `effect`.
 pub(crate) fn param_name(effect: &Effect, param: usize) -> String {
+    if let Some(named) = plugin_param_name(&effect.kind, param) {
+        return named;
+    }
     let def = EFFECTS.iter().find(|def| def.name == effect.kind);
     format!("{} › {}", effect.kind, def.and_then(|def| def.params.get(param)).map_or("parameter", |(name, _)| name))
+}
+
+/// "Plugin › Value" for value `param` of the FFGL plugin `kind` names; None for a built-in kind and
+/// past the plugin's values. A plugin not found here says "parameter", as nothing names its values.
+fn plugin_param_name(kind: &str, param: usize) -> Option<String> {
+    let (name, file) = engine::ffgl::parse(kind)?;
+    let value = match engine::ffgl::usable(file) {
+        Some((_, info)) => info.params.get(param)?.name.clone(),
+        None => "parameter".into(),
+    };
+    Some(format!("{name} › {value}"))
 }
 
 /// Name of parameter `param` of `clip`'s source ("Tunnel › Speed", "Text › Size"); None past its params.
@@ -450,6 +464,8 @@ pub(crate) fn clip_param_name(clip: &engine::Clip, param: usize) -> Option<Strin
         named("Camera", &engine::CAMERA_PARAMS)
     } else if clip.video.as_deref().is_some_and(engine::is_still) {
         named("Image", &engine::IMAGE_PARAMS)
+    } else if let Some(named) = plugin_param_name(&clip.generator, param) {
+        Some(named)
     } else {
         let def = GENERATORS.iter().find(|def| def.name == clip.generator)?;
         named(def.name, def.params)

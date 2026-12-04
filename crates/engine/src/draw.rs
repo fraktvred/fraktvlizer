@@ -458,6 +458,10 @@ impl Engine {
                 self.encode_plugin(encoder, key, (from, pass.into), slot);
                 continue;
             }
+            if let Step::PluginSource(key) = step {
+                self.encode_plugin_source(encoder, key, pass.into, slot);
+                continue;
+            }
             if let Step::Clear(base) = step {
                 // a part is opaque black like the composition's background; a group starts see-through, as it always has
                 let colour = if matches!(base, Base::Part(_)) { wgpu::Color::BLACK } else { wgpu::Color::TRANSPARENT };
@@ -485,7 +489,7 @@ impl Engine {
                 Step::Dim(_) => &self.dim_pipeline,
                 Step::Clear(_) => unreachable!("drawn above"),
                 Step::IntoMedia(..) => unreachable!("drawn as its source"),
-                Step::IntoPass(..) | Step::Plugin(_) => unreachable!("drawn above"),
+                Step::IntoPass(..) | Step::Plugin(_) | Step::PluginSource(_) => unreachable!("drawn above"),
             };
             // group 1: a source's own picture, or the layer so far
             let source = match step {
