@@ -322,7 +322,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
     ("Thermal", &[("Palette", 1.199), ("Shift", 0.090), ("Steps", 0.097)]),
     ("Colourise", &[("Palette", 0.171), ("Shift", 0.328), ("Mix", 0.144)]),
     ("Threshold", &[("Level", 0.031), ("Softness", 0.075), ("Invert", 0.002), ("Colour", 0.107)]),
-    ("ASCII", &[("Size", 0.398), ("Colour", 0.377), ("Contrast", 0.413)]),
+    ("ASCII", &[("Size", 0.448), ("Colour", 0.518), ("Contrast", 0.173)]),
     ("Dither", &[("Size", 0.539), ("Levels", 0.910), ("Colour", 1.140)]),
     ("VHS", &[("Wobble", 0.045), ("Bleed", 0.003), ("Noise", 0.513), ("Kick", 0.523)]),
     ("Oil paint", &[("Size", 0.248)]),
