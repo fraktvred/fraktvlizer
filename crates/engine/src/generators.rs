@@ -1723,7 +1723,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          on a dance floor); when someone moves, the dots follow them and draw thin lines along the move, so dancing \
          leaves a mass of streaks that fade. Black without a depth camera or with nobody in range. Near and Far in \
          metres (0 to 6); Trail how long the lines last, 0.2 to 4 seconds; Size how thick the dots and lines are; \
-         Reach how fast a move the dots can follow; Density how many dots, 4 thousand at 0 to 65 thousand at 1, \
+         Reach how much of the body round a dot it follows, and how fast a move; Density how many dots, 4 thousand \
+         at 0 to 32 thousand at 1, \
          smoothly, so it can be played; Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
          depth as a Depth clip with the same values does; People on keeps only people, once the people finder runs. \
          Heavy on the GPU.",
