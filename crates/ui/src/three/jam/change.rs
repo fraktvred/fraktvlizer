@@ -158,7 +158,8 @@ pub(crate) fn form(body: &Body) -> Form {
         Body::Text { .. } | Body::Svg { .. } => Form::Flat,
         Body::Shape(name) if name == "Plane" => Form::Flat,
         Body::Shape(_) => Form::Solid,
-        Body::Crazy { .. } | Body::Generative { .. } => Form::Sculpture,
+        // the depth camera's cloud is as dense and uneven as a sculpture
+        Body::Crazy { .. } | Body::Generative { .. } | Body::DepthCamera => Form::Sculpture,
         Body::File(_) | Body::Model(_) => Form::Model,
     }
 }
@@ -893,7 +894,7 @@ fn builds(before: &Body, after: &Body) -> bool {
             Body::Svg { path, bevel, .. } => format!("svg {path} {bevel}"),
             Body::Crazy { name, shape } => format!("crazy {name} {}", shape.value),
             Body::Generative { name, seed, density, swirl, .. } => format!("generative {name} {seed} {density} {swirl}"),
-            Body::Shape(_) | Body::File(_) | Body::Model(_) => return None,
+            Body::Shape(_) | Body::File(_) | Body::Model(_) | Body::DepthCamera => return None,
         })
     }
     built(after).is_some_and(|after| built(before).as_ref() != Some(&after))

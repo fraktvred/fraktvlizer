@@ -8,9 +8,11 @@ mod bloom;
 mod blur;
 mod camera;
 mod centre;
+mod cloud;
 mod depth;
 pub use depth::{
-    DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, depth_error, put_test_depth, put_test_infrared,
+    DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, depth_error, put_test_cloud, put_test_depth,
+    put_test_infrared,
 };
 mod colour;
 pub use colour::{Colour, hsb_of, rgb_of};

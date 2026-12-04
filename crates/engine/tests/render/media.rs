@@ -542,7 +542,7 @@ fn the_depth_decode_builds_and_runs() {
         rotation_built: 0,
     };
     decode.decode(&device, &queue, &vec![0; mode.frame_bytes()], &params);
-    let (depth, ir) = decode.read(&device, &queue);
+    let (depth, ir) = decode.read(&device, &queue).unwrap();
     assert!(pollster::block_on(scope.pop()).is_none());
     assert!(depth.iter().chain(&ir).all(|&v| v == 0));
 }
@@ -574,7 +574,7 @@ fn the_gpu_decode_matches_the_cpu_decode() {
         let params = gpu_side.follow(&raw).unwrap();
         let started = std::time::Instant::now();
         decode.decode(&device, &queue, &raw, &params);
-        let (gpu_depth, gpu_ir) = decode.read(&device, &queue);
+        let (gpu_depth, gpu_ir) = decode.read(&device, &queue).unwrap();
         let took = started.elapsed();
         let both = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0).count();
         let either = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 || b != 0).count();
@@ -601,6 +601,14 @@ fn the_gpu_decode_matches_the_cpu_decode() {
         let grey = |mm: u16| if mm == 0 { 0 } else { (255.0 * (3000.0 - mm as f32) / 2750.0).clamp(0.0, 255.0) as u8 };
         let rgba: Vec<u8> = last.iter().flat_map(|&mm| [grey(mm), grey(mm), grey(mm), 255]).collect();
         engine::save_picture(&std::path::Path::new(&shot).join("depth.png"), (width as u32, height as u32), &rgba).unwrap();
+        // and as the depth camera's cloud, turned a little so its depth shows (seen through a pinhole, not the lens)
+        engine::put_test_cloud((width, height), &last);
+        let mut object = engine::Object::depth_camera();
+        object.placement[4].value = 0.6;
+        let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
+        let mut e = Engine::new(device.clone(), queue.clone(), 1280, 720);
+        e.render(&Show { width: 1280, height: 720, objects: vec![object], ..show(vec![layer]) }, 1.0, &Signals::default());
+        save_shot(std::path::Path::new(&shot).join("cloud.png"), &e.read_preview());
     }
 }
 

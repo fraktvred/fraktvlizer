@@ -67,6 +67,12 @@ impl Decoder {
         pool.install(|| self.decode_on_pool(raw, depth, ir))
     }
 
+    /// Each pixel's ray (`Model::rays`: x / z and y / z, NaN where none), to turn its depth into a point;
+    /// None in passive IR.
+    pub fn rays(&self) -> Option<&[[f32; 2]]> {
+        self.model.as_ref().map(|model| model.rays.as_slice())
+    }
+
     /// What a GPU decode of this mode needs that stays the same frame to frame; None for a mode the shader
     /// does not decode (`gpu::decodes`).
     pub fn gpu_tables(&self) -> Option<crate::gpu::Tables> {

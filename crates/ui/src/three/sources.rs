@@ -8,7 +8,7 @@ pub(super) const NEW_WIDTH: f32 = 332.0;
 /// New's groups of shape tiles, in the board's order: heading, names, what a new one draws, its Info text.
 type NewGroup = (&'static str, Vec<&'static str>, fn(&str) -> engine::Body, fn(&str) -> &'static str);
 
-fn new_groups() -> [NewGroup; 4] {
+fn new_groups() -> [NewGroup; 5] {
     fn about(defs: &'static [engine::SourceDef], name: &str) -> &'static str {
         defs.iter().find(|def| def.name == name).map_or("", |def| def.about)
     }
@@ -32,6 +32,12 @@ fn new_groups() -> [NewGroup; 4] {
             // `Object::generative`'s values, without taking an id every frame
             |name| engine::Body::Generative { name: name.into(), seed: 0.5, density: 0.5, swirl: 0.5, drift: engine::Param::new(0.3) },
             |name| about(&engine::GENERATIVE, name),
+        ),
+        (
+            "Live",
+            vec!["Depth camera"],
+            |_| engine::Body::DepthCamera,
+            |_| "What an Azure Kinect sees, made into a surface each frame, for every preset to play on. Needs one on USB 3.",
         ),
     ]
 }

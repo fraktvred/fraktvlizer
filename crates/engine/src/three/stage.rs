@@ -200,6 +200,8 @@ pub(crate) struct Stage {
     pub(crate) stand_in: Option<Object>,
     /// The meshes by key; None for one that cannot be made.
     pub(super) meshes: HashMap<String, Option<Uploaded>>,
+    /// The depth frame's serial whose cloud is uploaded under the depth camera's key (`ready_mesh`).
+    pub(super) cloud_serial: u64,
     /// Model files being read, or failed lately, by mesh key.
     pub(super) loading: HashMap<String, Loading>,
     /// The mesh each object last drew, by its id: it plays on while the next one builds.
@@ -278,6 +280,7 @@ impl Stage {
             objects: Vec::new(),
             stand_in: None,
             meshes: HashMap::new(),
+            cloud_serial: 0,
             loading: HashMap::new(),
             shown: HashMap::new(),
             asked: HashMap::new(),
@@ -357,6 +360,8 @@ pub(super) fn mesh_key(body: &Body, subdivision: f32) -> String {
         Body::Generative { name, seed, density, swirl, .. } => {
             format!("generative:{name}:{}:{}:{}", (seed * 100.0).round(), (density * 100.0).round(), (swirl * 100.0).round())
         }
+        // one key, its mesh replaced in place frame by frame (`ready_mesh`): a key a frame would draw nothing while each loads
+        Body::DepthCamera => "depth camera".into(),
     }
 }
 
@@ -402,6 +407,7 @@ pub(super) fn build(body: &Body, subdivision: f32) -> Result<(mesh::Mesh, Option
                 .map(|mesh| (mesh, None))
                 .ok_or_else(|| format!("No Generative source is called {name}"))
         }
+        Body::DepthCamera => Err("the depth camera's cloud is built by its own worker (cloud.rs), never here".into()),
     }
 }
 

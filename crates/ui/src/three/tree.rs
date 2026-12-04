@@ -680,6 +680,14 @@ impl App {
                     .inner
                     .into()
             }
+            engine::Body::DepthCamera => {
+                crate::widgets::strip(ui, "Depth camera", "live");
+                padded.show(ui, |ui| match engine::depth_error() {
+                    Some(error) => crate::widgets::note(ui, &error),
+                    None => crate::widgets::note(ui, "An Azure Kinect on USB 3: what it sees, made into a surface each frame."),
+                });
+                None
+            }
             engine::Body::Shape(name) => {
                 crate::widgets::strip(ui, "Common shape", name);
                 padded.show(ui, |ui| {

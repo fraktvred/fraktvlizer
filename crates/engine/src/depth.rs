@@ -85,6 +85,10 @@ struct State {
     depth: Option<Frame>,
     infrared: Option<Frame>,
     serial: u64,
+    /// When a 3D clip last drew the cloud: the worker builds one only while it is drawn.
+    cloud_wanted: Option<Instant>,
+    /// The newest cloud (`cloud.rs`) and the frame's serial it was built from.
+    cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
 }
 
 impl State {
@@ -113,6 +117,29 @@ pub(crate) fn newest(device: &wgpu::Device, queue: &wgpu::Queue, infrared: bool,
         state.running = stream(device.clone(), queue.clone());
     }
     if infrared { state.infrared.clone() } else { state.depth.clone() }
+}
+
+/// The newest cloud of the depth camera's points (`cloud.rs`) with its frame's serial, starting the
+/// stream (in whichever mode runs) and the clouds' building when they are not. Never waits.
+pub(crate) fn newest_cloud(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<(u64, Arc<crate::mesh::Mesh>)> {
+    crate::lock(&STATE).cloud_wanted = Some(Instant::now());
+    newest(device, queue, false, None);
+    crate::lock(&STATE).cloud.clone()
+}
+
+/// Put the cloud of `depth` (millimetres, 0 = no reading) of `size`, seen through a pinhole a
+/// `size.0` wide field across, in as the newest cloud: for tests, which must never open a Kinect.
+#[doc(hidden)]
+pub fn put_test_cloud(size: (usize, usize), depth: &[u16]) {
+    let rays: Vec<[f32; 2]> = (0..size.0 * size.1)
+        .map(|at| {
+            [((at % size.0) as f32 - size.0 as f32 / 2.0) / size.0 as f32, ((at / size.0) as f32 - size.1 as f32 / 2.0) / size.0 as f32]
+        })
+        .collect();
+    let mut state = crate::lock(&STATE);
+    state.running = true;
+    state.serial += 1;
+    state.cloud = Some((state.serial, Arc::new(crate::cloud::mesh(depth, size, &rays, None))));
 }
 
 /// Put `depth` (millimetres, 0 = no reading) of `size` in as the newest depth frame and hold off a
@@ -151,7 +178,7 @@ fn stream(device: wgpu::Device, queue: wgpu::Queue) -> bool {
 
 fn ended(result: Result<(), String>) {
     let mut state = crate::lock(&STATE);
-    (state.running, state.depth, state.infrared) = (false, None, None);
+    (state.running, state.depth, state.infrared, state.cloud) = (false, None, None, None);
     if let Err(error) = result {
         (state.failed, state.error) = (Some(Instant::now()), Some(error));
     }
@@ -210,11 +237,23 @@ fn stream_mode(
             Some(Err(e)) => return Err(format!("A depth frame did not decode: {e}")),
             None => continue,
         };
-        let mut state = crate::lock(&STATE);
-        state.serial += 1;
-        state.depth = Some(Frame { serial: state.serial, size, pixels: depth_pixels });
-        state.infrared = Some(Frame { serial: state.serial, size, pixels: infrared_pixels });
-        state.error = None;
+        let (serial, cloud_wanted) = {
+            let mut state = crate::lock(&STATE);
+            state.serial += 1;
+            state.depth = Some(Frame { serial: state.serial, size, pixels: depth_pixels });
+            state.infrared = Some(Frame { serial: state.serial, size, pixels: infrared_pixels });
+            state.error = None;
+            (state.serial, state.cloud_wanted.is_some_and(|at| at.elapsed() <= IDLE))
+        };
+        if cloud_wanted && let Some(rays) = decoder.rays() {
+            // the GPU's depth read back (a megabyte or two); the CPU decode's is here already
+            let read = gpu.as_ref().map(|gpu| gpu.read(device, queue).map(|(depth, _)| depth));
+            let Some(depth) = read.unwrap_or_else(|| Some(depth.clone())) else {
+                return Err("The depth camera's frames could not be read back from the GPU".into());
+            };
+            let cloud = Arc::new(crate::cloud::mesh(&depth, (width, height), rays, None));
+            crate::lock(&STATE).cloud = Some((serial, cloud));
+        }
     }
 }
 
@@ -269,6 +308,8 @@ pub struct GpuDecode {
     rotate: wgpu::Buffer,
     depth: wgpu::Buffer,
     ir: wgpu::Buffer,
+    /// The depth then the IR, mapped for `read`.
+    readback: wgpu::Buffer,
     /// The rotation table uploaded last (`FrameParams::rotation_built`).
     rotation_built: Option<u64>,
     size: (u32, u32),
@@ -368,6 +409,7 @@ impl GpuDecode {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&infrared_view) },
             ],
         });
+        let readback = buffer("depth readback", pixels * 8, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         GpuDecode {
             project,
             conclude,
@@ -379,6 +421,7 @@ impl GpuDecode {
             rotate,
             depth,
             ir,
+            readback,
             rotation_built: None,
             size,
             picture,
@@ -412,24 +455,18 @@ impl GpuDecode {
     }
 
     /// The last frame's depth in millimetres and IR, read back: for the test that holds it to the CPU decode.
-    pub fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> (Vec<u16>, Vec<u16>) {
+    /// None when the GPU did not hand it over within a second (a lost device).
+    pub fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<(Vec<u16>, Vec<u16>)> {
         let bytes = self.depth.size();
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("depth readback"),
-            size: bytes * 2,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("depth readback") });
-        encoder.copy_buffer_to_buffer(&self.depth, 0, &readback, 0, bytes);
-        encoder.copy_buffer_to_buffer(&self.ir, 0, &readback, bytes, bytes);
+        encoder.copy_buffer_to_buffer(&self.depth, 0, &self.readback, 0, bytes);
+        encoder.copy_buffer_to_buffer(&self.ir, 0, &self.readback, bytes, bytes);
+        let read = crate::completion::Read::on_submit(&encoder, &self.readback);
         queue.submit([encoder.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
-        let mapped = readback.slice(..).get_mapped_range().expect("mapped");
+        let mapped = read.wait(device, Duration::from_secs(1))?;
         let words: Vec<u16> = mapped.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w) as u16).collect();
         let (depth, ir) = words.split_at(words.len() / 2);
-        (depth.to_vec(), ir.to_vec())
+        Some((depth.to_vec(), ir.to_vec()))
     }
 }
 

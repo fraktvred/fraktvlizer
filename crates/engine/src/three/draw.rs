@@ -257,6 +257,17 @@ impl Engine {
     /// again after `RETRY`.
     fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32) -> bool {
         let key = key.to_string();
+        // the depth camera's cloud: the worker's newest, in place of the last, so the one before draws on meanwhile
+        if let Body::DepthCamera = body {
+            if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue)
+                && serial != self.three.cloud_serial
+            {
+                let uploaded = self.uploaded(cloud.as_ref().clone(), None);
+                self.three.meshes.insert(key.clone(), Some(uploaded));
+                self.three.cloud_serial = serial;
+            }
+            return self.three.meshes.get(&key).is_some_and(Option::is_some);
+        }
         if !self.three.meshes.contains_key(&key) {
             // a shape is made here; a file is read on a thread, the clip waits (draws nothing) meanwhile
             let made: Option<(mesh::Mesh, Option<crate::model::Model>)> = match body {
@@ -310,35 +321,7 @@ impl Engine {
                     },
                 },
             };
-            let made = made.map(|(mut mesh, model)| {
-                use wgpu::util::DeviceExt;
-                let upload = |bytes: Vec<u8>, label, usage| {
-                    self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &bytes, usage })
-                };
-                let vertex = wgpu::BufferUsages::VERTEX;
-                // flattened on the "model" thread where it was built (Strands: 30 ms and more), else here
-                let bytes = mesh.take_bytes();
-                // its images go to the GPU once, here; the mesh keeps no copy (22 MB at most, mip levels included)
-                let images = std::mem::take(&mut mesh.images);
-                let paint = (!images.is_empty()).then(|| paint_bind(&self.device, &self.queue, &self.three.paint_layout, &images));
-                // a model measured at its fitted rest pose; a shape, text or a sculpture as it was built
-                let rest = model.as_ref().map_or_else(|| vec![crate::model::IDENTITY], |model| model.matrices(None, 0.0));
-                Uploaded {
-                    paint,
-                    painted: mesh.painted(),
-                    shards: mesh.shard_reach(&rest),
-                    triangles: (upload(bytes.faces, "mesh", vertex), mesh.vertex_count()),
-                    shared: (
-                        upload(bytes.corners, "mesh corners", vertex),
-                        upload(bytes.indices, "mesh indices", wgpu::BufferUsages::INDEX),
-                    ),
-                    lines: (upload(bytes.lines, "mesh lines", vertex), mesh.line_vertex_count()),
-                    dots: None,
-                    corners: None,
-                    mesh,
-                    model,
-                }
-            });
+            let made = made.map(|(mesh, model)| self.uploaded(mesh, model));
             // shortcut: past 24 meshes (a word typed, a Bevel dragged) those no object shows go; keep more if
             // shows with many 3D sources rebuild what they had
             if self.three.meshes.len() >= 24 {
@@ -348,6 +331,34 @@ impl Engine {
             self.three.meshes.insert(key.clone(), made);
         }
         self.three.meshes.get(&key).is_some_and(Option::is_some)
+    }
+
+    /// A built mesh (and a model's node tree) on the GPU.
+    fn uploaded(&self, mut mesh: mesh::Mesh, model: Option<crate::model::Model>) -> Uploaded {
+        use wgpu::util::DeviceExt;
+        let upload = |bytes: Vec<u8>, label, usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &bytes, usage })
+        };
+        let vertex = wgpu::BufferUsages::VERTEX;
+        // flattened on the "model" thread where it was built (Strands: 30 ms and more), else here
+        let bytes = mesh.take_bytes();
+        // its images go to the GPU once, here; the mesh keeps no copy (22 MB at most, mip levels included)
+        let images = std::mem::take(&mut mesh.images);
+        let paint = (!images.is_empty()).then(|| paint_bind(&self.device, &self.queue, &self.three.paint_layout, &images));
+        // a model measured at its fitted rest pose; a shape, text or a sculpture as it was built
+        let rest = model.as_ref().map_or_else(|| vec![crate::model::IDENTITY], |model| model.matrices(None, 0.0));
+        Uploaded {
+            paint,
+            painted: mesh.painted(),
+            shards: mesh.shard_reach(&rest),
+            triangles: (upload(bytes.faces, "mesh", vertex), mesh.vertex_count()),
+            shared: (upload(bytes.corners, "mesh corners", vertex), upload(bytes.indices, "mesh indices", wgpu::BufferUsages::INDEX)),
+            lines: (upload(bytes.lines, "mesh lines", vertex), mesh.line_vertex_count()),
+            dots: None,
+            corners: None,
+            mesh,
+            model,
+        }
     }
 
     /// Encode the queued mesh passes, each into its own resolved picture, before the passes that

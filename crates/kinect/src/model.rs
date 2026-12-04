@@ -41,6 +41,9 @@ pub(crate) struct Model {
     pub rotation_built: u64,
     /// The cosine of each pixel's ray against the axis, in 1/65535.
     pub radial_to_z: Vec<u16>,
+    /// Each pixel's ray as x / z and y / z (x right, y down, z ahead), NaN where the lens model gives none:
+    /// a reading of z millimetres is the point (x z, y z, z).
+    pub rays: Vec<[f32; 2]>,
     pub weight_table: [f32; WEIGHT_ENTRIES],
     pub weight_scale: f32,
     /// 1 inside the field of illumination; None when the block has no mask for the mode.
@@ -262,6 +265,7 @@ impl Model {
             rotate: std::sync::Arc::new(vec![0.0; 3 * pixels * 2]),
             rotation_built: 0,
             radial_to_z,
+            rays: rays.iter().map(|ray| ray.unwrap_or([f32::NAN; 2])).collect(),
             weight_table,
             weight_scale: ((WEIGHT_ENTRIES - 1) / 2) as f32,
             mask,

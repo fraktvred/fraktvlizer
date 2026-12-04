@@ -1,6 +1,6 @@
 //! Opens an Azure Kinect's microphone array (seven channels) as the audio input and prints the bands
-//! for two seconds. With a Kinect plugged in and a little noise in the room:
-//! `cargo test -p control --test kinect_microphone -- --ignored --nocapture`
+//! for two seconds. With a Kinect plugged in and a little noise in the room, run
+//! `a_kinect_microphone_is_heard` with `--ignored --nocapture` (this file's test target in `control`).
 
 use std::time::Duration;
 

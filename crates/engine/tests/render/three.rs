@@ -2,6 +2,72 @@
 
 use super::*;
 
+/// The depth camera's cloud draws lit white where something was measured, round the middle, with the
+/// background showing round it; a cloud put in by hand, so no Kinect opens. A square 1.5 m away
+/// (the cloud's middle) in front of nothing measured. With `FRAKTVLIZER_SHOT=<dir>` it writes
+/// `3d-depth-camera.png`.
+#[test]
+fn the_depth_camera_draws_its_cloud() {
+    let (width, height) = (64, 64);
+    let depth: Vec<u16> =
+        (0..width * height).map(|at| if (16..48).contains(&(at % width)) && (16..48).contains(&(at / width)) { 1500 } else { 0 }).collect();
+    engine::put_test_cloud((width, height), &depth);
+    let (device, queue) = gpu();
+    let mut engine = Engine::new(device, queue, 640, 360);
+    let object = engine::Object::depth_camera();
+    let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
+    let show = Show { width: 640, height: 360, background: [0.6, 0.0, 0.0].into(), objects: vec![object], ..show(vec![layer]) };
+    engine.render(&show, 1.0, &Signals::default());
+    let pixels = engine.read_preview();
+    let at = |x: u32, y: u32| {
+        let i = ((y * PREVIEW_SIZE.0 + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2]]
+    };
+    let (middle, corner) = (at(PREVIEW_SIZE.0 / 2, PREVIEW_SIZE.1 / 2), at(4, 4));
+    assert!(middle[1] > 60 && middle[0] == middle[1] && middle[1] == middle[2], "lit white in the middle: {middle:?}");
+    assert!(corner[0] > 140 && corner[1] == 0, "the background shows round it: {corner:?}");
+    if let Some(dir) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        save_shot(std::path::Path::new(&dir).join("3d-depth-camera.png"), &pixels);
+    }
+}
+
+/// With a Kinect plugged in: the depth camera's cloud draws, and a frame with a new cloud each time
+/// stays quick (the upload included). `FRAKTVLIZER_SHOT=<dir>` writes `3d-depth-camera-live.png`.
+/// Run alone, by name, with `--ignored --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3"]
+fn a_kinect_cloud_draws_live() {
+    let (device, queue) = gpu();
+    let mut engine = Engine::new(device, queue, 1280, 720);
+    let object = engine::Object::depth_camera();
+    let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
+    let show = Show { width: 1280, height: 720, objects: vec![object], ..show(vec![layer]) };
+    let start = std::time::Instant::now();
+    let mut lit = false;
+    while !lit && start.elapsed() < std::time::Duration::from_secs(10) {
+        engine.render(&show, 1.0, &Signals::default());
+        // a room the camera sees little of makes a small cloud
+        lit = engine.read_preview().chunks(4).filter(|p| p[0] > 30).count() > 10;
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    if let Some(dir) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        save_shot(std::path::Path::new(&dir).join("3d-depth-camera-live.png"), &engine.read_preview());
+    }
+    assert!(lit, "no cloud: {:?}", engine::depth_error());
+    println!("first cloud after {:.1?}", start.elapsed());
+    let mut slowest = std::time::Duration::ZERO;
+    for _ in 0..60 {
+        let frame = std::time::Instant::now();
+        engine.render(&show, 1.0, &Signals::default());
+        slowest = slowest.max(frame.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+    println!("slowest of 60 frames on the CPU: {slowest:.1?}");
+    if let Some(dir) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        save_shot(std::path::Path::new(&dir).join("3d-depth-camera-live.png"), &engine.read_preview());
+    }
+}
+
 /// Each common shape draws lit white in the middle of the picture with the background showing round
 /// it (a 3D clip is see-through around its object), as a clip's layer blends; with
 /// `FRAKTVLIZER_SHOT=<dir>` it writes each as `3d-<shape>.png`, turned a little so its sides show.
