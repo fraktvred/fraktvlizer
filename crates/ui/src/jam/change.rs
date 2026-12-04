@@ -447,11 +447,13 @@ pub(crate) fn effects_step(
     let jobs: Vec<Job> = (clip.effects.iter().enumerate()).filter(|(at, _)| Some(*at) != out).map(|(_, had)| job(&had.kind)).collect();
     // a camera's or a file's label is a file name, which may be a generator's too
     let source = generator(clip).map_or("", |def| def.name);
-    // a key effect lets the layers below through and HDR boost needs an HDR output: neither is a look alone
+    // a key effect lets the layers below through and HDR boost needs an HDR output: neither is a look alone; one
+    // reading the depth (Depth lines) is black without a Kinect
     let free: Vec<&str> = (EFFECTS.iter())
         .filter(|effect| {
             !effect.keys()
                 && !effect.brightens()
+                && !effect.reads_depth()
                 && clip.effects.iter().all(|had| had.kind != effect.name)
                 && !jobs.contains(&job(effect.name))
                 && !clashes(source, effect.name)

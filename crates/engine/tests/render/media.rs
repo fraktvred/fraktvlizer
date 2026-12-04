@@ -506,6 +506,34 @@ fn a_depth_mask_reads_the_kinect_it_names() {
     near(red_at_centre("test kinect seeing nothing"), 255);
 }
 
+/// Depth lines over white: a floor sloping away from 0.6 to 1.4 m shows lines and gaps between them; a Kinect seeing
+/// nothing leaves it black.
+#[test]
+fn depth_lines_draw_contours_where_the_kinect_sees_something() {
+    engine::put_test_depth((4, 1), &[600, 870, 1130, 1400], Some("test kinect sloping floor"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for lines"));
+    let mut e = engine();
+    let mut row = |device: &str| {
+        let mut lines = Effect::new("Depth lines").unwrap();
+        // Near 0.5 m, Far 1.5 m, Spacing, Width, no Scroll, Fill on, Mirror off
+        let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.2, 0.0, 1.0, 0.0];
+        lines.params = values.iter().map(|value| Param::new(*value)).collect();
+        lines.device = Some(device.into());
+        let mut clip = Clip::new("Solid");
+        clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(1.0)];
+        clip.effects = vec![lines];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        (0..w).map(|x| pixels[((h / 2) * w + x) * 4]).collect::<Vec<u8>>()
+    };
+    let sloping = row("test kinect sloping floor");
+    let (lit, dark) = (sloping.iter().filter(|r| **r > 200).count(), sloping.iter().filter(|r| **r < 30).count());
+    assert!(lit > 4 && dark > sloping.len() / 4, "lines and gaps across the floor: {lit} lit, {dark} dark");
+    assert!(row("test kinect seeing nothing for lines").iter().all(|r| *r < 5), "black without a reading");
+}
+
 /// Depth dust: dots cover what stands between Near and Far (the left half) and nothing else; once it has gone, the
 /// dots it left stay a while and drift, then fade away over Life.
 #[test]

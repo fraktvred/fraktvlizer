@@ -272,7 +272,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
         ],
     ),
     // made for a live camera (Live › Camera), useful on any picture
-    ("Camera", LIVE, &["Edges", "Movement", "Thermal"]),
+    ("Camera", LIVE, &["Depth lines", "Edges", "Movement", "Thermal"]),
     // the only effects that make a layer see-through (`EffectDef::keys`)
     ("Key", Color32::from_rgb(0xa0, 0xa8, 0xb8), &["Brightness key", "Chroma key", "Depth mask"]),
 ];

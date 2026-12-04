@@ -32,7 +32,8 @@ pub fn categories() -> [(&'static str, Vec<&'static str>); 6] {
         ("Generate", GENERATORS.iter().filter(|def| !def.steps() && !def.simulates()).map(|def| def.name).collect()),
         // not key effects: a patch has no alpha to make see-through. Effects that read earlier frames are nodes
         // since 2026-11-22: on the output they keep frames (`Patch::remembering`), in pictures they read only now
-        ("Filter", EFFECTS.iter().filter(|def| !def.keys() && !def.brightens()).map(|def| def.name).collect()),
+        // nor ones reading the depth: a patch binds no depth picture (`engine::DEPTH_STUB`), so they would draw black
+        ("Filter", EFFECTS.iter().filter(|def| !def.keys() && !def.brightens() && !def.reads_depth()).map(|def| def.name).collect()),
         (
             "Operate",
             OPERATORS

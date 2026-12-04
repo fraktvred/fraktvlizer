@@ -217,7 +217,7 @@ fn every_vibe_names_real_sources_and_effects() {
 #[test]
 fn every_offered_body_effect_has_a_vibe() {
     let homeless: Vec<&str> = (EFFECTS.iter())
-        .filter(|def| !def.keys() && !def.brightens() && in_body(def.name) && !NOT_OFFERED.contains(&def.name))
+        .filter(|def| !def.keys() && !def.brightens() && !def.reads_depth() && in_body(def.name) && !NOT_OFFERED.contains(&def.name))
         .filter(|def| !ANY_VIBE.contains(&def.name) && Vibe::ALL.iter().all(|vibe| !vibe.effects().contains(&def.name)))
         .map(|def| def.name)
         .collect();

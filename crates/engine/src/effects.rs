@@ -153,6 +153,7 @@ impl EffectDef {
             // shares of DEPTH_RANGE_M; Softness reaches a tenth of it each side
             ("Depth mask", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth mask", 2) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M / 10.0 },
+            ("Depth lines", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             // seg = pi / (1 + floor(p * 11)): that many mirrored pairs, 2 to 24 wedges as the look says
             ("Kaleido", 0) => Steps::floor(11.0, 2.0, 2.0),
             // u32(p * 4.99)
@@ -198,7 +199,9 @@ impl EffectDef {
             // select(ring, wave, p >= 0.5)
             ("Ripple", 2) => Steps::names(&["Rings", "Straight"]),
             // select(ringed, unrolled, p >= 0.5)
-            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) | ("Depth mask", 3..=5) => Steps::names(OFF_ON),
+            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) | ("Depth mask", 3..=5) | ("Depth lines", 5..=7) => {
+                Steps::names(OFF_ON)
+            }
             // select(circles, frames, p >= 0.5)
             ("Droste", 2) => Steps::names(&["Circles", "Frames"]),
             // floor(p * 3.99) arms
@@ -965,6 +968,29 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "Keeps the picture only where an Azure Kinect sees something between *Near* and *Far*; the layers below \
                 show round it.",
         wgsl: include_str!("effects/depth_mask.wgsl"),
+    },
+    // Depth lines (user, 2026-12-04): values are guesses, untried in the app
+    EffectDef {
+        name: "Depth lines",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Spacing", 0.3),
+            ("Width", 0.2),
+            ("Scroll", 0.25),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Contour lines of what an Azure Kinect depth camera sees between Near and Far, like a topographic map \
+                wrapping round the people on a dance floor, in the colours of the picture below; black elsewhere, and \
+                all black without a depth camera. Near and Far in metres (0 to 6); Spacing how far apart in depth the \
+                lines are, about 2 cm to half a metre; Width how thick they are; Scroll how fast they travel away from \
+                the camera, up to a step a beat; Fill and Mirror place the depth as a Depth clip with the same values \
+                does; People on draws lines only on people, once the people finder runs.",
+        about: "Contour lines round whatever an Azure Kinect sees between *Near* and *Far*, in the colours of the picture \
+                below, travelling on the beat.",
+        wgsl: include_str!("effects/depth_lines.wgsl"),
     },
     EffectDef {
         name: "ASCII",

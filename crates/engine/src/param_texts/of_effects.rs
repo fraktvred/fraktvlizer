@@ -472,6 +472,19 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Depth lines",
+        &[
+            "Nearer than this has no lines.",
+            "Farther than this has no lines; keep it short of the walls.",
+            "How far apart in depth the lines are.",
+            "How thick the lines are.",
+            "How fast the lines travel, up to a step a beat.",
+            "On crops the depth to fill the frame, off fits it whole.",
+            "On flips the depth like a mirror.",
+            "On draws lines only on people.",
+        ],
+    ),
+    (
         "ASCII",
         &[
             "Character size: 0 is 90 rows, 1 only 20.",
