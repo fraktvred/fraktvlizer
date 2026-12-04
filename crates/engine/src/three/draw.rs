@@ -218,13 +218,11 @@ impl Engine {
             // cells would want more than the mesh carries, so a few may stay empty there
             Drawn::Beads => {
                 let apart = bead_spacing(later(4).unwrap_or(0.15));
-                (7.0 / (apart * apart)).clamp(300.0, MOST_SAMPLES as f32) as u32
+                (7.0 / (apart * apart)).clamp(300.0, MOST_SPREAD as f32) as u32
             }
             Drawn::Voxels => (100.0 / (made * made)).clamp(2000.0, MOST_SAMPLES as f32) as u32,
-            // Points' Density: 1000 dots to all the mesh carries, evenly over the surface
-            Drawn::Dots if surface_kind == POINTS => {
-                (1000.0 * (MOST_SAMPLES as f32 / 1000.0).powf(density)).min(MOST_SAMPLES as f32) as u32
-            }
+            // Points' Density: 1000 dots to `MOST_SPREAD`, evenly over the surface
+            Drawn::Dots if surface_kind == POINTS => (1000.0 * (MOST_SPREAD as f32 / 1000.0).powf(density)).min(MOST_SPREAD as f32) as u32,
             _ => (500.0 + count * (MOST_DOTS - 500) as f32) as u32,
         };
         // under cloners, beads and cubes are held to `MOST_PIECES` in all: each copy is smaller, so needs fewer

@@ -199,6 +199,7 @@ pub(crate) fn change(
                     && !PLAIN.contains(&other.name)
                     && !other.reads_depth()
                     && !TEXTURES.contains(&other.name)
+                    && !homes.refuses("source:", other.name)
                     && clip.effects.iter().all(|effect| !clashes(other.name, &effect.kind))
             };
             let others: Vec<&str> = GENERATORS.iter().filter(fine).map(|other| other.name).collect();
@@ -270,7 +271,7 @@ pub(crate) fn change(
             let formed = bare_media(clip, used, rng);
             // hot tiles set more than one thing moving
             let moves = 1 + (wild * 2.0).round() as usize;
-            let said: Vec<String> = (0..moves).filter_map(|_| motion_step(clip, def, bold, vibe, wild, stray, rng)).collect();
+            let said: Vec<String> = (0..moves).filter_map(|_| motion_step(clip, def, bold, vibe, wild, stray, homes, rng)).collect();
             joined([formed, (!said.is_empty()).then(|| said.join(", "))])
         }
     }
@@ -457,6 +458,7 @@ pub(crate) fn effects_step(
                 && !dead(clip, effect.name)
                 && !vibe.never().contains(&effect.name)
                 && !NOT_OFFERED.contains(&effect.name)
+                && !homes.refuses("fx+:", effect.name)
                 && !(mood.scheme && super::scheme::OWN_PALETTE.contains(&effect.name))
         })
         .map(|effect| effect.name)
@@ -536,6 +538,56 @@ pub(crate) fn param_mut(clip: &mut Clip, (owner, index): Spot) -> &mut Param {
     }
 }
 
+/// Take out of a finished tile what the user refused (`Homes::refuses`) that `base` did not have:
+/// the steps never choose it, but a finish may still bring it along (the Colourise a colour or FM
+/// brings, a tunnel's roll).
+pub(crate) fn refuse(clip: &mut Clip, base: &Clip, homes: &Homes) {
+    if homes.1.is_empty() {
+        return;
+    }
+    clip.effects.retain(|effect| base.effects.iter().any(|had| had.kind == effect.kind) || !homes.refuses("fx+:", &effect.kind));
+    let had = |owner: &str, at: usize| {
+        let params = if owner == base.generator {
+            Some(&base.params)
+        } else {
+            base.effects.iter().find(|effect| effect.kind == owner).map(|effect| &effect.params)
+        };
+        params.and_then(|params| params.get(at)).is_some_and(|param| param.modulation.is_some())
+    };
+    let names = |owner: &str| {
+        let def = GENERATORS.iter().find(|def| def.name == owner).map(|def| def.params);
+        def.or_else(|| EFFECTS.iter().find(|def| def.name == owner).map(|def| def.params)).unwrap_or_default()
+    };
+    let owner = clip.generator.clone();
+    let effects = clip.effects.iter_mut().flat_map(|effect| {
+        let kind = effect.kind.as_str();
+        effect.params.iter_mut().enumerate().map(move |(at, param)| (kind, at, param))
+    });
+    let own = clip.params.iter_mut().enumerate().map(|(at, param)| (owner.as_str(), at, param));
+    for (owner, at, param) in own.chain(effects) {
+        let refused = names(owner).get(at).is_some_and(|(name, _)| homes.refuses("mod.target:", &format!("{owner}.{name}")));
+        if param.modulation.is_some() && refused && !had(owner, at) {
+            param.modulation = None;
+        }
+    }
+}
+
+/// Take the modulation off every value that `jumps`: a look Jam starts from may carry one from before
+/// the rule, a Favourite or the user's hand, and every tile would inherit the spasm.
+pub(crate) fn settle_jumps(clip: &mut Clip) {
+    let owner = clip.generator.clone();
+    let effects = clip.effects.iter_mut().flat_map(|effect| {
+        let kind = effect.kind.as_str();
+        effect.params.iter_mut().enumerate().map(move |(at, param)| (kind, at, param))
+    });
+    let own = clip.params.iter_mut().enumerate().map(|(at, param)| (owner.as_str(), at, param));
+    for (owner, at, param) in own.chain(effects) {
+        if jumps(owner, at) {
+            param.modulation = None;
+        }
+    }
+}
+
 /// Every value of a padded look, with its owner's name and its own. Effects whose values are not
 /// for moving are left out: the tone Light moves, the beat effects (they hit already), keys, and
 /// the Tunnel wrap that `tunnel` tunes.
@@ -555,6 +607,7 @@ pub(crate) fn spots(clip: &Clip, def: &GeneratorDef) -> Vec<(Spot, &'static str,
 /// chain. Each modulation has a job: the drums hit a size or a glow, LFOs drift a turn, a bend or
 /// a colour, random values glide a stepped value to another step. A look with `MOST_MOVING`
 /// values moving swaps one for the new one.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn motion_step(
     clip: &mut Clip,
     def: &GeneratorDef,
@@ -562,6 +615,7 @@ pub(crate) fn motion_step(
     vibe: Vibe,
     wild: f32,
     stray: f32,
+    homes: &Homes,
     rng: &mut Rng,
 ) -> Option<String> {
     pad(clip, def);
@@ -574,7 +628,11 @@ pub(crate) fn motion_step(
     let still: Vec<usize> = (0..all.len())
         .filter(|at| {
             let (spot, owner, name) = all[*at];
-            let free = param(clip, spot).modulation.is_none() && !clips::aims(owner, name) && !never_moves(name);
+            let free = param(clip, spot).modulation.is_none()
+                && !clips::aims(owner, name)
+                && !never_moves(name)
+                && !jumps(owner, spot.1)
+                && !homes.refuses("mod.target:", &format!("{owner}.{name}"));
             // a colour moving with the shape held reads as the live look again (user's marks, 2026-11-15), and so does a
             // value too weak to show
             let shows =

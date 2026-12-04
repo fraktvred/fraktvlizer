@@ -530,7 +530,7 @@ pub const TEXTS: &[Text] = &[
         "Output frame rate",
         "Counts new pictures a second on each output against the show's rate: orange below 90 %, red below half.\n- *not sent* \
          the screen's Send to is Nowhere\n- *hidden* a window covers it",
-        &[],
+        &[("Click", "Frame rate")],
     ),
     ("chip", "Output is not the show", "The output shows something other than the show right now.", &[("Click", "Turn off")]),
     // Control
@@ -1210,7 +1210,7 @@ pub const TEXTS: &[Text] = &[
     (
         "set-learnt",
         "What Jam learnt",
-        "Lists the strongest lessons from your picks, votes and favourites. *Unlearn* takes one out; choosing so again teaches it again.",
+        "Lists the strongest lessons from your picks, votes and favourites, and what you voted down too often to see again. *Unlearn* takes one out.",
         &[],
     ),
     (

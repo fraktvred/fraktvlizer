@@ -373,7 +373,8 @@ impl App {
         // lit while it steers, as the Phones row is while a phone is connected
         rows.row(ui, "Your taste", "set-learnt", |ui| status_parts(ui, &taste, if profile.off { MUTE } else { focus() }));
         let mut unlearn = None;
-        for (way, lessons) in [("Likes", likes), ("Rarely picks", dislikes)] {
+        let refused: Vec<(String, f32)> = profile.refused().into_iter().map(|feature| (feature, 0.0)).collect();
+        for (way, lessons) in [("Likes", likes), ("Rarely picks", dislikes), ("Never offers", refused)] {
             for (feature, _) in lessons {
                 rows.row(ui, &format!("{way} {}", words::said(&feature)), "set-learnt", |ui| {
                     if Button::new("Unlearn").show(ui).clicked() {

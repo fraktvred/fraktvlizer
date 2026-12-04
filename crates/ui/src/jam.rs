@@ -342,12 +342,19 @@ impl Vibe {
 /// Which vibe each generator and effect is a tile of: as sorted by hand (`Vibe::sources`,
 /// `Vibe::effects`), but for those the user's retags moved (`profile::Profile::homes`; user,
 /// 2026-11-16: "a lot of vibe tags simply don't match").
+/// Also what the user has refused for good (`Profile::refused`: "source:Synapse", "fx+:Mosh melt",
+/// "mod.target:Helix dive.Twist"), which no tile brings. Snapshotted with the vibes at each new seed.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Homes(pub std::collections::BTreeMap<String, Vibe>);
+pub struct Homes(pub std::collections::BTreeMap<String, Vibe>, pub std::collections::BTreeSet<String>);
 
 impl Homes {
     pub fn of(&self, name: &str) -> Option<Vibe> {
         self.0.get(name).copied().or_else(|| Vibe::hand(name))
+    }
+
+    /// Whether the feature `kind` + `name` ("source:" and "Synapse") is refused.
+    pub fn refuses(&self, kind: &str, name: &str) -> bool {
+        !self.1.is_empty() && self.1.contains(&format!("{kind}{name}"))
     }
 }
 
@@ -793,6 +800,7 @@ pub fn variants_in(
             (0..4).for_each(|_| _ = rng.next());
             let (kind, bold) = if free.contains(kind) { (*kind, *bold) } else { (free[tile % free.len()], rng.next() < 0.5) };
             let mut clip = Clip { name: None, ..base.clone() };
+            settle_jumps(&mut clip);
             // the mood brings other sources in other kinds' tiles too (Light: brighter or darker looks than the live
             // one), on numbers of its own so that the mood at 0 leaves every tile as it was
             let mut swap = Rng(rng.0 ^ 0x6a09_e667_f3bc_c909);
@@ -859,6 +867,7 @@ pub fn variants_in(
             if let Some(way) = lighten(&mut clip, if kept { light } else { 0.0 }, &mut lit) {
                 label = Some(label.map_or(way.clone(), |changed| format!("{changed}; {way}")));
             }
+            refuse(&mut clip, base, homes);
             let label = label.unwrap_or_else(|| "Same".into());
             let short = short.unwrap_or_else(|| label.split("; ").next().unwrap_or_default().to_string());
             Variant { kind, vibe, clip, label, short }

@@ -351,7 +351,7 @@ impl Judge for Binned<'_> {
 
     fn take(&mut self, line: &Line) {
         let (Some((profile, options)), Event::Pick { tile, .. }) = (self.asked.take(), &line.event) else { return };
-        self.picks.push(super::shape::Chosen { base: profile, options, picked: *tile });
+        self.picks.push(super::shape::Chosen { base: profile, options, picked: *tile, sign: 1.0 });
         self.since_fit += 1;
         if self.picks.len() <= FIT_ALWAYS || self.since_fit >= REFIT {
             self.fit();
@@ -1026,7 +1026,7 @@ impl Judge for Recent {
         }
         self.played.retain(|(at, ..)| line.at.saturating_sub(*at) <= RECENT);
         let (Some((profile, options)), Event::Pick { tile, .. }) = (self.asked.take(), &line.event) else { return };
-        self.picks.push(super::shape::Chosen { base: profile, options, picked: *tile });
+        self.picks.push(super::shape::Chosen { base: profile, options, picked: *tile, sign: 1.0 });
         if self.picks.len() <= FIT_ALWAYS || self.picks.len().is_multiple_of(REFIT) {
             super::shape::fit(&self.picks, &mut self.weights);
         }

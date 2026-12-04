@@ -29,7 +29,7 @@ pub use learner::{Judge, Replay, replay, replay_with};
 
 pub const FILE: &str = "taste.json";
 /// Raised when `features` or the learning changes what the weights mean: an older file is made again from the log.
-pub const FORMAT: u32 = 14;
+pub const FORMAT: u32 = 15;
 
 /// Hand picks a section's own vibe and each other vibe count before any are made (`vibe_share`):
 /// 40 / 20 / 20 / 20 for a new user, a lean towards the music that a night of picks outweighs. Guesses.
@@ -104,7 +104,7 @@ pub const COMBO: f32 = 1.0;
 /// logged after it, so weights tuned on picks are never graded on the same picks. Set it to now
 /// in the same commit as any change to a number above or to how `learn` credits.
 #[cfg(test)]
-pub const TUNED: u64 = 1_795_125_157_461;
+pub const TUNED: u64 = 1_796_407_588_000;
 
 /// What was learnt about one feature.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -253,7 +253,22 @@ pub struct Profile {
     /// even ones (log chance -2.115 against -2.079): too sure. 0 for none.
     #[serde(default)]
     pub damping: f32,
+    /// Each source, effect brought in and value set moving (`REFUSABLE`), counted down (votes down,
+    /// ↓) and liked (picks, votes up, ↑, favourites) on the tiles and looks that brought it: what
+    /// `refused` goes by. Never fades; Forget and Unlearn clear it.
+    #[serde(default)]
+    pub tallies: BTreeMap<String, [f32; 2]>,
 }
+
+/// The features a tally counts: what a dislike is of. Kind, vibe, colours and pairs say too little
+/// about a look to rule anything out by.
+const REFUSABLE: [&str; 3] = ["source:", "fx+:", "mod.target:"];
+/// Votes down before a feature is refused, and how many times its likes (plus one) they must be.
+/// On the user's log (2026-12-04: 797 votes down, 2444 picks) any rule from 5 to 8 and 3 to 4 times
+/// refused the same five, all voted down 13 to 30 times: Mosh melt, Synapse, Gyroid dive's Size,
+/// Helix dive's Twist and Strands set moving. Guesses.
+const REFUSE_AT: f32 = 6.0;
+const REFUSE_OVER: f32 = 4.0;
 
 impl Profile {
     pub fn new() -> Profile {
@@ -309,6 +324,7 @@ impl Profile {
     /// Take `feature` out of every choice remembered and fit again at once, so Settings › Jam
     /// shows the lesson gone. Choices made later may teach it again.
     fn unlearn(&mut self, feature: &str) {
+        self.tallies.remove(feature);
         let Some(at) = self.names.iter().position(|name| name == feature) else { return };
         let at = at as u32;
         self.choices.iter_mut().flat_map(|choice| choice.options.iter_mut()).for_each(|option| option.retain(|named| *named != at));
@@ -435,8 +451,31 @@ impl Profile {
 
     /// Where the retags put each generator and effect: the vibe it was tagged most, counting
     /// `HAND_TAGS` for its hand-sorted one, which keeps it on a tie.
+    /// Count `features`' refusable ones as down (`way` -1) or liked (1), `by` times (-1 takes a count
+    /// back); `way` 0 counts nothing.
+    fn tally(&mut self, features: &[String], way: i8, by: f32) {
+        if way == 0 {
+            return;
+        }
+        let refusable = features.iter().filter(|feature| REFUSABLE.iter().any(|kind| feature.starts_with(kind)));
+        for feature in refusable {
+            let count = &mut self.tallies.entry(feature.clone()).or_default()[usize::from(way > 0)];
+            *count = (*count + by).max(0.0);
+        }
+    }
+
+    /// What the user has turned down so often, and liked so rarely, that no tile brings it again
+    /// (user, 2026-12-04: a dislike that only leans the toss between two draws never rules a look
+    /// out). Settings › Jam lists each with its Unlearn.
+    pub fn refused(&self) -> std::collections::BTreeSet<String> {
+        (self.tallies.iter())
+            .filter(|(_, [down, liked])| *down >= REFUSE_AT && *down >= REFUSE_OVER * (liked + 1.0))
+            .map(|(feature, _)| feature.clone())
+            .collect()
+    }
+
     pub fn homes(&self) -> Homes {
-        let mut homes = Homes::default();
+        let mut homes = Homes(Default::default(), self.refused());
         for (name, tags) in &self.retags {
             let hand = Vibe::hand(name);
             let count = |vibe: Vibe| tags[vibe as usize] + if hand == Some(vibe) { HAND_TAGS } else { 0.0 };

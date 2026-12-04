@@ -179,16 +179,19 @@ impl App {
             }
             let kept = &self.jam.steer_scores;
             let own = |tile: &Variant| kept.iter().find(|(clip, _)| *clip == tile.clip).map_or(0.0, |(_, score)| *score);
-            let scores: Vec<[f32; 2]> = {
+            let (scores, both_dead): (Vec<[f32; 2]>, Vec<bool>) = {
                 let previews = engine::lock(&self.preview);
                 let look = |clip: &Clip| previews.looks.iter().find(|(had, _)| had == clip).map(|(_, look)| look);
+                // a dead draw loses its toss as soon as it is measured, the other one measured or not
+                let dead = |clip: &Clip| look(clip).map_or(0.0, shape::deadness);
                 (first.iter().zip(second))
                     .map(|(a, b)| {
                         let shown =
                             look(&a.clip).zip(look(&b.clip)).map_or([0.0; 2], |(a, b)| [profile.shape.score(a), profile.shape.score(b)]);
-                        [own(a) + shown[0], own(b) + shown[1]]
+                        let gone = [dead(&a.clip), dead(&b.clip)];
+                        ([own(a) + shown[0] - gone[0], own(b) + shown[1] - gone[1]], gone.iter().all(|gone| *gone > 0.0))
                     })
-                    .collect()
+                    .unzip()
             };
             let planned = match &self.autopilot.plan {
                 Some(crate::autopilot::Plan { what: crate::autopilot::Planned::Tile(plan), .. }) if plan.seed == seed => Some(plan.tile),
@@ -198,6 +201,13 @@ impl App {
             let hovered = self.jam.hovered;
             let held = |tile: usize| [hovered, queued, planned].contains(&Some(tile));
             self.jam.steered = Some((seed, swapped(was.as_deref(), steer(&scores, seed), held)));
+            // a tile with both draws dead gets fresh ones, one tile at a time, as a vote down's redraw does
+            let changed = |tile: usize| self.jam.added.iter().any(|(round, other, _)| (*round, *other) == (seed, tile));
+            let pinned = |tile: usize| held(tile) || self.jam.held.iter().any(|(other, _)| *other == tile);
+            let dead = (0..both_dead.len()).find(|tile| both_dead[*tile] && !changed(*tile) && !pinned(*tile));
+            if let Some(tile) = dead.filter(|_| self.jam.redraw.is_none()) {
+                self.jam_redraw_dead(tile, show);
+            }
         }
         let redraws = self.jam_reredraw();
         // the live look first: Autopilot judges each tile against it (`autopilot::jam::checks`)
@@ -453,17 +463,18 @@ impl App {
         self.say(Ok(format!("{said}. The output did not change.")));
     }
 
-    /// Rate the last pick, the user's or Autopilot's, good (`way` 1) or bad (-1); the same again
-    /// takes it back. Bad also has Autopilot move off it at the next bar (user, 2026-11-18).
+    /// Rate what plays, good (`way` 1) or bad (-1): the last pick, the user's or Autopilot's, while
+    /// it plays, else the look itself (user, 2026-12-04); the same again takes it back. The look
+    /// stays: only Autopilot, when on, moves off a bad one at the next bar (user, 2026-11-18).
     pub(crate) fn jam_rate(&mut self, way: i8, show: &mut Show) {
-        let Some(rated) = self.taste.rated() else {
-            return self.say(Err("Nothing to rate yet: a pick, yours or Autopilot’s, comes first".into()));
+        let clip = show.layers.get(self.selected).and_then(|layer| layer.live()).cloned().map(Box::new);
+        let Some(rated) = self.taste.rating(clip.as_deref()) else {
+            return self.say(Err("Nothing to rate: the layer Jam is on plays no look".into()));
         };
         if self.taste.profile.paused {
             return self.say(Err("Learn from Jam is off (Settings › Jam), so ratings teach nothing".into()));
         }
         let vote = if rated == way { 0 } else { way };
-        let clip = show.layers.get(self.selected).and_then(|layer| layer.live()).cloned().map(Box::new);
         // a bad pick is one Autopilot never plans again this run
         if let Some(live) = &clip {
             match vote {
@@ -546,6 +557,21 @@ impl App {
     /// vote has just taught, so one like the look voted down comes last. It shows unvoted and let
     /// go; once the draws are measured, `jam_steer` may move it to the one whose look scores best.
     fn jam_redraw(&mut self, tile: usize, was: &Clip, show: &Show) {
+        let fresh = self.jam_fresh(tile, was, show);
+        let Some(best) = best_redraw(&fresh, |_| 0.0) else { return };
+        let seed = self.jam.seed;
+        let been = Been { voted_down: Some(tile), ..self.jam.been(self.jam_base(show)) };
+        self.jam.leave(been);
+        self.jam.redrawn += REDRAWS;
+        self.jam.held.retain(|(other, _)| *other != tile);
+        self.jam.votes.retain(|(round, voted, _)| (*round, *voted) != (seed, tile));
+        self.jam.added.retain(|(_, other, _)| *other != tile);
+        self.jam.added.push((seed, tile, best));
+        self.jam.redraw = (!self.taste.profile.off).then(|| (seed, tile, fresh, std::time::Instant::now()));
+    }
+
+    /// `REDRAWS` fresh draws of tile `tile` other than `was`, each with its steering score (0 with Steer off).
+    fn jam_fresh(&self, tile: usize, was: &Clip, show: &Show) -> Vec<(Variant, f32)> {
         let base = self.jam_base(show);
         let (jam, profile) = (&self.jam, &self.taste.profile);
         let known = |tile: &Variant| {
@@ -555,21 +581,25 @@ impl App {
             profile.steering(&features(&base, &tile.clip, Some(tile.kind), Some(tile.vibe), jam.heat), &tile.clip)
         };
         // draws 0 and 1 are steering's
-        let fresh: Vec<(Variant, f32)> = (2 + jam.redrawn..2 + jam.redrawn + REDRAWS)
+        (2 + jam.redrawn..2 + jam.redrawn + REDRAWS)
             .filter_map(|draw| jam.variants(draw, &base, jam.focus).into_iter().nth(tile))
             .filter(|fresh| fresh.clip != *was)
             .map(|fresh| (fresh.clone(), known(&fresh)))
-            .collect();
+            .collect()
+    }
+
+    /// Tile `tile`, both of whose draws came out dead (`shape::dead`), becomes a fresh draw as a
+    /// vote down's redraw does (`jam_reredraw` then moves it to the best measured), with no vote and
+    /// no step for Back: the user never saw a choice made. Once redrawn it is left as it is, so a
+    /// source that is dead in every draw can't redraw it on and on.
+    fn jam_redraw_dead(&mut self, tile: usize, show: &Show) {
+        let Some(was) = self.jam_tiles(show).into_iter().nth(tile) else { return };
+        let fresh = self.jam_fresh(tile, &was.clip, show);
         let Some(best) = best_redraw(&fresh, |_| 0.0) else { return };
         let seed = self.jam.seed;
-        let been = Been { voted_down: Some(tile), ..self.jam.been(base) };
-        self.jam.leave(been);
         self.jam.redrawn += REDRAWS;
-        self.jam.held.retain(|(other, _)| *other != tile);
-        self.jam.votes.retain(|(round, voted, _)| (*round, *voted) != (seed, tile));
-        self.jam.added.retain(|(_, other, _)| *other != tile);
         self.jam.added.push((seed, tile, best));
-        self.jam.redraw = (!self.taste.profile.off).then(|| (seed, tile, fresh, std::time::Instant::now()));
+        self.jam.redraw = Some((seed, tile, fresh, std::time::Instant::now()));
     }
 
     /// The tile last redrawn (`jam_redraw`), while it may still change: once every draw it chose
@@ -595,7 +625,10 @@ impl App {
         let best = {
             let previews = engine::lock(&self.preview);
             let looks: Option<Vec<f32>> = (clips.iter())
-                .map(|clip| previews.looks.iter().find(|(had, _)| had == clip).map(|(_, look)| self.taste.profile.shape.score(look)))
+                .map(|clip| {
+                    let look = previews.looks.iter().find(|(had, _)| had == clip).map(|(_, look)| look)?;
+                    Some(self.taste.profile.shape.score(look) - shape::deadness(look))
+                })
                 .collect();
             looks.and_then(|looks| best_redraw(fresh, |at| looks[at]))
         };
