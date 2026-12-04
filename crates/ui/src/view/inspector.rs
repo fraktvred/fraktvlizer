@@ -61,6 +61,10 @@ pub(crate) fn chain(
         let (mut remove, mut moved) = (None, None);
         for (index, effect) in effects.iter_mut().enumerate() {
             let defaults = EFFECTS.iter().find(|def| def.name == effect.kind).map_or(&[][..], |def| def.params);
+            // an FFGL plugin's name and file, what it says of itself where it is found, and why it draws nothing
+            let plugin = engine::ffgl::parse(&effect.kind).map(|(name, file)| (name.to_string(), file.to_string()));
+            let plugin_info = plugin.as_ref().and_then(|(_, file)| engine::ffgl::usable(file)).map(|(_, info)| info);
+            let trouble = plugin.as_ref().and_then(|(_, file)| crate::plugins::trouble(file));
             let card = egui::Frame::new()
                 .fill(PANEL)
                 .inner_margin(6)
@@ -70,11 +74,25 @@ pub(crate) fn chain(
                         Icon::Grip.paint(ui.painter(), grip, if grip_response.hovered() { FG } else { FAINT });
                         grip_response.dnd_set_drag_payload(Drag::Card(chain_id, index));
                         grip_response.hint(ui, "fxdrag");
-                        ui.label(egui::RichText::new(&effect.kind).font(medium(12.0)).color(if effect.enabled { FG } else { MUTE }));
+                        let shown = plugin.as_ref().map_or(effect.kind.as_str(), |(name, _)| name.as_str());
+                        ui.label(egui::RichText::new(shown).font(medium(12.0)).color(if effect.enabled { FG } else { MUTE }));
+                        if plugin.is_some() {
+                            let (tag, colour) = trouble.as_ref().map_or(("ffgl", MUTE), |trouble| (trouble.tag, trouble.colour));
+                            let response = ui.label(egui::RichText::new(tag).font(mono(TYPE_TAG)).color(colour));
+                            if let Some(trouble) = &trouble {
+                                response.hint_with(ui, || Info::new(shown, trouble.why.clone()));
+                            }
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             if Button::icon(Icon::Cross, "Remove").show(ui).hint(ui, "fxremove").clicked() {
                                 remove = Some(index);
+                            }
+                            if let (Some(trouble), Some((_, file))) = (&trouble, &plugin)
+                                && trouble.stopped
+                                && Button::new("Try again").quiet().show(ui).hint(ui, "fxretry").clicked()
+                            {
+                                engine::ffgl::try_again(file);
                             }
                             if Button::icon(Icon::Dot(effect.enabled), if effect.enabled { "Effect on" } else { "Effect off" })
                                 .on(effect.enabled)
@@ -105,6 +123,20 @@ pub(crate) fn chain(
                                 .inner;
                             if let Some(target) = target {
                                 mappable(&response, target(index, p), spots, mapped);
+                            }
+                        }
+                        // a plugin's values: shown by kind; one missing here keeps them, unshown
+                        if let Some(info) = &plugin_info {
+                            for param in info.params.iter().skip(effect.params.len()) {
+                                effect.params.push(engine::Param::new(param.default));
+                            }
+                            for (p, (param_ref, param)) in effect.params.iter_mut().zip(&info.params).enumerate() {
+                                let Some(reading) = param.kind.reading() else { continue };
+                                let response =
+                                    param_read(ui, (title, index, p), &param.name, param_ref, (param.default, reading, ""), signals, inner);
+                                if let Some(target) = target {
+                                    mappable(&response, target(index, p), spots, mapped);
+                                }
                             }
                         }
                         if EFFECTS.iter().any(|def| def.name == effect.kind && def.takes_colours()) {

@@ -8,6 +8,7 @@ mod about;
 mod carry;
 mod computer;
 mod defaults;
+mod plugins;
 mod show;
 
 pub use computer::DIMMEST;
@@ -54,6 +55,7 @@ pub enum Category {
     Output,
     AudioTempo,
     Inputs,
+    Plugins,
     Phone,
     Jam,
     Autopilot,
@@ -66,13 +68,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 15] = [
+    pub const ALL: [Category; 16] = [
         Category::General,
         Category::Interface,
         Category::Theme,
         Category::Output,
         Category::AudioTempo,
         Category::Inputs,
+        Category::Plugins,
         Category::Phone,
         Category::Jam,
         Category::Autopilot,
@@ -92,6 +95,7 @@ impl Category {
             Category::Output => "Output",
             Category::AudioTempo => "Audio & tempo",
             Category::Inputs => "Inputs",
+            Category::Plugins => "Plugins",
             Category::Phone => "Phone remote",
             Category::Jam => "Jam",
             Category::Autopilot => "Autopilot",
@@ -113,6 +117,7 @@ impl Category {
             Category::Output => "How the output windows draw on this computer's displays and GPU.",
             Category::AudioTempo => "Where the bands listen, and how Tap and Auto find the tempo.",
             Category::Inputs => "Control and pictures coming in from other programs and devices.",
+            Category::Plugins => "FFGL effects other people build, from the folders Resolume reads and your own.",
             Category::Phone => "Play Jam and the picked clip from a phone's browser on this Wi-Fi.",
             Category::Jam => "How Jam learns your taste, and how much it uses it.",
             Category::Autopilot => "What Autopilot takes from the music, how often it changes, and how Classic chooses.",
@@ -134,6 +139,7 @@ impl Category {
             Category::Output => "projector screen display hdr gpu vsync tearing latency",
             Category::AudioTempo => "bpm beat kick sound microphone",
             Category::Inputs => "midi osc controller camera webcam network",
+            Category::Plugins => "ffgl freeframe resolume effects folder bundle",
             Category::Phone => "phone companion remote qr pairing code wifi hotspot",
             Category::Jam => "taste tiles steer learn",
             Category::Autopilot => "phrase drop music order energy column auto bars",
@@ -369,6 +375,7 @@ impl App {
             Category::Output => self.output_settings(ui, rows, &mut prefs, show),
             Category::AudioTempo => self.audio_settings(ui, rows, &mut prefs),
             Category::Inputs => self.input_settings(ui, rows, &mut prefs),
+            Category::Plugins => self.plugin_settings(ui, rows, &mut prefs),
             Category::Phone => self.phone_settings(ui, rows, &mut prefs),
             Category::Jam => self.jam_settings(ui, rows),
             Category::Autopilot => {

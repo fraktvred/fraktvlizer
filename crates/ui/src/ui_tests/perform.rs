@@ -649,3 +649,50 @@ fn a_generator_dropped_or_armed_onto_an_empty_slot_fills_it() {
     harness.run_steps(2);
     assert_eq!(generator(&harness, (3, 6)).as_deref(), Some("Rings"));
 }
+
+/// The browser's FFGL folder lists a plugin found and one that can't run here with why; a clip's
+/// card shows the plugin's values by kind and marks one the computer does not have. No plugin is
+/// loaded: the scan's results are made up. FRAKTVLIZER_SHOT=<file>.png saves the picture.
+#[test]
+fn ffgl_plugins_show_in_the_browser_and_their_effect_cards() {
+    use engine::ffgl::{Found, ParamInfo, ParamKind, PluginInfo, PluginKind};
+    let param = |name: &str, kind: ParamKind, default: f32| ParamInfo { name: name.into(), kind, default };
+    let info = PluginInfo {
+        name: "Kaleido Pro".into(),
+        id: "KPro".into(),
+        kind: PluginKind::Effect,
+        params: vec![
+            param("Segments", ParamKind::Whole { min: 2.0, max: 12.0 }, 0.4),
+            param("Mode", ParamKind::Choice { names: vec!["Square".into(), "Triangle".into()], values: vec![0.0, 1.0] }, 1.0),
+            param("Mirror edges", ParamKind::Toggle, 1.0),
+            param("Label", ParamKind::Unsupported(100), 0.0),
+        ],
+    };
+    engine::ffgl::set_found(vec![
+        Found { path: "/plugins/KaleidoPro.bundle".into(), modified: 0, info: Ok(info) },
+        Found { path: "/plugins/Ripple Warp.bundle".into(), modified: 0, info: Err("Built for Intel Macs only: ask its maker".into()) },
+    ]);
+    let mut harness = whole_app(crate::Workspace::Perform);
+    edit_show(&mut harness, |show| {
+        let mut clip = engine::Clip::new("Solid");
+        clip.effects.push(engine::Effect::new(&engine::ffgl::kind("Kaleido Pro", "KaleidoPro.bundle")).expect("a plugin found"));
+        let missing = engine::ffgl::kind("Plasma", "Plasma.bundle");
+        assert_eq!(engine::Effect::new(&missing), None, "a plugin not found makes no new effect");
+        clip.effects.push(engine::Effect { kind: missing, params: vec![engine::Param::new(0.5)], enabled: true, colours: Vec::new() });
+        show.layers[0].clips[0] = Some(clip);
+        show.layers[0].playing = Some(0);
+    });
+    let app = harness.state_mut();
+    (app.browser_tab, app.selected) = (1, 0);
+    // the built-in folders folded, so the FFGL folder is in view
+    app.browser_folded.extend(crate::view::EFFECT_FOLDERS.iter().map(|(folder, _, _)| *folder));
+    harness.run_steps(4);
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        harness.render().expect("a GPU to render with").save(path).unwrap();
+    }
+    // the browser's tags are painted, out of the tree: the picture shows "Intel only"
+    for shown in ["Kaleido Pro", "Ripple Warp", "Segments", "Mode", "Mirror edges", "Plasma", "missing"] {
+        assert!(harness.query_all_by_label_contains(shown).next().is_some(), "{shown} is not shown");
+    }
+    assert!(harness.query_all_by_label_contains("Label").next().is_none(), "a text parameter is not shown");
+}

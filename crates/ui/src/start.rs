@@ -595,6 +595,7 @@ pub(crate) fn run() {
             };
             app.load_settings(&shown);
             app.remember_files();
+            app.look_for_plugins(true, &app.prefs.plugin_folders.clone());
             Ok(Box::new(app))
         }),
         &event_loop,

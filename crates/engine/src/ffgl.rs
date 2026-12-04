@@ -211,6 +211,20 @@ impl ParamKind {
         }
     }
 
+    /// How its value box reads, agreeing with `to_plugin`; None for one not shown (`Unsupported`).
+    pub fn reading(&self) -> Option<crate::Reading> {
+        use crate::reading::Steps;
+        Some(match self {
+            ParamKind::Unsupported(_) => return None,
+            ParamKind::Number { min: 0.0, max: 1.0 } => crate::Reading::Plain,
+            ParamKind::Number { min, max } => crate::Reading::Range { min: *min, max: *max },
+            ParamKind::Whole { min, max } => crate::Reading::Steps(Steps::round((max - min).max(1.0), *min, 1.0)),
+            ParamKind::Toggle | ParamKind::Event => crate::Reading::Steps(Steps::names(&["Off", "On"])),
+            ParamKind::Choice { names, .. } if names.len() > 1 => crate::Reading::Steps(Steps::names(leaked(names))),
+            ParamKind::Choice { .. } => crate::Reading::Plain,
+        })
+    }
+
     /// The show's 0..1 value for a value the plugin gave (its default).
     pub fn from_plugin(&self, plugin: f32) -> f32 {
         let value = match self {
@@ -227,6 +241,20 @@ impl ParamKind {
         };
         if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
     }
+}
+
+/// `names` as a list that lives as long as the app, kept once per list: `Steps` names are `'static`.
+/// shortcut: grows by each plugin's choices once (a few kilobytes), give `Reading` owned names if
+/// plugins change their lists while the app runs.
+fn leaked(names: &[String]) -> &'static [&'static str] {
+    static KEPT: Mutex<Vec<&'static [&'static str]>> = Mutex::new(Vec::new());
+    let mut kept = crate::lock(&KEPT);
+    if let Some(list) = kept.iter().find(|list| list.iter().eq(names.iter())) {
+        return list;
+    }
+    let list: &'static [&'static str] = Box::leak(names.iter().map(|name| &*Box::leak(name.clone().into_boxed_str())).collect());
+    kept.push(list);
+    list
 }
 
 /// What the app tells a helper, one JSON line each. (The helper and its wire are macOS's alone so

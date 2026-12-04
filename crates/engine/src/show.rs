@@ -631,8 +631,12 @@ fn is_on(value: &bool) -> bool {
 }
 
 impl Effect {
-    /// The named built-in effect with its default parameters.
+    /// The named built-in effect, or an FFGL plugin's (`ffgl::kind`) found here, with its default parameters.
     pub fn new(kind: &str) -> Option<Effect> {
+        if let Some((_, file)) = crate::ffgl::parse(kind) {
+            let (_, info) = crate::ffgl::usable(file)?;
+            return Some(crate::ffgl::effect(file, &info));
+        }
         let def = crate::EFFECTS.iter().find(|e| e.name == kind)?;
         Some(Effect {
             kind: kind.into(),

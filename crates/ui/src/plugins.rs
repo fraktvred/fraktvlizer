@@ -1,0 +1,161 @@
+//! FFGL plugins in the app (`engine::ffgl`): the folders looked in, the look through them on a
+//! thread (at start and on Settings › Plugins › Look again), and what it found kept in `FILE` in the
+//! settings folder, so a show's plugins play at start before the look ends. That file names this
+//! computer's plugins: Move to another computer never carries it (`settings/carry.rs`).
+use crate::App;
+use crate::style::{ORANGE, RED};
+use eframe::egui::Color32;
+use engine::ffgl::{self, Found, PluginKind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const FILE: &str = "plugins.json";
+
+#[derive(Default)]
+pub struct Plugins {
+    /// A look through the folders is under way.
+    looking: Arc<AtomicBool>,
+}
+
+impl Plugins {
+    pub fn looking(&self) -> bool {
+        self.looking.load(Ordering::Relaxed)
+    }
+}
+
+/// Every folder looked in, each once: the default ones (Resolume's, then the settings folder's own),
+/// then those added in Settings.
+pub fn folders(settings: Option<&Path>, added: &[PathBuf]) -> Vec<PathBuf> {
+    let mut folders = settings.map_or_else(Vec::new, |dir| ffgl::default_folders(&ffgl::own_folder(dir)));
+    for folder in added {
+        if !folders.contains(folder) {
+            folders.push(folder.clone());
+        }
+    }
+    folders
+}
+
+/// The few words beside an unusable plugin's name, from its `why` (`ffgl::not_for_this_computer`,
+/// the scan's mixer refusal); the whole `why` goes in its Info text.
+pub fn tag(why: &str) -> &'static str {
+    if why.contains("Intel Macs only") {
+        "Intel only"
+    } else if why.contains("for Windows") {
+        "Windows"
+    } else if why.contains("for Linux") {
+        "Linux"
+    } else if why.starts_with("A mixer") {
+        "mixer"
+    } else {
+        "won't load"
+    }
+}
+
+/// A plugin's name: its own, or its file's without the extension where it does not load.
+pub fn name(found: &Found) -> String {
+    match &found.info {
+        Ok(info) => info.name.clone(),
+        Err(_) => found.path.file_stem().map_or_else(|| found.file(), |stem| stem.to_string_lossy().into_owned()),
+    }
+}
+
+/// Why the plugin `file` an effect names draws nothing, as its card says it.
+pub struct Trouble {
+    /// The few words beside its name, and their colour: RED for missing or stopped, ORANGE for a
+    /// plugin that cannot run here (nothing is broken, it is the plugin's limit).
+    pub tag: &'static str,
+    pub colour: Color32,
+    pub why: String,
+    /// It stopped while playing: Try again starts it again.
+    pub stopped: bool,
+}
+
+pub fn trouble(file: &str) -> Option<Trouble> {
+    let found = ffgl::found();
+    match found.iter().find(|found| found.file() == file).map(|found| &found.info) {
+        None => Some(Trouble {
+            tag: "missing",
+            colour: RED,
+            why: format!("{file} is in no plugin folder on this computer. Add its folder in Settings › Plugins."),
+            stopped: false,
+        }),
+        Some(Err(why)) => Some(Trouble { tag: tag(why), colour: ORANGE, why: format!("{why}."), stopped: false }),
+        Some(Ok(_)) => ffgl::problems().into_iter().find(|problem| problem.file == file).map(|problem| Trouble {
+            tag: "stopped",
+            colour: RED,
+            why: format!("{}, so the layer plays on without it.", problem.why),
+            stopped: true,
+        }),
+    }
+}
+
+/// The effects the browser offers: the plugins found that are effects, and those that cannot run
+/// here, listed with why (user, 2026-12-04: never hidden). Sources come with FFGL sources.
+pub fn effects(found: &[Found]) -> impl Iterator<Item = &Found> {
+    found.iter().filter(|found| found.info.as_ref().map_or(true, |info| info.kind == PluginKind::Effect))
+}
+
+impl App {
+    /// Look through the plugin folders (the default ones and `added`) on a thread, unless a look is
+    /// under way. At start (`kept`), what the last look found is put in place first.
+    pub fn look_for_plugins(&mut self, kept: bool, added: &[PathBuf]) {
+        if self.plugins.looking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let dir = self.settings.clone();
+        if kept
+            && let Some(dir) = &dir
+            && let Ok(text) = std::fs::read_to_string(dir.join(FILE))
+            && let Ok(found) = serde_json::from_str::<Vec<Found>>(&text)
+        {
+            ffgl::set_found(found);
+        }
+        let folders = folders(dir.as_deref(), added);
+        let (looking, wake) = (self.plugins.looking.clone(), self.wake.clone());
+        let started = std::thread::Builder::new().name("plugin look".into()).spawn(move || {
+            // there, so Settings' Show finds the folder to drop plugins into
+            if let Some(dir) = &dir {
+                let _ = std::fs::create_dir_all(ffgl::own_folder(dir));
+            }
+            let found = ffgl::scan(&folders, &ffgl::found());
+            if let Some(dir) = &dir
+                && let Ok(text) = serde_json::to_string_pretty(&found)
+                && let Err(e) = engine::write_whole(&dir.join(FILE), &text)
+            {
+                engine::trail::warn(format!("the plugins found were not kept: {e}"));
+            }
+            engine::trail::note(format!("{} FFGL plugins found", found.len()));
+            ffgl::set_found(found);
+            looking.store(false, Ordering::Relaxed);
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        if started.is_err() {
+            self.plugins.looking.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_reason_a_plugin_cannot_run_gets_its_tag() {
+        assert_eq!(tag("Built for Intel Macs only: ask its maker for an Apple silicon version"), "Intel only");
+        assert_eq!(tag("A plugin for Windows, which cannot run on a Mac"), "Windows");
+        assert_eq!(tag("A mixer, which takes two pictures: not offered"), "mixer");
+        assert_eq!(tag("Not an FFGL plugin: the bundle holds no program"), "won't load");
+    }
+
+    #[test]
+    fn added_folders_follow_the_defaults_once() {
+        let dir = Path::new("/settings");
+        let own = ffgl::own_folder(dir);
+        let listed = folders(Some(dir), &[own.clone(), PathBuf::from("/vj/plugins")]);
+        assert_eq!(listed.iter().filter(|folder| **folder == own).count(), 1);
+        assert_eq!(listed.last(), Some(&PathBuf::from("/vj/plugins")));
+    }
+}
