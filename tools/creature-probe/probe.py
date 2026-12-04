@@ -182,6 +182,27 @@ def recording(folder, fps):
     return frames[-1][0], at
 
 
+def copies(seconds, at, n):
+    """A crowd of `n` from a one-person recording: copies side by side, smaller, each `seconds / n` later in it (so
+    they dance differently), the later ones a little further away."""
+    if n <= 1:
+        return at
+    size = int(SIZE * 1.6 / n)
+
+    def crowd_at(t):
+        mask, depth = Image.new("L", (SIZE, SIZE)), Image.new("L", (SIZE, SIZE))
+        for i in range(n):
+            m, d = at((t + i * seconds / n) % seconds)
+            m, d = m.resize((size, size), Image.NEAREST), d.resize((size, size), Image.NEAREST)
+            d = d.point(lambda v, far=1.0 - 0.15 * i: int(v * far))
+            x = round(i * (SIZE - size) / (n - 1))
+            mask.paste(m, (x, SIZE - size), m)
+            depth.paste(d, (x, SIZE - size), m)
+        return mask, depth
+
+    return crowd_at
+
+
 def play(pipe, embeds, at, seconds, kind, device, scale, method, path):
     """Plays `at` (time to mask and depth) for `seconds` at FPS into the video `path`: the model runs on the silhouette
     of the moment it starts, its picture lands a model's time later, and the screen crossfades from the last picture
@@ -247,11 +268,13 @@ def main():
     if folder:
         # people-probe saves every 2nd frame of the Kinect's 30 fps, which its loop reached at about 19
         seconds, at = recording(folder, float(os.environ.get("RECORDED_FPS", "19.2")))
+        people = int(os.environ.get("PEOPLE", "1"))
+        at = copies(seconds, at, people)
         for name, prompt in creatures.items():
             embeds, _ = pipe.encode_prompt(prompt, device, 1, False)
             for method in methods:
                 rate, flicker = play(pipe, embeds, at, seconds, kind, device, scale, method,
-                                     f"{out}/kinect_{name}_{kind}_{method}.mp4")
+                                     f"{out}/kinect_{name}_{kind}_{method}_{people}.mp4")
                 print(f"{name:10} {method:12} {rate:.1f} pictures a second, flicker {flicker:.3f}")
         return
 

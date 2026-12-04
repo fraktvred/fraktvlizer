@@ -53,6 +53,12 @@ every 2nd frame's `mask_N.pgm` and `depth_N.pgm` (the loop ran at 19 fps with th
 - Plain prompts for the whole list (now `CREATURES`), fresh, outline: flicker penguins 0.172, robots 0.147,
   skeletons 0.113, aliens 0.057, 6–6.7 pictures a second. Each is the same creature picture after picture, posed
   as the person. Skeletons and aliens are thinner than the body, so the mask shows black around them.
+- More than one person: `PEOPLE=n` makes a crowd of the recording (n copies side by side, smaller, each later in
+  it). The outline sets the count, not the prompt: "a single ..." still draws one creature per person at 3 and 6
+  (penguin flicker 0.162 at 3, 0.180 at 6). A count-free plural prompt ("emperor penguins standing, ...") did no
+  better at 3 (0.165) and worse at 6 (0.239, paler, blotchy), so the list keeps "a single". At 3 the others hold too
+  (robots 0.173, skeletons 0.140, aliens 0.077). Weak spots: copies that overlap merge into one creature, now and
+  then one is left half drawn (black in its mask), and at 6 each is ~130 px of the 512, so detail goes.
 - Open: a crossfade shorter than the gap (less ghosting at 6 a
   second); img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
   mid-way, SD-Turbo (another download); 256 or 384 px; the time through CoreML with a show drawing on the GPU;
