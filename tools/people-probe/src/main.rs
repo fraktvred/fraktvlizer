@@ -39,7 +39,7 @@ struct People {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: people-probe <model.onnx> <out-dir> (<picture>... | --live [seconds] [wide | narrow])";
+    let usage = "usage: people-probe <model.onnx> <out-dir> (<picture>... | --live [seconds] [wide | narrow] [every])";
     let (Some(model), Some(out)) = (args.first(), args.get(1)) else { panic!("{usage}") };
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).expect("making the out folder");
@@ -59,7 +59,9 @@ fn main() {
                 Some("narrow") => kinect::Mode::NfovUnbinned,
                 Some(other) => panic!("{other}: wide or narrow"),
             };
-            live(&mut session, &out, seconds, mode)
+            // every frame (1) gives a sequence the creature probe can play
+            let every = args.get(5).map_or(15, |s| s.parse().expect("every is a number"));
+            live(&mut session, &out, seconds, mode, every)
         }
         Some(_) => {
             for path in &args[2..] {
@@ -139,9 +141,10 @@ fn find(session: &mut Session, picture: &Picture) -> ort::Result<People> {
     Ok(people)
 }
 
-/// The Kinect's infrared live through the model for `seconds`: its time a frame, and every 15th frame saved (the
-/// picture with its mask, and the infrared and depth as `grab` writes them, to run again from the files).
-fn live(session: &mut Session, out: &Path, seconds: u64, mode: kinect::Mode) {
+/// The Kinect's infrared live through the model for `seconds`: its time a frame, and every `every`th frame saved (the
+/// picture with its mask, the infrared and depth as `grab` writes them, to run again from the files, and the mask
+/// snapped to the depth as `mask_N.pgm`, 65535 for a person, for `tools/creature-probe`).
+fn live(session: &mut Session, out: &Path, seconds: u64, mode: kinect::Mode, every: usize) {
     let mut device = kinect::Kinect::open(None).unwrap_or_else(|e| panic!("{e}"));
     let json = device.calibration_json().unwrap_or_else(|e| panic!("{e}"));
     let block = device.start(mode, 30).unwrap_or_else(|e| panic!("{e}"));
@@ -156,10 +159,12 @@ fn live(session: &mut Session, out: &Path, seconds: u64, mode: kinect::Mode) {
         let ran = Instant::now();
         let people = find(session, &picture).expect("running the model");
         model_ms += ran.elapsed().as_secs_f32() * 1000.0;
-        if frames % 15 == 0 {
+        if frames % every == 0 {
             save(&out.join(format!("live_{frames}_people.png")), &picture, &people);
             pgm(&out.join(format!("ir_{frames}.pgm")), (width, height), &ir);
             pgm(&out.join(format!("depth_{frames}.pgm")), (width, height), &depth);
+            let mask: Vec<u16> = snapped(&depth, &people).iter().map(|&person| if person { 65535 } else { 0 }).collect();
+            pgm(&out.join(format!("mask_{frames}.pgm")), (width, height), &mask);
             println!("frame {frames}: {} people {:?}", people.scores.len(), rounded(&people.scores));
         }
         frames += 1;

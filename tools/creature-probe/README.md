@@ -31,8 +31,25 @@ its newest picture drawn through the live mask and crossfaded into the next.
   inputs. The depth input sets nearer dancers in front, as the Kinect's depth would.
 - Between pictures it is not steady: the same seed and prompt give a new penguin each time the pose changes (mean
   change inside the dancers 0.18 aliens to 0.33 penguins, 0..1), so the crossfade shows two creatures blended,
-  a ghostly double image. This, not the speed, is the open problem.
-- Open: steadiness (the last picture fed back as img2img at low strength, StreamDiffusion style; smaller ControlNet
-  scale; a crossfade only where the mask moved), 256 or 384 px for speed, the time through CoreML and with a show
-  drawing on the same GPU, real Kinect silhouettes (infrared people mask, crowds), and the model's licence text
-  (openrail++ per the model cards; read the full text before shipping).
+  a ghostly double image. This, not the speed, is the open problem; see below.
+
+## On a real Kinect recording (2026-12-04, one person in Narrow, 20 s)
+
+`../people-probe` records one: `cargo run --release -- rfdetr-seg-nano.onnx out/seq --live 20 narrow 2` writes
+every 2nd frame's `mask_N.pgm` and `depth_N.pgm` (the loop ran at 19 fps with the model). Then
+`... python probe.py out/ ../people-probe/out/seq` plays it; `METHODS`, `ONLY`, `VIDEO_INPUT` and `PROMPT` pick what.
+
+- Fresh pictures (a fixed seed, noise alone each time) follow the person well: a penguin with its arms up, waving,
+  turning, every time. Flicker 0.215 with the list's rave prompts.
+- Carrying the last picture over drifts, since the model is distilled for one step from pure noise only:
+  `feedback` (img2img from the last picture at strength 0.5 or 0.35) washes out to grey mush within seconds
+  (flicker 0.02 because nothing is left); `blend` (the last picture's latent mixed into the noise) fades to black.
+- `anchor` (the noise leaning toward the first picture only, no loop): no drift, but the first picture's layout
+  leaks through, and the creature turns into an abstract glowing texture in the person's shape. Not a creature.
+- What works: a plain prompt. "a single emperor penguin standing, front view, full body, plain black background,
+  soft studio light, highly detailed feathers": the same emperor penguin picture after picture, flicker 0.172,
+  and no rave background to hide by the mask. Steadiness comes from the prompt, not from the noise.
+- Open: a plain prompt for each creature in the list; a crossfade shorter than the gap (less ghosting at 6 a
+  second); img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
+  mid-way, SD-Turbo (another download); 256 or 384 px; the time through CoreML with a show drawing on the GPU;
+  crowds; the model's licence text (openrail++ per the model cards; read the full text before shipping).

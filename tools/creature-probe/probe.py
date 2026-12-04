@@ -16,7 +16,8 @@ import time
 
 import numpy as np
 import torch
-from diffusers import AutoencoderTiny, ControlNetModel, StableDiffusionControlNetPipeline
+from diffusers import (AutoencoderTiny, ControlNetModel, StableDiffusionControlNetImg2ImgPipeline,
+                       StableDiffusionControlNetPipeline)
 from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 512
@@ -96,18 +97,38 @@ def load(device):
     pipe.vae = AutoencoderTiny.from_pretrained("IDKiro/sdxs-512-dreamshaper", subfolder="vae", torch_dtype=dtype)
     pipe.to(device)
     pipe.set_progress_bar_config(disable=True)
+    pipe.img2img = StableDiffusionControlNetImg2ImgPipeline(**pipe.components)
+    pipe.img2img.set_progress_bar_config(disable=True)
     return pipe
 
 
-def generate(pipe, embeds, control, device, scale):
+def generate(pipe, embeds, control, device, scale, start=None, strength=1.0, blend=0.0):
+    """The model's picture (SIZE x SIZE x 3, 0..1) for `control`; from `start` (a picture as `generate` gives) noised
+    to `strength` when there is one, else from noise alone, with `blend` of `start`'s latent mixed into that noise.
+    One UNet run either way."""
     # A fixed seed for every frame: the same noise each time, so the creatures change only where the dancers do.
     generator = torch.Generator(device="cpu").manual_seed(SEED)
-    image = pipe(prompt_embeds=embeds, image=control.convert("RGB"), width=SIZE, height=SIZE, guidance_scale=0.0,
-                 num_inference_steps=1, generator=generator, controlnet_conditioning_scale=scale,
-                 output_type="np").images[0]
+    common = dict(prompt_embeds=embeds, guidance_scale=0.0, generator=generator, controlnet_conditioning_scale=scale,
+                  output_type="np")
+    if start is None or strength >= 1.0:
+        latents = None
+        if start is not None and blend > 0.0:
+            # still the one step from pure noise the model learnt, but the noise leans toward the last picture's
+            # latent, kept at unit variance so the model sees what it expects
+            noise = torch.randn((1, 4, SIZE // 8, SIZE // 8), generator=torch.Generator().manual_seed(SEED))
+            pixels = pipe.image_processor.preprocess(to_image(start)).to(device, pipe.vae.dtype)
+            last = pipe.vae.encode(pixels).latents.float().cpu()
+            last = (last - last.mean()) / last.std()
+            latents = (np.sqrt(1 - blend) * noise + np.sqrt(blend) * last).to(device, pipe.unet.dtype)
+        image = pipe(image=control.convert("RGB"), width=SIZE, height=SIZE, num_inference_steps=1, latents=latents,
+                     **common).images[0]
+    else:
+        # the trailing schedule's steps from `strength` down: of round(1 / strength) steps img2img runs the last one
+        image = pipe.img2img(image=to_image(start), control_image=control.convert("RGB"), strength=strength,
+                             num_inference_steps=round(1 / strength), **common).images[0]
     if device == "mps":
         torch.mps.synchronize()
-    return image  # SIZE x SIZE x 3, 0..1
+    return image
 
 
 def masked(image, mask):
@@ -118,13 +139,118 @@ def to_image(array):
     return Image.fromarray((np.clip(array, 0, 1) * 255).astype(np.uint8))
 
 
+def read_pgm(path):
+    """A 16-bit PGM as people-probe writes them, centre-cropped square and scaled to SIZE, as an 'I;16' array."""
+    with open(path, "rb") as f:
+        data = f.read()
+    words, at = [], 0
+    while len(words) < 4:
+        while data[at:at + 1].isspace():
+            at += 1
+        begin = at
+        while not data[at:at + 1].isspace():
+            at += 1
+        words.append(data[begin:at])
+    width, height = int(words[1]), int(words[2])
+    pixels = np.frombuffer(data[at + 1:], dtype=">u2").reshape(height, width).astype(np.float32)
+    side = min(width, height)
+    left, top = (width - side) // 2, (height - side) // 2
+    square = Image.fromarray(pixels[top:top + side, left:left + side])
+    return np.asarray(square.resize((SIZE, SIZE), Image.NEAREST))
+
+
+def recording(folder, fps):
+    """The people-probe recording in `folder` (`mask_N.pgm` and `depth_N.pgm`, N the Kinect's frame at `fps`): its
+    length in seconds and a function from a time to its mask and depth picture as `crowd` gives them."""
+    numbers = sorted(int(name[5:-4]) for name in os.listdir(folder) if name.startswith("mask_"))
+    frames = []
+    for n in numbers:
+        mask = read_pgm(f"{folder}/mask_{n}.pgm") > 0
+        mm = read_pgm(f"{folder}/depth_{n}.pgm")
+        # nearer brighter, as `crowd`'s depth: 0.5 m white down to 3.5 m dim, nothing outside the person
+        near = np.clip(1.0 - (mm - 500.0) / 3000.0, 0.25, 1.0) * mask
+        frames.append((n / fps, Image.fromarray((mask * 255).astype(np.uint8)),
+                       Image.fromarray((near * 255).astype(np.uint8))))
+
+    def at(t):
+        latest = max((frame for frame in frames if frame[0] <= t), key=lambda frame: frame[0], default=frames[0])
+        return latest[1], latest[2]
+
+    return frames[-1][0], at
+
+
+def play(pipe, embeds, at, seconds, kind, device, scale, method, path):
+    """Plays `at` (time to mask and depth) for `seconds` at FPS into the video `path`: the model runs on the silhouette
+    of the moment it starts, its picture lands a model's time later, and the screen crossfades from the last picture
+    to it, always through the live mask. `method` "fresh" starts each picture from noise; "feedback<s>" from the last
+    picture noised to strength s, so the creatures carry over. Returns the pictures a second and the flicker."""
+    strength = float(method[len("feedback"):]) if method.startswith("feedback") else 1.0
+    # "blend<a>" leans each picture's noise toward the last picture, "anchor<a>" toward the first one alone: a loop
+    # of the model's own pictures drifted (feedback to grey mush, blend to black, 2026-12-04), a fixed one cannot
+    anchored = method.startswith("anchor")
+    blend = float(method[len("anchor" if anchored else "blend"):]) if method.startswith(("blend", "anchor")) else 0.0
+    carries = strength < 1.0 or blend > 0.0
+    m, d = at(0.0)
+    first = generate(pipe, embeds, INPUTS[kind](m, d), device, scale)
+    # timed over three runs after a warm-up one: a single run caught MPS compiling now and then
+    generate(pipe, embeds, INPUTS[kind](m, d), device, scale, first if carries else None, strength, blend)
+    t0 = time.perf_counter()
+    for _ in range(3):
+        generate(pipe, embeds, INPUTS[kind](m, d), device, scale, first if carries else None, strength, blend)
+    every = max(1, round((time.perf_counter() - t0) / 3 * FPS))
+    frames = round(seconds * FPS)
+    pictures, flicker, last = {}, [], first
+    for f in range(0, frames + every, every):
+        m, d = at(f / FPS)
+        start = (first if anchored else last) if carries else None
+        last = generate(pipe, embeds, INPUTS[kind](m, d), device, scale, start, strength, blend)
+        pictures[f] = last
+        if f - every in pictures:
+            both = (np.asarray(m) > 0) & (np.asarray(at((f - every) / FPS)[0]) > 0)
+            flicker.append(float(np.abs(pictures[f] - pictures[f - every])[both].mean()))
+    video = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                              "-s", f"{SIZE}x{SIZE}", "-r", str(FPS), "-i", "-", "-pix_fmt", "yuv420p", path],
+                             stdin=subprocess.PIPE)
+    for f in range(frames):
+        # The picture started at `landed - every` is shown from `landed` on, so it is a model's time late.
+        landed = (f // every) * every
+        newer = pictures[max(0, landed - every)]
+        older = pictures[max(0, landed - 2 * every)]
+        mix = (f - landed) / every
+        shown = older * (1 - mix) + newer * mix
+        m, _ = at(f / FPS)
+        video.stdin.write((np.clip(masked(shown, m), 0, 1) * 255).astype(np.uint8).tobytes())
+    video.stdin.close()
+    video.wait()
+    return FPS / every, float(np.mean(flicker))
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "out"
+    # a people-probe recording (`--live <s> narrow 2` writes one) instead of the made-up crowd
+    folder = sys.argv[2] if len(sys.argv) > 2 else None
     scale = float(os.environ.get("CONTROL_SCALE", "1.0"))
+    kind = os.environ.get("VIDEO_INPUT", "outline")
+    methods = os.environ.get("METHODS", "fresh").split(",")
+    creatures = {k: v for k, v in CREATURES.items() if k in os.environ.get("ONLY", ",".join(CREATURES)).split(",")}
+    # a prompt to try in place of the list's, for the one creature in ONLY
+    if os.environ.get("PROMPT"):
+        creatures = {name: os.environ["PROMPT"] for name in creatures}
     os.makedirs(out, exist_ok=True)
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     pipe = load(device)
-    print(f"device {device}, control scale {scale}")
+    print(f"device {device}, control scale {scale}, input {kind}")
+
+    if folder:
+        # people-probe saves every 2nd frame of the Kinect's 30 fps, which its loop reached at about 19
+        seconds, at = recording(folder, float(os.environ.get("RECORDED_FPS", "19.2")))
+        for name, prompt in creatures.items():
+            embeds, _ = pipe.encode_prompt(prompt, device, 1, False)
+            for method in methods:
+                rate, flicker = play(pipe, embeds, at, seconds, kind, device, scale, method,
+                                     f"{out}/kinect_{name}_{kind}_{method}.mp4")
+                print(f"{name:10} {method:12} {rate:.1f} pictures a second, flicker {flicker:.3f}")
+        return
 
     mask, depth = crowd(1.0)
     report = []
@@ -143,41 +269,14 @@ def main():
         to_image(np.concatenate(rows, axis=0)).save(f"{out}/{name}_sheet.png")
     print("\n".join(report))
 
-    # The playback: the model runs on the silhouette of the moment it starts, its picture lands `every` frames
-    # later, and the screen crossfades from the last picture to it over the next `every` frames, always through
-    # the live mask.
-    kind = os.environ.get("VIDEO_INPUT", "outline")
     start = time.perf_counter()
-    for name, prompt in CREATURES.items():
+    for name, prompt in creatures.items():
         embeds, _ = pipe.encode_prompt(prompt, device, 1, False)
-        generate(pipe, embeds, INPUTS[kind](mask, depth), device, scale)
-        t0 = time.perf_counter()
-        generate(pipe, embeds, INPUTS[kind](mask, depth), device, scale)
-        every = max(1, round((time.perf_counter() - t0) * FPS))
-        frames = FPS * SECONDS
-        pictures, flicker = {}, []
-        for f in range(0, frames + every, every):
-            m, d = crowd(f / FPS)
-            pictures[f] = generate(pipe, embeds, INPUTS[kind](m, d), device, scale)
-            if f - every in pictures:
-                both = (np.asarray(m) > 0) & (np.asarray(crowd((f - every) / FPS)[0]) > 0)
-                flicker.append(float(np.abs(pictures[f] - pictures[f - every])[both].mean()))
-        video = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                                  "-s", f"{SIZE}x{SIZE}", "-r", str(FPS), "-i", "-", "-pix_fmt", "yuv420p",
-                                  f"{out}/{name}_{kind}.mp4"], stdin=subprocess.PIPE)
-        for f in range(frames):
-            # The picture started at `landed - every` is shown from `landed` on, so it is a model's time late.
-            landed = (f // every) * every
-            newer = pictures[max(0, landed - every)]
-            older = pictures[max(0, landed - 2 * every)]
-            mix = (f - landed) / every
-            shown = older * (1 - mix) + newer * mix
-            m, _ = crowd(f / FPS)
-            video.stdin.write((np.clip(masked(shown, m), 0, 1) * 255).astype(np.uint8).tobytes())
-        video.stdin.close()
-        video.wait()
-        print(f"{name:10} video: a picture every {every} frames ({FPS / every:.1f} a second), "
-              f"flicker {np.mean(flicker):.3f} (mean change inside the dancers between pictures, 0..1)")
+        for method in methods:
+            rate, flicker = play(pipe, embeds, crowd, SECONDS, kind, device, scale, method,
+                                 f"{out}/{name}_{kind}_{method}.mp4")
+            print(f"{name:10} {method:12} {rate:.1f} pictures a second, flicker {flicker:.3f} (mean change inside the "
+                  "dancers between pictures, 0..1)")
     print(f"videos took {time.perf_counter() - start:.0f} s")
 
 
