@@ -164,6 +164,20 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "On grows only from people: walls and tables don't.",
         ],
     ),
+    (
+        "Depth trails",
+        &[
+            "The nearest distance that draws lines, in metres.",
+            "The farthest that draws lines; keep it short of the walls.",
+            "How far apart the contour lines are.",
+            "How long the trails last, 0.2 to 4 seconds.",
+            "How fast the trails flow away; the bass pushes them.",
+            "0 is white; up brings colours by distance.",
+            "On fills the screen, cutting the edges; Off shows it whole.",
+            "Mirrors the depth, so people see themselves as in a mirror.",
+            "On traces only people: walls and tables don't.",
+        ],
+    ),
     ("LED wall", &["Makes the dots smaller and more.", "Which beat pattern the dots light in.", "How much the unlit dots glow; 0 is off."]),
     (
         "Clovers",

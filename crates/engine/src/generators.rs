@@ -179,7 +179,7 @@ impl GeneratorDef {
             // Speed: 120 + 840 * p.w steps a second
             "Depth coral" => 120.0 + 840.0 * params[3],
             // dt = 1.0 / 60.0
-            "Flow field" | "Swarm" | "Fluid" => 60.0,
+            "Flow field" | "Swarm" | "Fluid" | "Depth trails" => 60.0,
             // its state is unused (every dot is a function of its number and the clock)
             "Scope" => 1.0,
             _ => 60.0,
@@ -252,6 +252,8 @@ impl GeneratorDef {
             ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
             ("Depth coral", 8..=10) => Steps::names(&["Off", "On"]),
+            ("Depth trails", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth trails", 6..=8) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1662,6 +1664,31 @@ pub const GENERATORS: &[GeneratorDef] = &[
          values does; People on grows only from people, once the people finder runs. Heavy on the GPU.",
         about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
         wgsl: include_str!("generators/depth_coral.wgsl"),
+    },
+    // Depth trails (user, 2026-12-04): Depth dust's idea with line trails instead of dots; values are guesses, untried
+    GeneratorDef {
+        name: "Depth trails",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Spacing", 0.3),
+            ("Life", 0.3),
+            ("Drift", 0.4),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Thin white lines on black tracing whatever an Azure Kinect depth camera sees between Near and Far (people \
+         on a dance floor): the outline and contour lines round the body's shape; every move leaves streaks of fading \
+         lines behind it that drift off, so dancing draws long swirling trails, and a body standing still shows dimmer \
+         lines. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Spacing how far \
+         apart the contour lines are, about 2 cm to half a metre; Life how long the trails last, 0.2 to 4 seconds; \
+         Drift how fast the trails flow away, and the bass pushes them; Colour 0 white, up to 1 neon colours by \
+         distance; Fill and Mirror place the depth as a Depth clip with the same values does; People on traces only \
+         people, once the people finder runs.",
+        about: "Line trails tracing every move of whoever an Azure Kinect sees between *Near* and *Far*.",
+        wgsl: include_str!("generators/depth_trails.wgsl"),
     },
 ];
 

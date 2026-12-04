@@ -429,3 +429,48 @@ fn own_colours_replace_the_built_in_palette() {
     white.clips[0].as_mut().unwrap().effects.push(colourise);
     near(centre(&mut e, vec![white]), 64);
 }
+
+/// Depth trails: a body in range is outlined, the lines it leaves when it moves away stay a while and fade over Life,
+/// and a Kinect that sees nothing draws nothing.
+#[test]
+fn depth_trails_leave_lines_behind_a_move() {
+    // a body 1 m away on the left or the right quarter of an 8 × 4 depth picture
+    let body = |left: bool| {
+        let quarter: Vec<u16> = (0..32).map(|at| if if left { at % 8 < 2 } else { at % 8 >= 6 } { 1000 } else { 0 }).collect();
+        engine::put_test_depth((8, 4), &quarter, Some("test kinect for trails"))
+    };
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for trails"));
+    // lit pixels in the left half and in all of the picture after running from `from` to `to` seconds on `e`
+    let lit = |e: &mut engine::Engine, device: &str, (from, to): (f32, f32), name: &str| {
+        let mut clip = Clip::new("Depth trails");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[7] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let trails = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Trails", 1) }]);
+        for frame in (from * 30.0) as usize..(to * 30.0) as usize {
+            let seconds = frame as f32 / 30.0;
+            e.render(&trails, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("trails {name}.png")), &pixels);
+        }
+        let width = PREVIEW_SIZE.0 as usize;
+        let lit = |pixel: &[u8]| pixel[0] > 60;
+        let left = pixels.chunks(4).enumerate().filter(|(at, pixel)| at % width < width / 2 && lit(pixel)).count();
+        (left, pixels.chunks(4).filter(|pixel| lit(pixel)).count())
+    };
+    body(true);
+    let mut e = engine();
+    let (standing, _) = lit(&mut e, "test kinect for trails", (0.0, 1.0), "standing");
+    body(false);
+    let (just_left, _) = lit(&mut e, "test kinect for trails", (1.0, 1.2), "just moved");
+    let (long_gone, _) = lit(&mut e, "test kinect for trails", (1.2, 8.0), "long after");
+    let (_, none) = lit(&mut engine(), "test kinect seeing nothing for trails", (0.0, 1.0), "seeing nothing");
+    println!("trails in the left half:{standing} standing, {just_left} just after, {long_gone} long after; {none} seeing nothing");
+    assert!(standing > 20, "an outline on the body: {standing}");
+    assert!(just_left > 20, "lines left behind by the move: {just_left}");
+    assert!(long_gone == 0 && none == 0, "faded {long_gone}, seeing nothing {none}");
+}
