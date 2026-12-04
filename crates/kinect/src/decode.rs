@@ -67,6 +67,24 @@ impl Decoder {
         pool.install(|| self.decode_on_pool(raw, depth, ir))
     }
 
+    /// What a GPU decode of this mode needs that stays the same frame to frame; None for a mode the shader
+    /// does not decode (`gpu::decodes`).
+    pub fn gpu_tables(&self) -> Option<crate::gpu::Tables> {
+        let model = self.model.as_ref()?;
+        crate::gpu::decodes(self.mode).then(|| crate::gpu::tables(self.mode, model))
+    }
+
+    /// Follows one frame's temperatures as `decode` does, without decoding it, for a GPU decode of it, which
+    /// takes what this returns. Frames go through here in the order they came, every one of them.
+    pub fn follow(&mut self, raw: &[u8]) -> Result<crate::gpu::FrameParams, String> {
+        if raw.len() != self.mode.frame_bytes() {
+            return Err(format!("the frame is {} bytes, not the {} of {:?}", raw.len(), self.mode.frame_bytes(), self.mode));
+        }
+        let model = self.model.as_mut().ok_or("passive IR has no depth")?;
+        model.track_temperature(frame::frame_info(raw));
+        Ok(crate::gpu::frame_params(self.mode, model))
+    }
+
     fn decode_on_pool(&mut self, raw: &[u8], depth: &mut [u16], ir: &mut [u16]) -> Result<(), String> {
         let (width, height) = self.mode.size();
         if depth.len() != width * height || ir.len() != width * height {
@@ -276,9 +294,14 @@ fn conclude(model: &Model, pixel: usize, saturated: bool, phase: [f32; 3], ampli
     (z * 65535.0 * OUTPUT_SCALE + 0.5) as u16
 }
 
+/// The odd minimax polynomial for atan on [0, 1], highest power first, as OpenK4A writes it.
+#[allow(clippy::excessive_precision)]
+pub(crate) const ATAN_TERMS: [f32; 6] = [-0.01172120, 0.05265332, -0.11643287, 0.19354346, -0.33262347, 0.99997726];
+/// Radians to turns.
+pub(crate) const TURNS_PER_RADIAN: f32 = std::f32::consts::FRAC_1_PI / 2.0;
+
 /// atan2 as a fraction of a turn, 0..1: a six-term odd minimax polynomial for atan on [0, 1] with the quadrant
 /// by hand, good to about 1e-7 of a turn (a micron at the longest frequency).
-#[allow(clippy::excessive_precision)] // the coefficients as OpenK4A writes them
 fn atan2_turns(y: f32, x: f32) -> f32 {
     if x == 0.0 && y == 0.0 {
         return 0.0;
@@ -286,14 +309,12 @@ fn atan2_turns(y: f32, x: f32) -> f32 {
     let (ax, ay) = (x.abs(), y.abs());
     let ratio = if ax > ay { ay / ax } else { ax / ay };
     let ratio2 = ratio * ratio;
-    let mut angle = -0.01172120f32;
-    angle = angle * ratio2 + 0.05265332;
-    angle = angle * ratio2 + -0.11643287;
-    angle = angle * ratio2 + 0.19354346;
-    angle = angle * ratio2 + -0.33262347;
-    angle = angle * ratio2 + 0.99997726;
+    let mut angle = ATAN_TERMS[0];
+    for term in &ATAN_TERMS[1..] {
+        angle = angle * ratio2 + term;
+    }
     angle *= ratio;
-    angle *= std::f32::consts::FRAC_1_PI / 2.0; // radians to turns
+    angle *= TURNS_PER_RADIAN;
     if ay > ax {
         angle = 0.25 - angle;
     }

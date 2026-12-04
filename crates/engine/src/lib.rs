@@ -9,7 +9,7 @@ mod blur;
 mod camera;
 mod centre;
 mod depth;
-pub use depth::{DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, depth_error, put_test_depth};
+pub use depth::{DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, depth_error, put_test_depth};
 mod colour;
 pub use colour::{Colour, hsb_of, rgb_of};
 pub mod completion;

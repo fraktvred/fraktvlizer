@@ -35,7 +35,10 @@ pub(crate) struct Model {
     pub c_m: [f32; 3],
     pub c_md: [f32; 3],
     /// Per frequency and pixel the phase correction's cosine then sine, rebuilt as the temperature moves.
-    pub rotate: Vec<f32>,
+    /// Shared, so a GPU decode can keep the table it uploaded until `rotation_built` moves on.
+    pub rotate: std::sync::Arc<Vec<f32>>,
+    /// Counts the rotation's rebuilds.
+    pub rotation_built: u64,
     /// The cosine of each pixel's ray against the axis, in 1/65535.
     pub radial_to_z: Vec<u16>,
     pub weight_table: [f32; WEIGHT_ENTRIES],
@@ -256,7 +259,8 @@ impl Model {
             alpha,
             c_m: C_M,
             c_md,
-            rotate: vec![0.0; 3 * pixels * 2],
+            rotate: std::sync::Arc::new(vec![0.0; 3 * pixels * 2]),
+            rotation_built: 0,
             radial_to_z,
             weight_table,
             weight_scale: ((WEIGHT_ENTRIES - 1) / 2) as f32,
@@ -294,6 +298,8 @@ impl Model {
     /// its cosine and sine, since it is a constant per pixel between rebuilds.
     fn build_rotation(&mut self, factor: f32) {
         let pixels = self.pixels();
+        // copies the table only while a GPU decode still holds the last one
+        let rotate = std::sync::Arc::make_mut(&mut self.rotate);
         for f in 0..3 {
             let row_step = self.row_coeffs[f] * factor;
             for row in 0..self.height {
@@ -302,12 +308,13 @@ impl Model {
                     let pixel = row * self.width + column;
                     let value = self.theta[f * pixels + pixel] + column as f32 * row_step + spatial;
                     let (sine, cosine) = sin_cos(value);
-                    self.rotate[(f * pixels + pixel) * 2] = cosine;
-                    self.rotate[(f * pixels + pixel) * 2 + 1] = sine;
+                    rotate[(f * pixels + pixel) * 2] = cosine;
+                    rotate[(f * pixels + pixel) * 2 + 1] = sine;
                 }
             }
         }
         self.built_factor = factor;
+        self.rotation_built += 1;
     }
 
     /// Follows the frame's temperatures: rebuilds the rotation when they have moved far enough to show, and sets

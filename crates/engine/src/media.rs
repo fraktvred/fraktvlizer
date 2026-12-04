@@ -86,8 +86,10 @@ impl Engine {
     }
 
     /// Upload `feed`'s newest frame if this engine does not have it yet; black while there is none.
+    /// A frame already on the GPU is bound instead, once: it is filled in place.
     pub(crate) fn update_feed(&mut self, feed: crate::Feed) {
-        let frame = feed.newest_frame();
+        use crate::camera::Pixels;
+        let frame = feed.newest_frame(&self.device, &self.queue);
         let (serial, size) = frame.as_ref().map_or((0, (1, 1)), |frame| (frame.serial, frame.size));
         let slot = match feed {
             crate::Feed::Camera => &mut self.camera,
@@ -96,13 +98,24 @@ impl Engine {
         if serial == slot.0 {
             return;
         }
+        let pixels = frame.map_or_else(|| Pixels::Rgba(std::sync::Arc::new(vec![0; 4])), |frame| frame.pixels);
+        let rgba = match pixels {
+            Pixels::Rgba(rgba) => rgba,
+            Pixels::Texture(texture) => {
+                if slot.1 != texture {
+                    let bind = blit_bind(&self.device, &self.blit_bind_layout, &texture.create_view(&Default::default()), &self.sampler);
+                    (slot.1, slot.2) = (texture, bind);
+                }
+                slot.0 = serial;
+                return;
+            }
+        };
         if (slot.1.width(), slot.1.height()) != size {
             *slot = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
         }
         slot.0 = serial;
-        let pixels = frame.map_or_else(|| std::sync::Arc::new(vec![0; 4]), |frame| frame.rgba);
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None };
-        self.queue.write_texture(slot.1.as_image_copy(), &pixels, layout, slot.1.size());
+        self.queue.write_texture(slot.1.as_image_copy(), &rgba, layout, slot.1.size());
     }
 
     /// The pipeline that draws a clip of `feed`.

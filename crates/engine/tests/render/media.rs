@@ -426,6 +426,84 @@ fn a_kinect_streams_stops_when_idle_and_starts_again() {
     assert_eq!(engine::depth_error(), None);
 }
 
+/// The depth decode's shaders build on this GPU and run: a frame of zeros with a zero uniform (an image
+/// of no pixels) decodes to no readings.
+#[test]
+fn the_depth_decode_builds_and_runs() {
+    let (device, queue) = gpu();
+    let mode = kinect::Mode::WfovBinned;
+    let pixels = mode.size().0 * mode.size().1;
+    let tables = kinect::gpu::Tables { mode, per_pixel: vec![[0.0; 4]; pixels], lookup: vec![0.0; 1024 + 384] };
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut decode = engine::GpuDecode::new(&device, &queue, &tables);
+    let params = kinect::gpu::FrameParams {
+        uniform: [0; kinect::gpu::UNIFORM_BYTES],
+        rotate: std::sync::Arc::new(vec![0.0; pixels * 6]),
+        rotation_built: 0,
+    };
+    decode.decode(&device, &queue, &vec![0; mode.frame_bytes()], &params);
+    let (depth, ir) = decode.read(&device, &queue);
+    assert!(pollster::block_on(scope.pop()).is_none());
+    assert!(depth.iter().chain(&ir).all(|&v| v == 0));
+}
+
+/// The GPU decode against the CPU decode on a capture (`kinect`'s `matches_dk_link` says how to make one;
+/// kept out of the repository, it shows a room). With `FRAKTVLIZER_SHOT=<dir>` it also writes the last
+/// frame's GPU depth as `depth.png`, 0.25 m white to 3 m black.
+///
+/// `KINECT_GOLD=<dir> KINECT_MODE=wfov_2x2binned cargo test -p engine --test render the_gpu_decode_matches_the_cpu_decode -- --ignored --nocapture`
+#[test]
+#[ignore = "needs a capture in KINECT_GOLD"]
+fn the_gpu_decode_matches_the_cpu_decode() {
+    let dir = std::path::PathBuf::from(std::env::var("KINECT_GOLD").expect("KINECT_GOLD"));
+    let mode = match std::env::var("KINECT_MODE").as_deref() {
+        Ok("nfov_unbinned") => kinect::Mode::NfovUnbinned,
+        _ => kinect::Mode::WfovBinned,
+    };
+    let block = std::fs::read(dir.join("calibration_block.bin")).unwrap();
+    let json = std::fs::read_to_string(dir.join("calibration.json")).unwrap();
+    let (mut cpu, mut gpu_side) = (kinect::Decoder::new(mode, &block, &json).unwrap(), kinect::Decoder::new(mode, &block, &json).unwrap());
+    let (device, queue) = gpu();
+    let mut decode = engine::GpuDecode::new(&device, &queue, &gpu_side.gpu_tables().expect("a mode the shader decodes"));
+    let (width, height) = mode.size();
+    let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
+    let mut frame = 0;
+    let mut last = Vec::new();
+    while let Ok(raw) = std::fs::read(dir.join(format!("raw_{frame}.bin"))) {
+        cpu.decode(&raw, &mut depth, &mut ir).unwrap();
+        let params = gpu_side.follow(&raw).unwrap();
+        let started = std::time::Instant::now();
+        decode.decode(&device, &queue, &raw, &params);
+        let (gpu_depth, gpu_ir) = decode.read(&device, &queue);
+        let took = started.elapsed();
+        let both = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0).count();
+        let either = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 || b != 0).count();
+        let close = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0 && a.abs_diff(b) <= 1).count();
+        let exact = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a == b).count();
+        let farthest = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0).map(|(&a, &b)| a.abs_diff(b)).max().unwrap_or(0);
+        let ir_close = ir.iter().zip(&gpu_ir).filter(|&(&a, &b)| a.abs_diff(b) <= 1).count();
+        let share = |n: usize, of: usize| 100.0 * n as f64 / of.max(1) as f64;
+        println!(
+            "frame {frame}: {took:.1?} with readback, exact {:.3}%, valid in both {both} of {either} ({:.3}%), within 1 mm {:.3}% \
+             (farthest {farthest} mm), IR within 1 {:.3}%",
+            share(exact, depth.len()),
+            share(both, either),
+            share(close, both),
+            share(ir_close, ir.len()),
+        );
+        // a pixel on a gate's edge may fall either side of it, and one on the de-alias table's edge into the next wrap
+        assert!(share(both, either) >= 99.5 && share(close, both) >= 99.9 && share(ir_close, ir.len()) >= 99.9);
+        last = gpu_depth;
+        frame += 1;
+    }
+    assert!(frame > 0, "no raw_0.bin in {}", dir.display());
+    if let Some(shot) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        let grey = |mm: u16| if mm == 0 { 0 } else { (255.0 * (3000.0 - mm as f32) / 2750.0).clamp(0.0, 255.0) as u8 };
+        let rgba: Vec<u8> = last.iter().flat_map(|&mm| [grey(mm), grey(mm), grey(mm), 255]).collect();
+        engine::save_picture(&std::path::Path::new(&shot).join("depth.png"), (width as u32, height as u32), &rgba).unwrap();
+    }
+}
+
 /// Key effects make their layer see-through where they key, so the layer below shows; effects
 /// after a key pass its see-through parts on. The other camera effects on a flat picture.
 #[test]

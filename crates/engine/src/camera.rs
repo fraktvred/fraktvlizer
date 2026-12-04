@@ -56,11 +56,12 @@ impl Feed {
         }
     }
 
-    /// The newest frame, starting the capture when it is not running. Never waits.
-    pub(crate) fn newest_frame(self) -> Option<Frame> {
+    /// The newest frame, starting the capture when it is not running. Never waits. The depth camera
+    /// decodes on `device`.
+    pub(crate) fn newest_frame(self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Frame> {
         match self {
             Feed::Camera => newest(),
-            Feed::Depth => crate::depth::newest(),
+            Feed::Depth => crate::depth::newest(device, queue),
         }
     }
 }
@@ -82,7 +83,15 @@ pub(crate) struct Frame {
     /// Unique over the process, so an engine uploads each frame once.
     pub serial: u64,
     pub size: (u32, u32),
-    pub rgba: Arc<Vec<u8>>,
+    pub pixels: Pixels,
+}
+
+#[derive(Clone)]
+pub(crate) enum Pixels {
+    /// RGBA8, row by row, for the engine to upload.
+    Rgba(Arc<Vec<u8>>),
+    /// Already on the GPU, `PREVIEW_FORMAT`, filled in place frame by frame (the depth decode's).
+    Texture(wgpu::Texture),
 }
 
 #[derive(Default)]
@@ -149,7 +158,7 @@ pub fn put_test_frame(size: (u32, u32), rgba: Vec<u8>) {
     // as if a capture ran, so `newest` starts none
     state.running = true;
     state.serial += 1;
-    state.frame = Some(Frame { serial: state.serial, size, rgba: Arc::new(rgba) });
+    state.frame = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
 }
 
 /// Start the "camera" worker for capture `run`; whether it started.
@@ -210,7 +219,7 @@ fn capture_frames(run: u64, name: Option<&str>, height: Option<u32>) -> Result<(
             break false;
         }
         state.serial += 1;
-        state.frame = Some(Frame { serial: state.serial, size, rgba: Arc::new(rgba) });
+        state.frame = Some(Frame { serial: state.serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
         state.error = None;
     };
     child.kill();
