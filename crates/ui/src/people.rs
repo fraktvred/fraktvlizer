@@ -75,7 +75,7 @@ impl App {
 }
 
 /// `words` with a bar `width` wide (None: what is left, less the share's room): filling to `share` with the share in
-/// mono, or for None (a load, which says nothing until it ends) a block sliding back and forth. Redraws while it
+/// mono, or for None (a load, which says nothing until it ends) a block running across, round and round. Redraws while it
 /// shows: it moves without input.
 pub(crate) fn progress(ui: &mut Ui, words: &str, share: Option<f32>, width: Option<f32>) {
     ui.label(egui::RichText::new(words).font(body(TYPE_NOTE)).color(MUTE));
@@ -85,10 +85,10 @@ pub(crate) fn progress(ui: &mut Ui, words: &str, share: Option<f32>, width: Opti
     let (from, to) = match share {
         Some(share) => (0.0, share.clamp(0.0, 1.0)),
         None => {
-            // a third of the bar, once across and back every 2 s, eased at the ends
-            let swing = (1.0 - (ui.input(|input| input.time) * std::f64::consts::PI).cos() as f32) / 2.0;
-            let start = swing * (2.0 / 3.0);
-            (start, start + 1.0 / 3.0)
+            // a third of the bar running in from the left and out at the right, every 1.5 s, cut at the bar's ends
+            let lap = (ui.input(|input| input.time) / 1.5).fract() as f32;
+            let start = lap * (4.0 / 3.0) - 1.0 / 3.0;
+            (start.max(0.0), (start + 1.0 / 3.0).min(1.0))
         }
     };
     let filled = Rect::from_x_y_ranges(rect.left() + rect.width() * from..=rect.left() + rect.width() * to, rect.y_range());
