@@ -144,6 +144,20 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "Down: dust rises like smoke. Up: falls like sand.",
         ],
     ),
+    (
+        "Depth coral",
+        &[
+            "The nearest distance that grows the pattern, in metres.",
+            "The farthest that grows it; keep it short of the walls.",
+            "Which pattern grows: coral, maze, spots or whorls.",
+            "How fast the pattern grows.",
+            "0 grows until the frame is full; up, lines die back.",
+            "0 is white; up brings colours by concentration.",
+            "On fills the screen, cutting the edges; Off shows it whole.",
+            "Mirrors the depth, so people see themselves as in a mirror.",
+            "On grows only from people: walls and tables don't.",
+        ],
+    ),
     ("LED wall", &["Makes the dots smaller and more.", "Which beat pattern the dots light in.", "How much the unlit dots glow; 0 is off."]),
     (
         "Clovers",

@@ -157,6 +157,8 @@ impl GeneratorDef {
         match self.name {
             // Speed: 120 + 840 * p.y steps a second
             "Reaction diffusion" => 120.0 + 840.0 * params[1],
+            // Speed: 120 + 840 * p.w steps a second
+            "Depth coral" => 120.0 + 840.0 * params[3],
             // dt = 1.0 / 60.0
             "Flow field" | "Swarm" | "Fluid" => 60.0,
             // its state is unused (every dot is a function of its number and the clock)
@@ -228,6 +230,9 @@ impl GeneratorDef {
             ("Depth dust", 6..=8) => Steps::names(&["Off", "On"]),
             // u.q[1].z * 2 - 1: rising below 0, falling above
             ("Depth dust", 10) => return Reading::Range { min: -1.0, max: 1.0 },
+            ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
+            ("Depth coral", 6..=8) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1603,6 +1608,30 @@ pub const GENERATORS: &[GeneratorDef] = &[
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
          move.",
         wgsl: include_str!("generators/depth_dust.wgsl"),
+    },
+    // Depth coral (user, 2026-12-04): Reaction diffusion grown from the bodies; values are guesses, untried in the app
+    GeneratorDef {
+        name: "Depth coral",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Pattern", 0.0),
+            ("Speed", 0.5),
+            ("Decay", 0.5),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing out of whatever an Azure Kinect \
+         depth camera sees between Near and Far (people on a dance floor) and creeping on over black from where they \
+         stood. Black without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern \
+         Coral, Maze, Spots or Fingerprint; Speed how fast it grows; Decay 0 grows until the frame is full, higher \
+         gives every line a lifetime, so the pattern dies back behind the dancers; Colour 0 white, up to 1 neon \
+         colours by concentration; Fill and Mirror place the depth as a Depth clip with the same values does; People \
+         on grows only from people, once the people finder runs.",
+        about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
+        wgsl: include_str!("generators/depth_coral.wgsl"),
     },
 ];
 

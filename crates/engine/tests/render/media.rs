@@ -534,6 +534,34 @@ fn depth_lines_draw_contours_where_the_kinect_sees_something() {
     assert!(row("test kinect seeing nothing for lines").iter().all(|r| *r < 5), "black without a reading");
 }
 
+/// Depth coral grows a pattern out of a body in range and stays black where the Kinect sees nothing.
+#[test]
+fn depth_coral_grows_out_of_a_body() {
+    engine::put_test_depth((2, 1), &[1000, 0], Some("test kinect for coral"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for coral"));
+    let lit = |device: &str| {
+        let mut e = engine();
+        let mut clip = Clip::new("Depth coral");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[7] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let coral = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Coral", 1) }]);
+        for frame in 0..60 {
+            let seconds = frame as f32 / 30.0;
+            e.render(&coral, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the picture to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("{device}.png")), &pixels);
+        }
+        pixels.chunks(4).filter(|pixel| pixel[0] > 100).count()
+    };
+    let (grown, none) = (lit("test kinect for coral"), lit("test kinect seeing nothing for coral"));
+    assert!(grown > 100 && none == 0, "lit pixels with a body {grown}, without {none}");
+}
+
 /// Depth dust: dots cover what stands between Near and Far (the left half) and nothing else; once it has gone, the
 /// dots it left stay a while and drift, then fade away over Life.
 #[test]

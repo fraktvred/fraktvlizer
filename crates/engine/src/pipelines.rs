@@ -437,9 +437,14 @@ impl Pipelines {
                 &self.layouts.generator_history,
             ),
             // only its steps read the depth; its picture and dots passes get `depth_stub`
-            Key::Simulation(index) if GENERATORS[index].reads_depth() => (
+            Key::Simulation(index) if GENERATORS[index].reads_depth() && GENERATORS[index].particles() => (
                 format!("{VERTEX}{UNIFORM}{PARTICLE_STATE_WGSL}{}{SIM_FRAGMENT}{}", depth_read_for_steps(), GENERATORS[index].wgsl),
                 &self.layouts.particle_depth,
+            ),
+            // a simulation without dots (Depth coral): its state is sampled, as Reaction diffusion's
+            Key::Simulation(index) if GENERATORS[index].reads_depth() => (
+                format!("{VERTEX}{UNIFORM}{SIM_STATE}{}{SIM_FRAGMENT}{}", depth_read_for_steps(), GENERATORS[index].wgsl),
+                &self.layouts.history,
             ),
             Key::Simulation(index) if GENERATORS[index].particles() => {
                 (format!("{VERTEX}{UNIFORM}{PARTICLE_STATE_WGSL}{SIM_FRAGMENT}{}", GENERATORS[index].wgsl), &self.layouts.particle_state)
