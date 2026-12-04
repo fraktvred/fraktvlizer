@@ -180,9 +180,12 @@ pub fn put_test_frame(size: (u32, u32), rgba: Vec<u8>) {
 fn capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
     // run once: a stopped worker never runs it again
     let mut once = Some(move || {
+        // without a height asked for, the largest size at full rate: a camera's own pick is its largest, which can
+        // be slow (an Azure Kinect's 4096 × 3072 at 15 fps), and every frame is scaled to `MAX_WIDTH` anyway
+        let size = height.map(|h| (h * 16 / 9, h)).or_else(|| largest_at_full_rate(name.as_deref()));
         // a size the camera refuses ends ffmpeg at once: then its own size
-        let result = capture_frames(run, name.as_deref(), height)
-            .or_else(|error| if height.is_some() { capture_frames(run, name.as_deref(), None) } else { Err(error) });
+        let result = capture_frames(run, name.as_deref(), size)
+            .or_else(|error| if size.is_some() { capture_frames(run, name.as_deref(), None) } else { Err(error) });
         captured(run, result);
     });
     crate::worker::named("camera", crate::worker::After::Stop)
@@ -211,11 +214,11 @@ fn captured(run: u64, result: Result<(), String>) {
 }
 
 /// Run ffmpeg on the camera until nothing wants it, another camera is chosen, or it ends.
-fn capture_frames(run: u64, name: Option<&str>, height: Option<u32>) -> Result<(), String> {
+fn capture_frames(run: u64, name: Option<&str>, size: Option<(u32, u32)>) -> Result<(), String> {
     let mut command = program::command(Program::Ffmpeg);
     command
         .args(["-v", "error", "-nostdin"])
-        .args(input(name, height)?)
+        .args(input(name, size)?)
         // passthrough: at its own size a Mac camera (1552 × 1552, macOS 26) reports a rate of 1000k, and
         // ffmpeg's constant-rate output then repeated the first frame for ever
         .args(["-fps_mode", "passthrough"])
@@ -246,10 +249,11 @@ fn capture_frames(run: u64, name: Option<&str>, height: Option<u32>) -> Result<(
     Err(format!("The camera did not start: {last}"))
 }
 
-/// ffmpeg's input arguments for the camera `name` on this system, at `height` rows (16:9) where asked.
-fn input(name: Option<&str>, height: Option<u32>) -> Result<Vec<String>, String> {
-    // shortcut: 16:9 only, which every webcam and capture card offers at 720 and 480; ask the camera's modes if one refuses
-    let size: Vec<String> = height.map(|h| vec!["-video_size".to_string(), format!("{}x{h}", h * 16 / 9)]).unwrap_or_default();
+/// ffmpeg's input arguments for the camera `name` on this system, at `size` where asked.
+fn input(name: Option<&str>, size: Option<(u32, u32)>) -> Result<Vec<String>, String> {
+    // shortcut: a height asked for in Settings is taken as 16:9, which every webcam and capture card offers at 720 and
+    // 480; ask the camera's modes (`modes`) if one refuses
+    let size: Vec<String> = size.map(|(w, h)| vec!["-video_size".to_string(), format!("{w}x{h}")]).unwrap_or_default();
     let mut args: Vec<String> = if cfg!(target_os = "macos") {
         // without a rate ffmpeg asks for 29.97, which most Mac cameras refuse;
         // shortcut: a camera that cannot do 30 does not start, offer rates when one shows up
@@ -268,6 +272,49 @@ fn input(name: Option<&str>, height: Option<u32>) -> Result<Vec<String>, String>
     let at = args.iter().position(|arg| arg == "-i").unwrap_or(0);
     args.splice(at..at, size);
     Ok(args)
+}
+
+/// The largest size camera `name` offers at 30 fps or more, asked of ffmpeg on the capture's worker; None
+/// where it cannot say, and the camera picks. AVFoundation lists its modes when asked for a size it
+/// lacks, DirectShow with `-list_options`. shortcut: not on Linux, where V4L2's listing has no rates;
+/// read them with VIDIOC_ENUM_FRAMEINTERVALS when a Linux camera starts slow.
+fn largest_at_full_rate(name: Option<&str>) -> Option<(u32, u32)> {
+    let args: Vec<String> = if cfg!(target_os = "macos") {
+        let device = format!("{}:none", name.unwrap_or("0"));
+        ["-f", "avfoundation", "-framerate", "30", "-video_size", "1x1", "-i", &device].map(String::from).into()
+    } else if cfg!(windows) {
+        let name = name.map(String::from).or_else(|| cameras().into_iter().next())?;
+        ["-list_options".into(), "true".into(), "-f".into(), "dshow".into(), "-i".into(), format!("video={name}")].into()
+    } else {
+        return None;
+    };
+    let out = program::command(Program::Ffmpeg).arg("-hide_banner").args(args).stdin(Stdio::null()).stdout(Stdio::null()).output().ok()?;
+    let modes = modes(&String::from_utf8_lossy(&out.stderr));
+    // 29.97 counts as 30
+    modes.into_iter().filter(|&(_, _, fps)| fps >= 29.9).max_by_key(|&(w, h, _)| w * h).map(|(w, h, _)| (w, h))
+}
+
+/// The modes in ffmpeg's log, each a width, height and the highest rate it gives: AVFoundation's
+/// `1920x1080@[30.000030 30.000030]fps`, DirectShow's `min s=640x480 fps=5 max s=1920x1080 fps=30`.
+fn modes(log: &str) -> Vec<(u32, u32, f32)> {
+    let size = |text: &str| {
+        let (w, h) = text.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    };
+    log.lines()
+        .filter_map(|line| {
+            if let Some((before, after)) = line.split_once("@[") {
+                let (w, h) = size(before.split_whitespace().last()?)?;
+                let fps = after.split(']').next()?.split_whitespace().filter_map(|f| f.parse::<f32>().ok()).reduce(f32::max)?;
+                return Some((w, h, fps));
+            }
+            let (_, max) = line.split_once("max s=")?;
+            let mut words = max.split_whitespace();
+            let (w, h) = size(words.next()?)?;
+            let fps = words.next()?.strip_prefix("fps=")?.parse().ok()?;
+            Some((w, h, fps))
+        })
+        .collect()
 }
 
 /// The cameras this system has, by the names Settings stores. Blocks while ffmpeg looks: call it
@@ -362,10 +409,22 @@ fn read_pam(reader: &mut impl BufRead) -> Option<((u32, u32), Vec<u8>)> {
 mod tests {
     use super::*;
 
+    /// AVFoundation's modes as an Azure Kinect's colour camera lists them (macOS 26), and DirectShow's.
+    #[test]
+    fn modes_are_read_from_either_log() {
+        let avfoundation = "[in#0 @ 0xbef018000] Supported modes:\n\
+            [in#0 @ 0xbef018000]   3840x2160@[30.000030 30.000030]fps\n\
+            [in#0 @ 0xbef018000]   4096x3072@[15.000015 15.000015]fps\n";
+        assert_eq!(modes(avfoundation), [(3840, 2160, 30.00003), (4096, 3072, 15.000015)]);
+        let dshow = "[dshow @ 0x1]   vcodec=mjpeg  min s=1920x1080 fps=5 max s=1920x1080 fps=30\n\
+            [dshow @ 0x1]   pixel_format=yuyv422  min s=640x480 fps=5 max s=640x480 fps=30\n";
+        assert_eq!(modes(dshow), [(1920, 1080, 30.0), (640, 480, 30.0)]);
+    }
+
     /// A camera size goes in as an input option, in front of the `-i` it is for; none without one.
     #[test]
     fn a_camera_size_is_asked_before_the_input() {
-        let args = input(Some("Cam"), Some(720)).unwrap();
+        let args = input(Some("Cam"), Some((1280, 720))).unwrap();
         let at = args.iter().position(|arg| arg == "-i").unwrap();
         assert_eq!(args[at - 2..at], ["-video_size", "1280x720"]);
         assert!(!input(Some("Cam"), None).unwrap().contains(&"-video_size".to_string()));
