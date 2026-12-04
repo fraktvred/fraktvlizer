@@ -205,6 +205,16 @@ pub fn countdown(clock: f32) -> Clip {
     Clip { text: Some(text), generator: "Countdown".into(), ..Clip::text() }
 }
 
+/// The video files a clip plays (ffmpeg, or HAP in the app): the file dialogs' filter, and what a drop takes.
+pub const VIDEO_EXTENSIONS: [&str; 13] = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "mpg", "mpeg", "wmv", "mxf", "mts", "ogv"];
+
+/// Whether a dropped path can be played or imported: a video, an image, a folder of images, or a 3D model.
+pub fn playable(path: &std::path::Path) -> bool {
+    let text = path.to_string_lossy();
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    engine::is_still(&text) || engine::is_model(&text) || extension == "fbx" || VIDEO_EXTENSIONS.contains(&extension.as_str())
+}
+
 /// Ask for an image file (or several: then their folder, as a slideshow).
 fn pick_image() -> Option<std::path::PathBuf> {
     let picked = rfd::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg"]).pick_files()?;
@@ -306,6 +316,13 @@ pub fn finish_fades(show: &mut Show, now: &Signals) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_videos_images_folders_and_models_are_playable() {
+        let playable = |path: &str| playable(std::path::Path::new(path));
+        assert!(["a.MP4", "a.png", "a.jpeg", "Flyers", "a.glb", "a.fbx"].into_iter().all(playable));
+        assert!(!["a.pdf", "a.txt", "a.psd"].into_iter().any(playable));
+    }
 
     #[test]
     fn a_change_of_clip_starts_the_transition_and_it_ends_on_time() {

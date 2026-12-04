@@ -103,6 +103,14 @@ impl App {
     // shortcut: the pointer is where it last was over the window; while a file is dragged in from the desktop some systems send no pointer
     // moves, so a drop can miss its slot and land in Media, from where it is dragged onto the slot
     fn place_videos(&mut self, paths: &[PathBuf], show: &mut Show, pointer: Option<egui::Pos2>) {
+        let (paths, refused): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| clips::playable(path));
+        self.place_playable(&paths, show, pointer);
+        if let Some(path) = refused.first() {
+            self.say(Err(format!("Can't play {}: drop a video, a PNG or JPEG image, a folder of images or a 3D model", path.display())));
+        }
+    }
+
+    fn place_playable(&mut self, paths: &[PathBuf], show: &mut Show, pointer: Option<egui::Pos2>) {
         if paths.is_empty() {
             return;
         }

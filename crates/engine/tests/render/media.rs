@@ -417,7 +417,7 @@ fn keys_let_the_layer_below_show_and_camera_effects_draw() {
     near(centre(&mut e, vec![solid([0.0, 0.0, 1.0], vec![effect("Thermal", &[])])]), 255);
 }
 
-/// An image clip draws its picture fitted into the composition, see-through parts black, once its
+/// An image clip draws its picture fitted into the composition, see-through parts and bars showing the layer below, once its
 /// file has decoded; Size scales it about X and Y; a folder shows its pictures by name, the next
 /// one every Every beats.
 #[test]
@@ -455,6 +455,15 @@ fn image_clips_fit_their_picture_and_folders_step_on_the_beat() {
     small.params[0].value = 0.25; // half the fitted size, about the centre
     near(red_at(&mut e, &small, 0.0, 0.1), 0);
     near(red_at(&mut e, &small, 0.0, 0.4), 255);
+    // see-through parts and the bars show the layer below (white), whose green the red picture has none of
+    let over_white =
+        show(vec![layer("Solid", Blend::Normal, 1.0), Layer { clips: vec![Some(small.clone())], ..layer("Solid", Blend::Normal, 1.0) }]);
+    e.render(&over_white, 0.0, &Signals::default());
+    let pixels = e.read_preview();
+    let green_at = |x: f32| pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * PREVIEW_SIZE.0 as f32) as u32) * 4 + 1) as usize] as i32;
+    near(green_at(0.1), 255);
+    near(green_at(0.4), 0);
+    near(green_at(0.6), 255);
     let folder = Clip::video(&dir);
     near(red_at(&mut e, &folder, 0.0, 0.25), 255);
     // the second picture, white all over, from beat 4

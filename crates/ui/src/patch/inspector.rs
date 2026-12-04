@@ -117,7 +117,7 @@ fn media_block(ui: &mut Ui, node: &mut engine::Node, past_room: bool) {
     ui.horizontal(|ui| {
         if video {
             if Button::new("Video…").quiet().show(ui).hint(ui, "patch-video").clicked() {
-                picked = rfd::FileDialog::new().add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif"]).pick_file();
+                picked = rfd::FileDialog::new().add_filter("Video", &crate::clips::VIDEO_EXTENSIONS).pick_file();
             }
             return;
         }

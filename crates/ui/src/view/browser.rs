@@ -71,22 +71,18 @@ pub(crate) fn browser_row(
         0.0,
         swatch,
     );
-    ui.painter().with_clip_rect(rect).text(
-        Pos2::new(rect.left() + 36.0 + indent, rect.center().y),
-        Align2::LEFT_CENTER,
-        name,
-        body(12.0),
-        colour,
-    );
-    if !side.is_empty() {
-        crate::widgets::tag_coloured(
-            ui.painter(),
-            Pos2::new(rect.right() - 10.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            side,
-            side_colour,
-        );
-    }
+    let name_ends = match side {
+        "" => rect.right() - 10.0,
+        side => {
+            let tag = Pos2::new(rect.right() - 10.0, rect.center().y);
+            crate::widgets::tag_coloured(ui.painter(), tag, Align2::RIGHT_CENTER, side, side_colour).left() - 8.0
+        }
+    };
+    let name_starts = rect.left() + 36.0 + indent;
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), body(12.0), colour);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((name_ends - name_starts).max(0.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(Pos2::new(name_starts, rect.center().y - galley.size().y / 2.0), galley, colour);
     reachable(ui, &response, || WidgetInfo::selected(Role::Button, true, armed, name));
     response
 }
@@ -399,7 +395,7 @@ impl App {
         }
         if add_files
             && let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Video or image", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "png", "jpg", "jpeg"])
+                .add_filter("Video or image", &[&crate::clips::VIDEO_EXTENSIONS[..], &["png", "jpg", "jpeg"]].concat())
                 .pick_files()
         {
             self.add_media(&paths, show);
