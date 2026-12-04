@@ -209,7 +209,12 @@ impl Engine {
                                     Memory::Output => self.picture_rings[0].as_ref(),
                                     Memory::Input => self.picture_rings[1].as_ref(),
                                 };
-                                (self.pipelines.get(Key::Effect(*effect)), Some(&textures[1 - level % 2].1), ring.map(|ring| &ring.bind))
+                                // a Depth mask's group 2 is the depth picture (`EffectDef::reads_depth`)
+                                let group_2 = match EFFECTS[*effect].reads_depth() {
+                                    true => Some(self.feed_bind(crate::Feed::Depth)),
+                                    false => ring.map(|ring| &ring.bind),
+                                };
+                                (self.pipelines.get(Key::Effect(*effect)), Some(&textures[1 - level % 2].1), group_2)
                             }
                             Some(_) => unreachable!("a clip alone is a source and its effects"),
                             None => continue,

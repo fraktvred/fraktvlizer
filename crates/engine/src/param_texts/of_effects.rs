@@ -461,6 +461,16 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
     ),
     ("Brightness key", &["How bright a part must be to stay.", "How gently it fades.", "On makes the bright parts see-through instead."]),
     (
+        "Depth mask",
+        &[
+            "Nearer than this is see-through.",
+            "Farther than this is see-through.",
+            "How gently the edges at Near and Far fade.",
+            "On crops the depth to fill the frame, off fits it whole.",
+            "On flips the depth like a mirror.",
+        ],
+    ),
+    (
         "ASCII",
         &[
             "Character size: 0 is 90 rows, 1 only 20.",

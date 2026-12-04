@@ -544,6 +544,11 @@ impl Engine {
             if let Step::Effect(_, Some(key)) | Step::Generator(_, Some(key)) = step {
                 drawing.set_bind_group(2, self.memory_bind(key), &[]);
             }
+            if let Step::Effect(effect, None) = step
+                && EFFECTS[*effect].reads_depth()
+            {
+                drawing.set_bind_group(2, self.feed_bind(crate::Feed::Depth), &[]);
+            }
             drawing.draw(0..3, 0..1);
             drop(drawing);
             if let (Step::Composite(blend, base), Place::Scratch(into)) = (step, pass.into)

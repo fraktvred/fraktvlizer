@@ -344,6 +344,9 @@ impl Engine {
         if !self.pipelines.ready(Key::Effect(index)) {
             return;
         }
+        if EFFECTS[index].reads_depth() {
+            self.update_feed(crate::Feed::Depth);
+        }
         // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
         let mut all = [0.0; 12];
         for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[index].params) {

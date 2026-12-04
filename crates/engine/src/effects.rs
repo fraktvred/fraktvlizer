@@ -49,6 +49,11 @@ impl EffectDef {
         self.wgsl.contains("fn key(")
     }
 
+    /// It reads the depth camera (`depth_at` in its WGSL, `DEPTH_READ`): the depth picture is bound in group 2.
+    pub fn reads_depth(&self) -> bool {
+        self.wgsl.contains("depth_at(")
+    }
+
     /// A glow: its light spills past what is lit, so it shows over see-through parts (`LIT_FRAGMENT`).
     pub fn lights(&self) -> bool {
         [crate::bloom::NAME, crate::star::NAME, crate::neon::NAME].contains(&self.name)
@@ -140,6 +145,9 @@ impl EffectDef {
             ("Brightness / contrast", 0 | 1) => return Reading::Range { min: 0.0, max: 2.0 },
             // 1 + p * 15 times the light
             ("HDR boost", 0) => return Reading::Range { min: 1.0, max: 16.0 },
+            // shares of DEPTH_RANGE_M; Softness reaches a tenth of it each side
+            ("Depth mask", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth mask", 2) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M / 10.0 },
             // seg = pi / (1 + floor(p * 11)): that many mirrored pairs, 2 to 24 wedges as the look says
             ("Kaleido", 0) => Steps::floor(11.0, 2.0, 2.0),
             // u32(p * 4.99)
@@ -185,7 +193,7 @@ impl EffectDef {
             // select(ring, wave, p >= 0.5)
             ("Ripple", 2) => Steps::names(&["Rings", "Straight"]),
             // select(ringed, unrolled, p >= 0.5)
-            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) => Steps::names(OFF_ON),
+            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) | ("Depth mask", 3 | 4) => Steps::names(OFF_ON),
             // select(circles, frames, p >= 0.5)
             ("Droste", 2) => Steps::names(&["Circles", "Frames"]),
             // floor(p * 3.99) arms
@@ -933,6 +941,17 @@ pub const EFFECTS: &[EffectDef] = &[
                 above 0.5 makes the bright parts see-through instead.",
         about: "Makes the dark parts see-through, so the layers below show. Put it last in the chain.",
         wgsl: include_str!("effects/brightness_key.wgsl"),
+    },
+    EffectDef {
+        name: "Depth mask",
+        params: &[("Near", crate::DEPTH_PARAMS[2].1), ("Far", crate::DEPTH_PARAMS[3].1), ("Softness", 0.2), ("Fill", 1.0), ("Mirror", 1.0)],
+        look: "Keeps the picture only where an Azure Kinect depth camera sees something between Near and Far (people on a \
+                dance floor), and makes the rest see-through so the layers below show; put it last in the chain. Near and \
+                Far in metres (0 to 6); Softness how gently the edges at Near and Far fade; Fill and Mirror place the depth \
+                as a Depth clip with the same values does. Without a depth camera the whole layer is see-through.",
+        about: "Keeps the picture only where an Azure Kinect sees something between *Near* and *Far*; the layers below \
+                show round it.",
+        wgsl: include_str!("effects/depth_mask.wgsl"),
     },
     EffectDef {
         name: "ASCII",

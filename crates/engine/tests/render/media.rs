@@ -378,8 +378,7 @@ fn the_camera_fills_fits_and_mirrors() {
 /// measured. The frame is put in by hand, so no Kinect opens.
 #[test]
 fn depth_is_grey_from_near_to_far() {
-    // left half 1 m away, right half no reading
-    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0]);
+    put_half_at_one_metre();
     let mut e = engine();
     let mut grey_at = |near: f32, far: f32, x: f32| {
         let mut clip = Clip::depth();
@@ -396,6 +395,40 @@ fn depth_is_grey_from_near_to_far() {
     near(grey_at(1.0, 1.5, 0.2), 255);
     near(grey_at(0.25, 1.0, 0.2), 0);
     near(grey_at(0.5, 1.5, 0.8), 0);
+}
+
+/// The depth frame both depth tests draw, the same in each, since the newest depth frame is the
+/// process's: the left half 1 m away, the right half no reading.
+fn put_half_at_one_metre() {
+    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0]);
+}
+
+/// A black layer with a Depth mask over white: black stays where something is between Near and
+/// Far, the white below shows where it is nearer, farther or not measured.
+#[test]
+fn a_depth_mask_keeps_what_lies_between_near_and_far() {
+    put_half_at_one_metre();
+    let mut e = engine();
+    let mut red_at = |near: f32, far: f32, x: f32| {
+        let mut mask = Effect::new("Depth mask").unwrap();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        // Softness 0, Fill on, Mirror off
+        mask.params = vec![metres(near), metres(far), Param::new(0.0), Param::new(1.0), Param::new(0.0)];
+        let solid = |level: f32, effects: Vec<Effect>| {
+            let mut clip = Clip::new("Solid");
+            clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+            clip.effects = effects;
+            Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+        };
+        e.render(&show(vec![solid(1.0, vec![]), solid(0.0, vec![mask])]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    near(red_at(0.5, 1.5, 0.2), 0);
+    near(red_at(0.5, 1.5, 0.8), 255);
+    near(red_at(1.2, 2.0, 0.2), 255);
+    near(red_at(0.25, 0.8, 0.2), 255);
 }
 
 /// With a Kinect plugged in: a depth clip starts the stream and draws a picture, the stream stops

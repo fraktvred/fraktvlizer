@@ -35,6 +35,9 @@ pub(super) fn define(node: &Node) -> Definition {
                 code += PAST_STUB;
                 code += PREV_STUB;
             }
+            if def.reads_depth() {
+                code += crate::DEPTH_STUB;
+            }
             // a patch draws no 3D object: an effect working about a middle takes the frame's
             if def.centres() {
                 code += crate::FRAME_CENTRE;

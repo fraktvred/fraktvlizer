@@ -615,21 +615,54 @@ pub(crate) const GLYPHS: &str = "
 @group(2) @binding(1) var glyph_smp: sampler;
 fn text_glyph(px: vec2f) -> f32 { return textureSampleLevel(glyph_tex, glyph_smp, px / vec2f(textureDimensions(glyph_tex)), 0.0).r; }";
 
-/// The camera's newest frame in group 1 (black before the first), and `camera(uv, fill, mirror)`
-/// to place it: Fill crops it to the composition's shape, else it fits with black bars. Read at
-/// level 0, so a patch node may call it anywhere. In every patch's shader, for the Camera node.
-pub(crate) const CAMERA: &str = "
-@group(1) @binding(0) var cam_tex: texture_2d<f32>;
-@group(1) @binding(1) var cam_smp: sampler;
-fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
-    let size = vec2f(textureDimensions(cam_tex));
+/// Where `uv` of the composition falls on a camera's picture of `size`: Fill crops it to the
+/// composition's shape, else it fits with black bars; outside 0..1 where it shows nothing.
+macro_rules! feed_place {
+    () => {
+        "
+fn feed_place(uv: vec2f, size: vec2f, fill: f32, mirror: f32) -> vec2f {
     let wider = size.x / size.y / u.aspect;
     var p = uv - 0.5;
     p.x = select(p.x, -p.x, mirror > 0.5);
-    p = p * select(vec2f(1.0, wider), vec2f(1.0 / wider, 1.0), (wider > 1.0) == (fill > 0.5)) + 0.5;
-    let inside = all(p >= vec2f(0.0)) && all(p <= vec2f(1.0));
-    return select(vec3f(0.0), textureSampleLevel(cam_tex, cam_smp, p, 0.0).rgb, inside);
-}";
+    return p * select(vec2f(1.0, wider), vec2f(1.0 / wider, 1.0), (wider > 1.0) == (fill > 0.5)) + 0.5;
+}
+fn feed_shows(p: vec2f) -> bool { return all(p >= vec2f(0.0)) && all(p <= vec2f(1.0)); }"
+    };
+}
+
+/// The camera's newest frame in group 1 (black before the first), and `camera(uv, fill, mirror)`
+/// to place it (`feed_place`). Read at level 0, so a patch node may call it anywhere. In every
+/// patch's shader, for the Camera node.
+pub(crate) const CAMERA: &str = concat!(
+    feed_place!(),
+    "
+@group(1) @binding(0) var cam_tex: texture_2d<f32>;
+@group(1) @binding(1) var cam_smp: sampler;
+fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
+    let p = feed_place(uv, vec2f(textureDimensions(cam_tex)), fill, mirror);
+    return select(vec3f(0.0), textureSampleLevel(cam_tex, cam_smp, p, 0.0).rgb, feed_shows(p));
+}"
+);
+
+/// The depth camera's picture (`depth.rs` `packed`) in group 2, for an effect that reads it
+/// (`EffectDef::reads_depth`), and `depth_at(uv, fill, mirror)` placed as a Depth clip with that
+/// Fill and Mirror places it: x the distance as a share of `DEPTH_RANGE_M`, y the share of the
+/// pixels around that were measured (1 inside a silhouette, 0 outside it).
+pub(crate) const DEPTH_READ: &str = concat!(
+    feed_place!(),
+    "
+@group(2) @binding(0) var depth_tex: texture_2d<f32>;
+@group(2) @binding(1) var depth_smp: sampler;
+fn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f {
+    let p = feed_place(uv, vec2f(textureDimensions(depth_tex)), fill, mirror);
+    let c = select(vec4f(0.0), textureSampleLevel(depth_tex, depth_smp, p, 0.0), feed_shows(p));
+    return vec2f((c.r + c.g / 255.0) / max(c.b, 1e-4), c.b);
+}"
+);
+
+/// `depth_at` in a patch, which binds no depth picture: nothing measured, so a Depth mask node passes
+/// its input on (a key effect in a patch draws its `fx` alone).
+pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec2f { return vec2f(0.0); }";
 
 /// A camera clip: `u.p` is Fill and Mirror (`CAMERA_PARAMS`).
 pub(crate) const CAMERA_FRAGMENT: &str = "

@@ -3,10 +3,10 @@
 //! Building one compiles its shader, which stalls for 55 to 92 ms the first time a machine sees
 //! it and on every patch edit; on the render thread that was three to five dropped frames.
 use crate::{
-    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS, KEY_FRAGMENT,
-    LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL, PARTICLE_TRAIL_WEIGHT,
-    SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, effect_history, generator_history,
-    patch_pass_source, patch_source, pipeline, shader,
+    BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_READ, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
+    KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
+    PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, effect_history,
+    generator_history, patch_pass_source, patch_source, pipeline, shader,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
@@ -473,7 +473,12 @@ impl Pipelines {
                     def if def.lights() => &format!("{LIT_OVER}{LIT_FRAGMENT}"),
                     _ => OBJECT_EFFECT_FRAGMENT,
                 };
-                (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.source)
+                // the depth picture rides in group 2, the third slot `below` has for what lies under a composite
+                if EFFECTS[index].reads_depth() {
+                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{DEPTH_READ}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.below)
+                } else {
+                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.source)
+                }
             }
             Key::Effect(index) => (
                 format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{}{OBJECT_EFFECT_FRAGMENT}{}", effect_history(), EFFECTS[index].wgsl),

@@ -274,7 +274,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
     // made for a live camera (Live › Camera), useful on any picture
     ("Camera", LIVE, &["Movement", "Edges", "Thermal"]),
     // the only effects that make a layer see-through (`EffectDef::keys`)
-    ("Key", Color32::from_rgb(0xa0, 0xa8, 0xb8), &["Chroma key", "Brightness key"]),
+    ("Key", Color32::from_rgb(0xa0, 0xa8, 0xb8), &["Chroma key", "Brightness key", "Depth mask"]),
 ];
 /// How far a row inside a folder sits to the right of one outside.
 pub(crate) const IN_FOLDER: f32 = 14.0;
