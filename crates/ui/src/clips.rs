@@ -247,11 +247,7 @@ pub fn start_fades(before: &Show, show: &mut Show, now: &Signals, effect_changes
             // the same clip but for its effects: a moved layer or another show is no effect change
             && without_effects(was) == without_effects(is)
         {
-            let mut transition = layer.transition_to(Some(is));
-            // both pictures are the same source, so a Difference would cancel them to black halfway
-            if transition.kind == engine::TransitionKind::Difference {
-                transition.kind = engine::TransitionKind::Fade;
-            }
+            let transition = without_difference(layer.transition_to(Some(is)));
             // the clip plays on: its clock is not started again; quick changes chain as any others do
             layer.fade = (!transition.cuts()).then(|| Fade::after(old.fade.clone(), Some(was.clone()), old.clock, transition, now));
             continue;
@@ -261,12 +257,24 @@ pub fn start_fades(before: &Show, show: &mut Show, now: &Signals, effect_changes
         if state(old) == state(layer) || (layer.playing.is_none() && layer.held.is_some()) || resumed {
             continue;
         }
+        // a Jam pick of the same video or camera plays on from where it was, the first one into a new slot too
+        let carries_on = old.live().zip(layer.live()).is_some_and(|(was, is)| crate::jam::carries_on(was, is));
         let transition = layer.transition_to(layer.live());
+        let transition = if carries_on { without_difference(transition) } else { transition };
         // a change while a transition runs goes on from the picture as it is
         let running = old.fade.clone();
         layer.fade = (!transition.cuts()).then(|| Fade::after(running, old.live().cloned(), old.clock, transition, now));
-        layer.clock = Some(engine::Clock::new(now));
+        layer.clock = if carries_on { old.clock } else { Some(engine::Clock::new(now)) };
     }
+}
+
+/// `transition` between two pictures of the same source: a Difference would cancel them to black
+/// halfway, so it fades instead.
+pub(crate) fn without_difference(mut transition: engine::Transition) -> engine::Transition {
+    if transition.kind == engine::TransitionKind::Difference {
+        transition.kind = engine::TransitionKind::Fade;
+    }
+    transition
 }
 
 fn without_effects(clip: &Clip) -> Clip {

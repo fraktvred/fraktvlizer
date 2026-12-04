@@ -62,6 +62,35 @@ fn hand_picks_are_counted_by_section_and_vibe() {
     assert!((learner.profile.vibe_share(control::Section::Drop, Vibe::Drop) - 5.0 / 12.0).abs() < 1e-6);
 }
 
+/// A round around a camera teaches nothing however it is played, nor does a file tile picked from a
+/// generator's round (user, 2026-12-04: logged, not learnt); that round's generator tiles teach as before.
+#[test]
+fn camera_and_file_looks_are_logged_but_not_learnt() {
+    let mut learner = Learner::new();
+    let mut camera = round(1, &[&["fx+:Bloom"], &["fx+:Kaleido"]]);
+    let Event::Round { look, .. } = &mut camera else { unreachable!() };
+    *look = Some(Box::new(Clip::camera()));
+    let mut offered = round(2, &[&["source:Bars"], &["source:a.mp4"]]);
+    let Event::Round { tiles, .. } = &mut offered else { unreachable!() };
+    tiles[1].clip = Some(Clip::video(std::path::Path::new("a.mp4")));
+    let pick = |seed: u64, tile: usize| Event::Pick { seed, tile, label: String::new(), features: vec!["fx+:Bloom".into()], clip: None };
+    let mut again = offered.clone();
+    let Event::Round { seed, .. } = &mut again else { unreachable!() };
+    *seed = 3;
+    let events = [camera, pick(1, 0), Event::Keep { seed: 1 }, Event::Reroll { seed: 1 }, offered, pick(2, 1), Event::Keep { seed: 2 }];
+    for (at, event) in events.into_iter().enumerate() {
+        learner.learn(&line(at as u64 * 1000, event));
+    }
+    assert!(learner.profile.choices.is_empty() && learner.last.is_none(), "nothing learnt");
+    learner.learn(&line(9000, again));
+    learner.learn(&line(10_000, pick(3, 0)));
+    let names = &learner.profile.names;
+    let learnt: Vec<&str> = (learner.profile.choices.iter())
+        .flat_map(|choice| choice.options.iter().flatten().map(|at| names[*at as usize].as_str()))
+        .collect();
+    assert!(learnt.contains(&"source:Bars") && !learnt.contains(&"source:a.mp4"), "{learnt:?}");
+}
+
 /// Wrong vibe on a Build tile picked in a Drop counts that pick off the Drop's Build share at once,
 /// never below none; taking the call back counts it again.
 #[test]

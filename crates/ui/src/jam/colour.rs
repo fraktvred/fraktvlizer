@@ -86,7 +86,7 @@ pub(crate) fn colour(
     scheme: &[scheme::Rgb],
     rng: &mut Rng,
 ) -> Option<String> {
-    let def = generator(clip)?;
+    let def = varies(clip)?;
     let pulls = !scheme.is_empty();
     let chance = if pulls { (0.3 + variety).min(1.0) } else { (variety * 1.5).min(1.0) };
     if variety <= 0.0 || rng.next() >= chance {
@@ -267,7 +267,7 @@ pub(crate) fn clean(hue: f32, saturation: f32) -> f32 {
 /// Colour or Palette down, the effects that colour the picture gone, the effects whose Colour keeps
 /// the picture's own colour turned to white. None where it had no colour to lose.
 pub(crate) fn drain(clip: &mut Clip, amount: f32, rng: &mut Rng) -> Option<String> {
-    let def = generator(clip)?;
+    let def = varies(clip)?;
     if amount <= 0.0 || rng.next() >= (amount * 1.5).min(1.0) {
         return None;
     }

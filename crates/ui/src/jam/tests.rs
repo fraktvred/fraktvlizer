@@ -321,6 +321,7 @@ fn a_vibe_steers_what_its_tile_changes() {
         Mood::default(),
         &Homes::default(),
         &Room::default(),
+        &[],
         &mut Vec::new(),
         &mut rng,
     )
@@ -914,7 +915,7 @@ fn a_breakdown_brings_calmer_sources_than_a_drop() {
 
 /// The tiles of `seed` around `look` with Colour `colour` and the colour scheme `scheme`.
 fn schemed(look: &Clip, seed: u64, colour: f32, scheme: &[scheme::Rgb]) -> Vec<Variant> {
-    variants_in(&Homes::default(), 0, look, seed, 0.35, colour, 0.0, [false; 4], None, scheme, &[], &Room::default())
+    variants_in(&Homes::default(), 0, look, seed, 0.35, colour, 0.0, [false; 4], None, scheme, &[], &Room::default(), &[])
 }
 
 /// Every own colour a tile's look shows: its source's, where it takes them, and its effects'.
@@ -1031,4 +1032,83 @@ fn a_redrawn_tile_goes_to_the_draw_that_shows_best() {
     assert_eq!(tiles::best_redraw(&fresh, |_| 0.0), Some("plasma"));
     assert_eq!(tiles::best_redraw(&fresh, |at| [0.0, 0.5, 0.0][at]), Some("bars"));
     assert_eq!(tiles::best_redraw::<&str>(&[], |_| 0.0), None);
+}
+
+/// The tiles of `seed` around `look`, with `media` the show's cameras and files.
+fn with_media(look: &Clip, seed: u64, media: &[Clip]) -> Vec<Variant> {
+    variants_in(&Homes::default(), 0, look, seed, 0.5, 0.3, 0.0, [false; 4], None, &[], &[], &Room::default(), media)
+}
+
+/// A camera is a look Jam varies (user, 2026-12-04): a tile keeps the feed with its own values, or
+/// leaves it whole for a generator; Shape and Motion, finding nothing to move, give it a form first.
+#[test]
+fn a_camera_is_jammed_and_its_tiles_keep_it_or_leave_it_whole() {
+    let mut show = Show::demo();
+    show.layers[0].clips[0] = Some(Clip::camera());
+    show.layers[0].playing = Some(0);
+    let camera = crate::jam::base(&show, 0).expect("a camera is a base").clone();
+    let tiles: Vec<Variant> = (1..40).flat_map(|seed| with_media(&camera, seed, &[])).collect();
+    let (kept, left): (Vec<&Variant>, Vec<&Variant>) = tiles.iter().partition(|tile| tile.clip.feed.is_some());
+    assert!(!left.is_empty() && kept.len() > left.len(), "{} kept, {} left", kept.len(), left.len());
+    for tile in &left {
+        let clip = &tile.clip;
+        assert!(clip.video.is_none() && clip.device.is_none() && generator(clip).is_some(), "{}", tile.label);
+        assert_eq!(clip.params.len(), generator(clip).unwrap().params.len(), "{}", tile.label);
+    }
+    assert!(kept.iter().all(|tile| tile.clip.params == camera.params), "the camera's own values stay");
+    let formed = |kind: Kind| {
+        kept.iter().any(|tile| tile.kind == kind && tile.clip.effects.iter().any(|effect| SHAPING.contains(&effect.kind.as_str())))
+    };
+    assert!(formed(Kind::Shape) && formed(Kind::Motion));
+    assert!(kept.iter().any(|tile| tile.kind == Kind::Motion
+        && tile.clip.effects.iter().any(|effect| effect.params.iter().any(|param| param.modulation.is_some()))));
+}
+
+/// A generator look's Source tile comes back to the show's camera or file now and then, keeping its
+/// chain; with none in the show, its tiles are as they always were.
+#[test]
+fn a_source_tile_comes_back_to_the_shows_media_now_and_then() {
+    let look = Clip { effects: vec![Effect::new("Bloom").unwrap()], ..live() };
+    let film = Clip::video(std::path::Path::new("night.mp4"));
+    let sources = |media: &[Clip]| -> Vec<Variant> {
+        (1..200).flat_map(|seed| with_media(&look, seed, media)).filter(|tile| tile.kind == Kind::Source).collect()
+    };
+    let back: Vec<Variant> = sources(std::slice::from_ref(&film)).into_iter().filter(|tile| tile.clip.video == film.video).collect();
+    let all = sources(&[]).len();
+    assert!(!back.is_empty() && back.len() * 4 < all, "{} of {all}", back.len());
+    assert!(back.iter().all(|tile| tile.label.contains("Tunnel → night.mp4") && tile.clip.params == film.params), "{:?}", back[0].label);
+    assert!(back.iter().any(|tile| tile.clip.effects.iter().any(|effect| effect.kind == "Bloom")), "the chain comes along");
+    assert!(sources(&[]).iter().all(|tile| !plays_media(&tile.clip)));
+}
+
+/// A Jam pick that keeps the video plays on where it was, the first into a new slot too, and fades
+/// rather than going through Difference (the same picture twice cancels to black); a clip fired by
+/// hand starts its file again.
+#[test]
+fn a_jam_pick_of_the_same_video_plays_on() {
+    let mut show = Show::demo();
+    show.layers[0].transition = engine::Transition { kind: engine::TransitionKind::Difference, length: 8.0, beats: true };
+    show.layers[0].clips[0] = Some(Clip::video(std::path::Path::new("night.mp4")));
+    show.layers[0].playing = Some(0);
+    let started = engine::Clock::new(&Signals { beat: 3.0, ..Signals::default() });
+    show.layers[0].clock = Some(started);
+    let now = Signals { beat: 20.0, ..Signals::default() };
+    let pick = Clip { effects: vec![Effect::new("Kaleido").unwrap()], ..show.layers[0].clips[0].clone().unwrap() };
+    let mut picked = show.clone();
+    land(&mut picked, 0, pick.clone(), &now).unwrap();
+    clips::start_fades(&show, &mut picked, &now, true);
+    let layer = &picked.layers[0];
+    assert_ne!(layer.playing, Some(0), "a new Jam clip");
+    assert_eq!(layer.clock, Some(started), "plays on");
+    assert_eq!(layer.fade.as_ref().map(|fade| fade.transition.kind), Some(engine::TransitionKind::Fade));
+    // picked again, over the Jam clip in place
+    let mut again = picked.clone();
+    land(&mut again, 0, Clip { effects: Vec::new(), ..pick }, &now).unwrap();
+    assert_eq!(again.layers[0].fade.as_ref().map(|fade| fade.transition.kind), Some(engine::TransitionKind::Fade));
+    // fired by hand, the same file starts again
+    let mut fired = show.clone();
+    fired.layers[0].clips[1] = show.layers[0].clips[0].clone();
+    fired.layers[0].playing = Some(1);
+    clips::start_fades(&show, &mut fired, &now, true);
+    assert_ne!(fired.layers[0].clock, Some(started));
 }

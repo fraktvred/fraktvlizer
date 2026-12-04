@@ -47,7 +47,7 @@ pub(crate) fn nudge(effect: &mut Effect, name: &str, by: f32) -> Option<f32> {
 /// tiles' bloom and glow); Bloom comes in only as a brighter effect an Effects tile picks. A tone
 /// job taken by Invert or HDR boost is left alone. None at 0, and where nothing could move further.
 pub(crate) fn lighten(clip: &mut Clip, light: f32, rng: &mut Rng) -> Option<String> {
-    let def = generator(clip)?;
+    let def = varies(clip)?;
     let lifted = floor_gains(clip);
     if light == 0.0 {
         return lifted.then(|| "Brighter".into());

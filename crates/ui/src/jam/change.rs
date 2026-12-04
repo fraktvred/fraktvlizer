@@ -162,15 +162,33 @@ pub(crate) fn change(
     mood: Mood,
     homes: &Homes,
     room: &Room,
+    media: &[Clip],
     used: &mut Vec<&'static str>,
     rng: &mut Rng,
 ) -> Option<String> {
-    let def = generator(clip)?;
+    let def = varies(clip)?;
     let wild = wild(heat);
     // how far the vibe's lists may be left: never on a strict tile
     let stray = if strict { 0.0 } else { wild };
+    // a media look has no values of its own: Shape and Motion move its chain's, given a form to move first
+    let bare_media = |clip: &mut Clip, used: &mut Vec<&'static str>, rng: &mut Rng| {
+        let formless = spots(clip, def).iter().all(|(_, owner, _)| !reshapes(owner));
+        (plays_media(clip) && formless).then(|| shaped(clip, vibe, heat, room, used, rng)).flatten()
+    };
     match kind {
         Kind::Source => {
+            // the show's cameras and files: a media look's tile swaps to another now and then, a generator look's
+            // comes back to one (user, 2026-12-04); on numbers of their own, so a show without media keeps its tiles
+            let mut toss = Rng(rng.0 ^ 0x3c6e_f372_fe94_f82b);
+            let chance = if plays_media(clip) { MEDIA_TO_MEDIA } else { TO_MEDIA };
+            let others: Vec<&Clip> = media.iter().filter(|other| !same_source(other, clip)).collect();
+            if toss.next() < chance
+                && let Some(new) = one(&mut toss, &others)
+            {
+                let was = clip.generator.clone();
+                take_source(clip, new);
+                return Some(format!("{was} → {}", new.generator));
+            }
             // a source keeps to its folder mostly: a jump to an unrelated one read "too far" (user's marks,
             // 2026-11-16); the bold tile leaves it sometimes, the hotter the likelier
             let leave = rng.next() < if bold { 0.35 + 0.65 * wild } else { wild * 0.6 };
@@ -215,11 +233,13 @@ pub(crate) fn change(
                     had.cloned().unwrap_or(Param::new(*default))
                 })
                 .collect();
-            clip.generator = new.name.into();
+            let was = std::mem::replace(&mut clip.generator, new.name.into());
+            // leaving a camera or a file for the generator
+            (clip.video, clip.feed, clip.device, clip.transport) = (None, None, None, Default::default());
             if wild > 0.0 {
                 shake(&mut clip.params, new.params, new.name, reach(heat) * wild, rng);
             }
-            Some(format!("{} → {}", def.name, new.name))
+            Some(format!("{was} → {}", new.name))
         }
         Kind::Effects => {
             // hot tiles change the chain more than once, and it may grow a step longer
@@ -243,15 +263,43 @@ pub(crate) fn change(
             // the vibe is the way the values go, so a Drop's Shape tile is fuller than a Breakdown's; leaned first, so
             // that it cannot pull back the value the tile moves
             lean(clip, def, vibe, heat, mood);
-            reshape(clip, def, bold, heat, rng)
+            let formed = bare_media(clip, used, rng);
+            joined([formed, reshape(clip, def, bold, heat, rng)])
         }
         Kind::Motion => {
+            let formed = bare_media(clip, used, rng);
             // hot tiles set more than one thing moving
             let moves = 1 + (wild * 2.0).round() as usize;
             let said: Vec<String> = (0..moves).filter_map(|_| motion_step(clip, def, bold, vibe, wild, stray, rng)).collect();
-            (!said.is_empty()).then(|| said.join(", "))
+            joined([formed, (!said.is_empty()).then(|| said.join(", "))])
         }
     }
+}
+
+/// How likely a generator look's Source tile comes back to one of the show's cameras or files, and a
+/// media look's goes to another of them rather than to a generator: "now and then" (user, 2026-12-04;
+/// guesses, untried).
+pub(crate) const TO_MEDIA: f32 = 0.15;
+pub(crate) const MEDIA_TO_MEDIA: f32 = 0.3;
+
+/// The parts of a tile's change that happened, one after the other.
+fn joined(parts: [Option<String>; 2]) -> Option<String> {
+    let said: Vec<String> = parts.into_iter().flatten().collect();
+    (!said.is_empty()).then(|| said.join(", "))
+}
+
+/// A media look with nothing to reshape gets a form first, one of `SHAPING`, as a texture does: its
+/// Shape and Motion tiles move the chain's values (user, 2026-12-04). None where every one is taken.
+fn shaped(clip: &mut Clip, vibe: Vibe, heat: f32, room: &Room, used: &mut Vec<&'static str>, rng: &mut Rng) -> Option<String> {
+    let jobs: Vec<Job> = clip.effects.iter().map(|had| job(&had.kind)).collect();
+    let free: Vec<&str> = (SHAPING.iter().copied())
+        .filter(|name| !jobs.contains(&job(name)) && !NOT_OFFERED.contains(name) && !vibe.never().contains(name))
+        .collect();
+    let chain: Vec<&str> = clip.effects.iter().map(|had| had.kind.as_str()).collect();
+    let name = one(rng, &unused(room.keep(free, &chain), used))?;
+    insert(&mut clip.effects, fresh(name, heat, vibe, rng)?);
+    used.push(name);
+    Some(format!("+ {name}"))
 }
 
 /// The generator's values a Shape or Motion tile may move: not held by a modulation, `clips::aims`,
@@ -396,6 +444,8 @@ pub(crate) fn effects_step(
         out = Some(at);
     }
     let jobs: Vec<Job> = (clip.effects.iter().enumerate()).filter(|(at, _)| Some(*at) != out).map(|(_, had)| job(&had.kind)).collect();
+    // a camera's or a file's label is a file name, which may be a generator's too
+    let source = generator(clip).map_or("", |def| def.name);
     // a key effect lets the layers below through and HDR boost needs an HDR output: neither is a look alone
     let free: Vec<&str> = (EFFECTS.iter())
         .filter(|effect| {
@@ -403,7 +453,7 @@ pub(crate) fn effects_step(
                 && !effect.brightens()
                 && clip.effects.iter().all(|had| had.kind != effect.name)
                 && !jobs.contains(&job(effect.name))
-                && !clashes(&clip.generator, effect.name)
+                && !clashes(source, effect.name)
                 && !dead(clip, effect.name)
                 && !vibe.never().contains(&effect.name)
                 && !NOT_OFFERED.contains(&effect.name)
@@ -412,12 +462,12 @@ pub(crate) fn effects_step(
         .map(|effect| effect.name)
         .collect();
     // the effect going out is not stacked under the new one
-    let stack: Vec<&str> = std::iter::once(clip.generator.as_str())
+    let stack: Vec<&str> = std::iter::once(source)
         .chain((clip.effects.iter().enumerate()).filter(|(at, _)| Some(*at) != out).map(|(_, had)| had.kind.as_str()))
         .collect();
     let free = unused(room.keep(free, &stack), used);
     // a texture alone is no look: it is wrapped round a form before anything else goes on it
-    let bare = TEXTURES.contains(&clip.generator.as_str()) && clip.effects.iter().all(|had| !SHAPING.contains(&had.kind.as_str()));
+    let bare = TEXTURES.contains(&source) && clip.effects.iter().all(|had| !SHAPING.contains(&had.kind.as_str()));
     let shaping: Vec<&str> = free.iter().copied().filter(|name| SHAPING.contains(name)).collect();
     let fits: Vec<&str> = if bare && !shaping.is_empty() {
         shaping

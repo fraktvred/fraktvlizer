@@ -7,7 +7,7 @@ impl Engine {
     /// no layer, no master), into its cell of `atlas`: a texture of `grid` × `grid` cells of `cell`
     /// pixels, whose other cells stay as they are. A picture is the clip, the slot its patch's last
     /// good version is kept under, and its cell's number, row by row. Returns which were drawn: not
-    /// a video (it would start a second decoder), an effect clip (nothing is under it here), or a
+    /// a video (it would start a second decoder; an image is drawn), an effect clip (nothing is under it here), or a
     /// clip with nothing to draw yet (`clip_steps`).
     ///
     /// The whole batch is a handful of passes, however many pictures: all sources into one drawing
@@ -36,7 +36,9 @@ impl Engine {
         let mut drawn = Vec::new();
         for (clip, slot, cell) in pictures {
             let first = self.values.len();
-            let draws = clip.video.is_none() && !clip.fx && self.clip_steps(clip, *slot, None, Base::Comp, false, signals, &mut Vec::new());
+            // an image decodes on a thread with no ffmpeg, so a Jam tile of one is drawn
+            let decoder = clip.video.as_deref().is_some_and(|path| !crate::is_still(path));
+            let draws = !decoder && !clip.fx && self.clip_steps(clip, *slot, None, Base::Comp, false, signals, &mut Vec::new());
             let mut steps: Vec<Step> = self.steps.drain(..).map(|(step, _)| step).collect();
             // a patch whose passes are still building is never drawn as one shader, where its sampling nodes multiply
             // each other's reads (White rush took 807 ms a picture and froze the app, 2026-12-02): the slot keeps the
