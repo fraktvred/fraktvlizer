@@ -1032,3 +1032,31 @@ fn a_redrawn_tile_goes_to_the_draw_that_shows_best() {
     assert_eq!(tiles::best_redraw(&fresh, |at| [0.0, 0.5, 0.0][at]), Some("bars"));
     assert_eq!(tiles::best_redraw::<&str>(&[], |_| 0.0), None);
 }
+
+#[test]
+fn a_measured_plugin_is_offered_by_every_vibe_under_its_own_name() {
+    use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};
+    let info = PluginInfo {
+        name: "Kaleido Pro".into(),
+        id: "KPRO".into(),
+        kind: PluginKind::Effect,
+        params: vec![ParamInfo { name: "Mirror edges".into(), kind: ParamKind::Toggle, default: 1.0 }],
+    };
+    let plugin = engine::ffgl::effect("KaleidoPro.bundle", &info);
+    let room = Room::default().with_plugins(vec![(plugin.clone(), 0.5)]);
+    let mut vibes = Vec::new();
+    for seed in 0..400 {
+        let tiles = variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), seed, 0.35, 0.0, 0.0, [false; 4], None, &[], &[], &room);
+        for tile in tiles.iter().filter(|tile| tile.clip.effects.iter().any(|effect| effect.kind == plugin.kind)) {
+            assert!(tile.label.contains("Kaleido Pro") && !tile.label.contains("FFGL"), "{}", tile.label);
+            let had = tile.clip.effects.iter().find(|effect| effect.kind == plugin.kind).unwrap();
+            assert_eq!(had.params, plugin.params, "a plugin comes at its defaults");
+            if !vibes.contains(&tile.vibe) {
+                vibes.push(tile.vibe);
+            }
+        }
+    }
+    assert_eq!(vibes.len(), 4, "offered by {vibes:?}");
+    let none = variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), 3, 0.35, 0.0, 0.0, [false; 4], None, &[], &[], &Room::default());
+    assert!(none.iter().all(|tile| tile.clip.effects.iter().all(|effect| engine::ffgl::parse(&effect.kind).is_none())));
+}

@@ -5,8 +5,9 @@
 //! one, or once it stopped, the layer passes through as it was.
 //!
 //! Plugins run in the show alone: pictures (thumbnails, Jam's tiles, looks) leave them out
-//! (shortcut: a helper per picture would be many; give pictures one when Jam picks plugins and
-//! its tiles should show them).
+//! (shortcut: a helper per picture would be many; Jam offers plugins since 2026-12-04, so a tile
+//! adding one shows the look without it, named only in its label: give the pictures thread a
+//! helper per plugin file next, before FFGL sources, whose thumbnails would be black).
 use super::*;
 
 /// An FFGL effect's place: its chain and its place there.

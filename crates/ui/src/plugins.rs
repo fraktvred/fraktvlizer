@@ -127,7 +127,40 @@ pub fn effects(found: &[Found]) -> impl Iterator<Item = &Found> {
     found.iter().filter(|found| found.info.as_ref().map_or(true, |info| info.kind == PluginKind::Effect))
 }
 
+/// `kind` kept for the rest of the run, so Jam can hold a plugin's kind among its built-in names.
+/// shortcut: one string per plugin kind ever offered stays allocated, a few dozen; fine until plugins come and go by the thousand.
+pub fn interned(kind: &str) -> &'static str {
+    static KEPT: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut kept = engine::lock(&KEPT);
+    if let Some(had) = kept.iter().find(|had| **had == kind) {
+        return had;
+    }
+    let new: &'static str = Box::leak(kind.to_string().into_boxed_str());
+    kept.push(new);
+    new
+}
+
+/// The few words an effect kind goes by in a Jam tile's label: a plugin's name, not its kind string.
+pub fn shown(kind: &str) -> &str {
+    ffgl::parse(kind).map_or(kind, |(name, _)| name)
+}
+
 impl App {
+    /// The FFGL effects Jam may offer (user, 2026-12-04: like built-in effects, once measured): each
+    /// usable, measured one that is not stopped, at its defaults, with its cost at `show`'s size.
+    pub(crate) fn offered_plugins(&self, show: &engine::Show) -> Vec<(engine::Effect, f32)> {
+        let scale = show.width as f32 * show.height as f32 / (MEASURED_AT.0 as f32 * MEASURED_AT.1 as f32);
+        let stopped = ffgl::problems();
+        (ffgl::found().iter())
+            .filter_map(|found| {
+                let info = found.info.as_ref().ok().filter(|info| info.kind == PluginKind::Effect)?;
+                let file = found.file();
+                let Ok(ms) = self.plugins.cost(&file)? else { return None };
+                (!stopped.iter().any(|problem| problem.file == file)).then(|| (ffgl::effect(&file, info), ms * scale))
+            })
+            .collect()
+    }
+
     /// Look through the plugin folders (the default ones and `added`) on a thread, unless a look is
     /// under way. At start (`kept`), what the last look found is put in place first.
     pub fn look_for_plugins(&mut self, kept: bool, added: &[PathBuf]) {

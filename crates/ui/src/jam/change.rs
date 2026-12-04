@@ -379,7 +379,7 @@ pub(crate) fn effects_step(
         let clash: Vec<usize> = (bodies.iter().copied())
             .filter(|at| {
                 let kind = clip.effects[*at].kind.as_str();
-                homes.of(kind).map_or(ANY_VIBE.contains(&kind), |home| against.contains(&home))
+                homes.of(kind).map_or(any_vibe(kind), |home| against.contains(&home))
             })
             .collect();
         let old: Vec<usize> = bodies.iter().copied().filter(|at| !brought.contains(&clip.effects[*at].kind.as_str())).collect();
@@ -389,7 +389,7 @@ pub(crate) fn effects_step(
         let fights = if mood.strength() > 0.25 { fights } else { Vec::new() };
         let at = one(rng, &fights).or_else(|| one(rng, &clash)).or_else(|| one(rng, &old))?;
         if bodies.len() > 1 && (strip || rng.next() < vibe.drops()) {
-            return Some(format!("− {}", clip.effects.remove(at).kind));
+            return Some(format!("− {}", crate::plugins::shown(&clip.effects.remove(at).kind)));
         }
         out = Some(at);
     }
@@ -408,6 +408,7 @@ pub(crate) fn effects_step(
                 && !(mood.scheme && super::scheme::OWN_PALETTE.contains(&effect.name))
         })
         .map(|effect| effect.name)
+        .chain(room.plugins().filter(|kind| clip.effects.iter().all(|had| had.kind != *kind) && !jobs.contains(&job(kind))))
         .collect();
     // the effect going out is not stacked under the new one
     let stack: Vec<&str> = std::iter::once(clip.generator.as_str())
@@ -420,18 +421,21 @@ pub(crate) fn effects_step(
     let fits: Vec<&str> = if bare && !shaping.is_empty() {
         shaping
     } else {
-        free.iter().copied().filter(|name| homes.of(name).map_or(ANY_VIBE.contains(name), |home| home == vibe)).collect()
+        free.iter().copied().filter(|name| homes.of(name).map_or(any_vibe(name), |home| home == vibe)).collect()
     };
     let liked = |name: &str| if FAVOURED.contains(&name) { 2.0 } else { 1.0 };
     let stray = if bare { 0.0 } else { stray };
     let new = steered(rng, &fits, &free, &free, stray, mood.strength() * 0.5, |name| mood.effect_weight(name) * liked(name))?;
-    let effect = fresh(new, heat, vibe, rng)?;
-    let name = EFFECTS.iter().find(|def| def.name == new)?.name;
-    used.push(name);
-    brought.push(name);
+    // a plugin comes at its defaults: its toggles, choices and events are not values to throw
+    let effect = match room.plugin(new) {
+        Some(plugin) => plugin.clone(),
+        None => fresh(new, heat, vibe, rng)?,
+    };
+    used.push(new);
+    brought.push(new);
     let mut said = match out {
-        Some(at) => format!("{} → {new}", clip.effects.remove(at).kind),
-        None => format!("+ {new}"),
+        Some(at) => format!("{} → {}", crate::plugins::shown(&clip.effects.remove(at).kind), crate::plugins::shown(new)),
+        None => format!("+ {}", crate::plugins::shown(new)),
     };
     insert(&mut clip.effects, effect);
     // Thermal maps brightness to heat: on a lifted picture it glows hot instead of sinking into its cold

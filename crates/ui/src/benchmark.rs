@@ -101,7 +101,7 @@ impl Results {
                 cost(&clip.generator) + clip.effects.iter().chain(&layer.effects).map(|effect| cost(&effect.kind)).sum::<f32>()
             })
             .sum();
-        Room { forecast: playing + mapping, budget: budget(show), costs }
+        Room { forecast: playing + mapping, budget: budget(show), costs, plugins: Vec::new() }
     }
 }
 
@@ -169,10 +169,11 @@ impl App {
     /// What Jam's next round may add to `show` (`Jam::turn`): nothing left out unless Jam offers What
     /// fits and the results are fresh.
     pub(crate) fn jam_room(&self, show: &Show) -> Room {
-        match self.fresh_results() {
+        let room = match self.fresh_results() {
             Some(results) if self.prefs.jam_fits => results.room(show, self.gpu_times.mapping.iter().sum()),
             _ => Room::default(),
-        }
+        };
+        room.with_plugins(self.offered_plugins(show))
     }
 
     /// Once a frame, before the dialog: the start's offer, the run's news, and Blackout lifted
@@ -439,9 +440,33 @@ pub struct Room {
     budget: f32,
     /// Each look's cost at today's size; one missing (added since the run) costs 0.
     costs: Vec<(&'static str, f32)>,
+    /// The FFGL effects on offer (`App::offered_plugins`), each at its defaults. Kept here, not read
+    /// from `engine::ffgl::found` by Jam, so a round's tiles are made from what this room holds.
+    plugins: Vec<engine::Effect>,
 }
 
 impl Room {
+    /// `self` offering `plugins` as well, each with its cost at the show's size, which counts only
+    /// where the built-in looks' costs do (fresh results and What fits).
+    pub(crate) fn with_plugins(mut self, plugins: Vec<(engine::Effect, f32)>) -> Room {
+        for (effect, ms) in plugins {
+            if !self.costs.is_empty() {
+                self.costs.push((crate::plugins::interned(&effect.kind), ms));
+            }
+            self.plugins.push(effect);
+        }
+        self
+    }
+
+    /// The kinds of the FFGL effects on offer.
+    pub(crate) fn plugins(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.plugins.iter().map(|effect| crate::plugins::interned(&effect.kind))
+    }
+
+    /// The FFGL effect of `kind` on offer, at its defaults.
+    pub(crate) fn plugin(&self, kind: &str) -> Option<&engine::Effect> {
+        self.plugins.iter().find(|effect| effect.kind == kind)
+    }
     fn cost(&self, name: &str) -> f32 {
         self.costs.iter().find(|(had, _)| *had == name).map_or(0.0, |(_, ms)| *ms)
     }

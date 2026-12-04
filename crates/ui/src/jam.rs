@@ -616,9 +616,10 @@ pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
     let mut names = Vec::new();
     for clip in tiles.iter().map(|tile| &tile.clip) {
         let source = GENERATORS.iter().find(|def| def.name == clip.generator && clip.generator != base.generator).map(|def| def.name);
-        let effects = (clip.effects.iter())
-            .filter(|effect| base.effects.iter().all(|had| had.kind != effect.kind))
-            .filter_map(|effect| EFFECTS.iter().find(|def| def.name == effect.kind).map(|def| def.name));
+        let effects = (clip.effects.iter()).filter(|effect| base.effects.iter().all(|had| had.kind != effect.kind)).filter_map(|effect| {
+            let plugin = || engine::ffgl::parse(&effect.kind).map(|_| crate::plugins::interned(&effect.kind));
+            EFFECTS.iter().find(|def| def.name == effect.kind).map(|def| def.name).or_else(plugin)
+        });
         for name in source.into_iter().chain(effects) {
             if !names.contains(&name) {
                 names.push(name);
