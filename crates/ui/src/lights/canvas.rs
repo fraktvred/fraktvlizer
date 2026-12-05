@@ -680,7 +680,15 @@ impl Rigging {
                 }
                 Sample::Line { from, to } => {
                     let (a, b) = (frame.at(from), frame.at(to));
-                    bar(painter, a, b, &lit, edge);
+                    // a grid's pixels sample by column along the line, from its wired start
+                    let grid = rig.mode_of(fixture).and_then(|(d, _)| d.grid).filter(|g| lit.len() > 1 && lit.len() <= g.pixels());
+                    let along: Vec<Color32> = match grid {
+                        Some(grid) => (0..grid.columns as usize)
+                            .map(|column| (0..lit.len()).find(|n| grid.place(*n).0 == column).map_or(WELL, |n| lit[n]))
+                            .collect(),
+                        None => lit.clone(),
+                    };
+                    bar(painter, a, b, &along, edge);
                     first_mark(painter, a, b);
                 }
             }

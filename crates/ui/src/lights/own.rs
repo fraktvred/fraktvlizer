@@ -126,6 +126,14 @@ impl Own {
                 if !mode.channels.is_empty() && !mode.channels.iter().any(|c| c.cell > 0) {
                     return Some(format!("Mark the channels each pixel has as Per pixel in {name}."));
                 }
+                // they are written out as one block: a whole-light channel among them would move
+                let first = mode.channels.iter().position(|c| c.cell > 0).unwrap_or(0);
+                let last = mode.channels.iter().rposition(|c| c.cell > 0).unwrap_or(0);
+                if let Some(between) = mode.channels[first..=last].iter().find(|c| c.cell == 0) {
+                    let feature = feature_name(&between.feature);
+                    return Some(format!("{feature} sits among the Per pixel channels in {name}: move it before or after them."));
+                }
+                // shortcut: a master dimmer beside a dimmer per pixel can't be made, lift it when a real fixture needs it
                 for channel in mode.channels.iter().filter(|c| c.cell > 0) {
                     if mode.channels.iter().any(|o| o.cell == 0 && o.feature == channel.feature && o.fine == channel.fine) {
                         let feature = feature_name(&channel.feature);
@@ -403,6 +411,8 @@ fn pixel_rows(ui: &mut Ui, definition: &mut FixtureDef, per_channel: &mut bool, 
         } else {
             count(ui, "Pixels", &mut grid.columns, NEW_BAR.columns, half);
         }
+        // a universe of pixels at most, so `kept` never writes out tens of thousands of channels a frame
+        grid.rows = grid.rows.min((output::UNIVERSE / grid.columns).max(1));
         let order = ["Pixel by pixel", "Channel by channel"];
         if let Some(picked) = crate::widgets::segmented(ui, &order, *per_channel as usize, Some(half)) {
             *per_channel = picked == 1;

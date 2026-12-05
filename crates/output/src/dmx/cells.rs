@@ -76,6 +76,8 @@ fn fixture_cells(fixture: &Fixture, definition: &FixtureDef, count: usize, cells
                 split(rect, false);
             }
         }
+        // shortcut: the longer side in composition fractions, not pixels, so a near-square box on a wide
+        // composition can stand a bar the wrong way; pass the composition's aspect in if that bites
         Sample::Area(rect) => split(rect, bar && rect[3] > rect[2]),
         Sample::Line { from, to } => {
             // a light with no grid of its own (the Lightboks) runs all its cells along the line

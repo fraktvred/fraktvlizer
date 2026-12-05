@@ -554,6 +554,9 @@ fn an_own_panel_writes_out_its_pixels_and_reads_back_as_one() {
     let fourth = output::cells(&placed)[3].rect;
     assert!((fourth[0] - 0.2).abs() < 1e-5 && (fourth[1] - 0.1).abs() < 1e-5, "{fourth:?}");
     // a channel both each pixel's and the whole light's is refused, as is a panel with no pixel channels
+    own.definition.modes[0].channels.insert(2, channel(Feature::Strobe, 0));
+    assert!(own.problem().unwrap().contains("Strobe sits among the Per pixel channels"), "it would move");
+    own.definition.modes[0].channels.remove(2);
     own.definition.modes[0].channels.push(channel(Feature::Red, 0));
     assert!(own.problem().unwrap().contains("both per pixel"));
     own.definition.modes[0].channels = vec![channel(Feature::Dimmer, 0)];
@@ -753,6 +756,14 @@ fn render_the_lights_tab() {
         setup.rig.fixtures[2].sample = Sample::Line { from: [0.2, 0.6], to: [0.8, 0.6] };
         setup.rig.fixtures[2].line = None;
         setup.rig.fixtures[4].group = Some("Left wall".into());
+        // a panel as an area and as a line, to see its pixels drawn where they sample
+        let panel = output::from_ofl(include_str!("../../../output/tests/ofl/panel.json"), "Test").unwrap();
+        for (n, sample) in
+            [Sample::Area([0.6, 0.35, 0.24, 0.16]), Sample::Line { from: [0.15, 0.85], to: [0.45, 0.85] }].into_iter().enumerate()
+        {
+            add::add_lights(&mut setup.rig, &panel, "Rows", add::How::One, 1, 1, (2, 1 + 20 * n as u16), None);
+            setup.rig.fixtures.last_mut().unwrap().sample = sample;
+        }
         *engine::lock(&app.setup) = std::sync::Arc::new(setup);
         app.rigging.picked = vec![4];
     }

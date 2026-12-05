@@ -570,6 +570,8 @@ struct Pixels {
     cells: Vec<u16>,
     /// Columns × rows when the pixels form a grid; None for a row.
     grid: Option<Grid>,
+    /// The grid's axes as OFL names them, across then down ('X', 'Y' for most).
+    axes: [char; 2],
 }
 
 impl Pixels {
@@ -578,11 +580,12 @@ impl Pixels {
     }
 
     /// The keys in the order a mode names them by axes (`eachPixelXYZ`…): OFL's first axis changes
-    /// fastest, so a grid runs column by column when Y comes before X.
+    /// fastest, so a grid runs column by column when its down axis comes before its across one.
     fn by_axes(&self, axes: &str) -> Vec<&String> {
         let mut keys: Vec<(&String, u16)> = self.keys.iter().zip(self.cells.iter().copied()).collect();
+        let [across, down] = self.axes;
         if let Some(grid) = self.grid
-            && axes.find('Y') < axes.find('X')
+            && axes.find(down) < axes.find(across)
         {
             let columns = grid.columns.max(1);
             keys.sort_by_key(|(_, cell)| (cell % columns, cell / columns));
@@ -642,11 +645,14 @@ fn pixel_layout(matrix: Option<&Value>) -> Result<Pixels, String> {
     }
     let side = |a: usize| placed.iter().map(|(_, at)| at[a]).max().unwrap_or(0) + 1;
     let axes: Vec<(usize, usize)> = (0..3).map(|a| (a, side(a))).filter(|(_, n)| *n > 1).collect();
+    const NAMES: [char; 3] = ['X', 'Y', 'Z'];
+    let mut named = ['X', 'Y'];
     let (keys, cells, grid) = match axes.as_slice() {
         [(across, columns), (down, rows)] => {
             if columns * rows > UNIVERSE as usize {
                 return Err(TOO_MANY.into());
             }
+            named = [NAMES[*across], NAMES[*down]];
             let cells = placed.iter().map(|(_, at)| (at[*down] * columns + at[*across]) as u16).collect();
             (placed.into_iter().map(|(k, _)| k).collect(), cells, Some(Grid::plain(*columns as u16, *rows as u16)))
         }
@@ -656,7 +662,7 @@ fn pixel_layout(matrix: Option<&Value>) -> Result<Pixels, String> {
             (placed.into_iter().map(|(k, _)| k).collect(), cells, None)
         }
     };
-    Ok(Pixels { keys, cells, grid })
+    Ok(Pixels { keys, cells, grid, axes: named })
 }
 
 /// Lowercase letters and digits, every other run as one "-"; None when nothing is left.
