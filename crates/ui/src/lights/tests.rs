@@ -522,6 +522,47 @@ fn an_own_fixture_is_checked_and_kept_in_the_rig() {
     assert!(rig.fixtures.iter().any(|f| f.definition == "generic/rgb" && f.mode == "3 ch"), "other lights stay");
 }
 
+/// An own bar or panel writes its Per pixel channels out for every pixel, where the first stands,
+/// pixel by pixel or channel by channel, and reading it back gives the one pixel the editor showed.
+#[test]
+fn an_own_panel_writes_out_its_pixels_and_reads_back_as_one() {
+    let rig = rig();
+    let mut own = own::Own::new(&rig);
+    own.definition.kind = LightKind::Panel;
+    own.definition.grid = Some(output::Grid { snake: true, ..output::Grid::plain(3, 2) });
+    let channel = |feature, cell| output::Channel { feature, cell, fine: false, home: 0, slots: Vec::new() };
+    own.definition.modes[0].channels = vec![channel(Feature::Dimmer, 0), channel(Feature::Red, 1), channel(Feature::Green, 1)];
+    assert_eq!(own.problem(), None);
+    let kept = own.kept();
+    let laid: Vec<(Feature, u16)> = kept.modes[0].channels.iter().map(|c| (c.feature.clone(), c.cell)).collect();
+    assert_eq!(laid.len(), 13);
+    assert_eq!(&laid[..5], [(Feature::Dimmer, 0), (Feature::Red, 0), (Feature::Green, 0), (Feature::Red, 1), (Feature::Green, 1)]);
+    own.per_channel = true;
+    let reds: Vec<u16> = own.kept().modes[0].channels.iter().skip(1).take(6).map(|c| c.cell).collect();
+    assert_eq!(reds, [0, 1, 2, 3, 4, 5]);
+    let back = own::Own::edit(&own.kept());
+    assert_eq!((back.definition.modes[0].channels.clone(), back.per_channel), (own.definition.modes[0].channels.clone(), true));
+    assert_eq!(back.kept(), own.kept());
+    // the sampler places the wired pixels: the snake's fourth pixel is the second row's last
+    let mut placed = Rig { definitions: vec![own.kept()], ..Rig::default() };
+    placed.fixtures.push(output::Fixture {
+        definition: own.definition.key.clone(),
+        mode: "Mode 1".into(),
+        sample: output::Sample::Area([0.0, 0.0, 0.3, 0.2]),
+        ..output::Fixture::default()
+    });
+    let fourth = output::cells(&placed)[3].rect;
+    assert!((fourth[0] - 0.2).abs() < 1e-5 && (fourth[1] - 0.1).abs() < 1e-5, "{fourth:?}");
+    // a channel both each pixel's and the whole light's is refused, as is a panel with no pixel channels
+    own.definition.modes[0].channels.push(channel(Feature::Red, 0));
+    assert!(own.problem().unwrap().contains("both per pixel"));
+    own.definition.modes[0].channels = vec![channel(Feature::Dimmer, 0)];
+    assert!(own.problem().unwrap().contains("Per pixel"));
+    // a par keeps no pixels
+    own.definition.kind = LightKind::Par;
+    assert_eq!(own.kept().grid, None);
+}
+
 /// Add lights › New own fixture…: three channels (Dimmer, Red, Green), Done picks it in Add lights,
 /// one light is added, and the patch sheet lists it and saves as a PDF.
 #[test]
@@ -585,6 +626,15 @@ fn render_the_own_fixture_editor() {
         harness.set_size(Vec2::new(width, height));
         harness.run_steps(4);
         let path = std::path::Path::new(&dir).join(format!("own-fixture-{width}.png"));
+        harness.render().expect("a GPU to render with").save(path).unwrap();
+    }
+    // the same channels on a panel: its pixel rows and each channel's Per pixel
+    harness.get_by_label("Panel").click();
+    harness.run_steps(3);
+    for (width, height) in [(1440.0, 900.0), (720.0, 900.0)] {
+        harness.set_size(Vec2::new(width, height));
+        harness.run_steps(4);
+        let path = std::path::Path::new(&dir).join(format!("own-panel-{width}.png"));
         harness.render().expect("a GPU to render with").save(path).unwrap();
     }
 }

@@ -244,6 +244,68 @@ pub struct FixtureDef {
     pub pan_seconds: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tilt_seconds: Option<f32>,
+    /// How its pixels sit: columns × rows and the order they are wired in (`dmx/cells.rs`). None: a bar's
+    /// pixels in a row, any other light's cells in a grid as square as their count allows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
+}
+
+/// A fixture's pixels as columns × rows; a channel's `cell` counts pixels in the order they are wired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Grid {
+    pub columns: u16,
+    pub rows: u16,
+    /// The corner the first pixel is wired in.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub start: Corner,
+    /// The wiring runs down each column before the next, else along each row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub columns_first: bool,
+    /// Every other row (or column) is wired back the other way, as most LED panels are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snake: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum Corner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+impl Grid {
+    /// Columns × rows, top left first, wired row by row.
+    pub fn plain(columns: u16, rows: u16) -> Grid {
+        Grid { columns, rows, start: Corner::TopLeft, columns_first: false, snake: false }
+    }
+
+    pub fn pixels(&self) -> usize {
+        self.columns as usize * self.rows as usize
+    }
+
+    /// The column and row (from the top left) of the `n`th pixel wired.
+    pub fn place(&self, n: usize) -> (usize, usize) {
+        let (columns, rows) = (self.columns.max(1) as usize, self.rows.max(1) as usize);
+        let along = if self.columns_first { rows } else { columns };
+        let (line, mut step) = (n / along, n % along);
+        if self.snake && line % 2 == 1 {
+            step = along - 1 - step;
+        }
+        let (mut column, mut row) = if self.columns_first { (line, step) } else { (step, line) };
+        if matches!(self.start, Corner::TopRight | Corner::BottomRight) {
+            column = columns - 1 - column.min(columns - 1);
+        }
+        if matches!(self.start, Corner::BottomLeft | Corner::BottomRight) {
+            row = rows - 1 - row.min(rows - 1);
+        }
+        (column, row)
+    }
 }
 
 /// Seconds across a head's whole pan or tilt when its definition doesn't say (a guess at a common spot).
@@ -259,6 +321,8 @@ pub enum LightKind {
     Mover,
     /// A fogger or hazer: never lit, fired by Hold pads and cut after the bridge's max-on time.
     Fog,
+    /// An LED panel or matrix: pixels in columns and rows (`FixtureDef::grid`).
+    Panel,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -464,6 +528,7 @@ impl Default for FixtureDef {
             colour_hold: None,
             pan_seconds: None,
             tilt_seconds: None,
+            grid: None,
         }
     }
 }
@@ -675,6 +740,8 @@ impl Rig {
                 *seconds = seconds.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(60.0));
             }
             definition.colour_hold = definition.colour_hold.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(5.0));
+            // a light has at most a universe of pixels, each at least one channel
+            definition.grid = definition.grid.filter(|g| g.columns > 0 && g.rows > 0 && g.pixels() <= UNIVERSE as usize);
             for slot in definition.modes.iter_mut().flat_map(|m| &mut m.channels).flat_map(|c| &mut c.slots) {
                 slot.hz = slot.hz.filter(|hz| hz.iter().all(|h| h.is_finite() && *h >= 0.0));
             }

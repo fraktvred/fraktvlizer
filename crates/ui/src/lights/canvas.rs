@@ -666,6 +666,17 @@ impl Rigging {
                 Sample::Area([x, y, w, h]) => {
                     let rect = Rect::from_two_pos(frame.at([x, y]), frame.at([x + w, y + h]));
                     painter.rect(rect, 0.0, first.gamma_multiply(0.5), edge, StrokeKind::Inside);
+                    // a panel or a bar shows each pixel where it samples
+                    if lit.len() > 1
+                        && let Some((definition, _)) = rig.mode_of(fixture)
+                    {
+                        let alone = Rig { fixtures: vec![fixture.clone()], definitions: vec![definition.clone()], ..Rig::default() };
+                        for (cell, colour) in output::cells(&alone).iter().zip(&lit) {
+                            let [x, y, w, h] = cell.rect;
+                            let at = Rect::from_two_pos(frame.at([x, y]), frame.at([x + w, y + h])).shrink(1.0);
+                            painter.rect_filled(at, 0.0, colour.gamma_multiply(0.5));
+                        }
+                    }
                 }
                 Sample::Line { from, to } => {
                     let (a, b) = (frame.at(from), frame.at(to));
@@ -697,7 +708,7 @@ impl Rigging {
                 Some(members) => format!("line of {}", members.len()),
                 None if clashing => address(fixture.universe, fixture.address),
                 None => match rig.mode_of(fixture) {
-                    Some((d, m)) if d.kind == LightKind::PixelBar => {
+                    Some((d, m)) if matches!(d.kind, LightKind::PixelBar | LightKind::Panel) => {
                         format!("{} px", m.channels.iter().map(|c| c.cell + 1).max().unwrap_or(1))
                     }
                     _ => String::new(),

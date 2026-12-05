@@ -405,7 +405,7 @@ impl Rigging {
         let place = address(fixture.universe, fixture.address);
         let what = match rig.mode_of(fixture) {
             None => "missing".to_string(),
-            Some((definition, mode)) if definition.kind == LightKind::PixelBar => {
+            Some((definition, mode)) if matches!(definition.kind, LightKind::PixelBar | LightKind::Panel) => {
                 format!("{} px", mode.channels.iter().map(|c| c.cell + 1).max().unwrap_or(1))
             }
             Some((_, mode)) => format!("{} ch", mode.channels.len()),

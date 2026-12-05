@@ -143,6 +143,7 @@ pub(super) fn add_lights(
         let centre = if rows == 0 { [0.5 + 0.03 * n as f32, 0.5 + 0.03 * n as f32] } else { [0.5, 0.5] };
         let sample = match definition.kind {
             LightKind::PixelBar => Sample::Line { from: [centre[0] - 0.15, centre[1]], to: [centre[0] + 0.15, centre[1]] },
+            LightKind::Panel => Sample::Area([centre[0] - 0.1, centre[1] - 0.1, 0.2, 0.2]),
             _ => Sample::Point(centre),
         };
         rig.fixtures.push(Fixture {

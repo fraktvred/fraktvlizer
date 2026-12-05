@@ -150,6 +150,8 @@ pub const LIGHT_STROBE: Color32 = Color32::from_rgb(0xe6, 0xdf, 0xc8);
 pub const LIGHT_MOVER: Color32 = Color32::from_rgb(0x6f, 0xb3, 0xff);
 /// Foggers and hazers: a cool grey, lighter than FAINT so it never reads as a missing light.
 pub const LIGHT_FOG: Color32 = Color32::from_rgb(0xa8, 0xb4, 0xbf);
+/// LED panels: a teal between the bar's lime and the mover's blue (not yet checked in colour-blind simulation).
+pub const LIGHT_PANEL: Color32 = Color32::from_rgb(0x3f, 0xd0, 0xb0);
 
 /// Window width under which the side columns stack under the middle one.
 pub const NARROW: f32 = 1000.0;

@@ -245,6 +245,7 @@ pub fn swatch(rig: &Rig, fixture: &Fixture) -> Color32 {
         Some(LightKind::Strobe) => LIGHT_STROBE,
         Some(LightKind::Mover) => LIGHT_MOVER,
         Some(LightKind::Fog) => LIGHT_FOG,
+        Some(LightKind::Panel) => LIGHT_PANEL,
         None => FAINT,
     }
 }

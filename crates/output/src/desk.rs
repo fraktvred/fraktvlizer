@@ -53,6 +53,7 @@ pub fn kind_group_name(kind: crate::LightKind) -> &'static str {
         crate::LightKind::Strobe => "All strobes",
         crate::LightKind::Mover => "All movers",
         crate::LightKind::Fog => "All fog",
+        crate::LightKind::Panel => "All panels",
     }
 }
 

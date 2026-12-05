@@ -4,7 +4,7 @@
 //!
 //! A shutter that can strobe is a `Feature::Strobe` channel, here and in imports: the sender caps
 //! and homes only Strobe channels (`dmx/live.rs`), and a shutter's strobe range must be capped too.
-use crate::{Channel, Feature, FixtureDef, LightKind, Mode, Slot, UNIVERSE};
+use crate::{Channel, Feature, FixtureDef, Grid, LightKind, Mode, Slot, UNIVERSE};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -174,7 +174,7 @@ pub fn from_ofl(json: &str, maker: &str) -> Result<FixtureDef, String> {
         channels: index(file.get("availableChannels")),
         templates: index(file.get("templateChannels")),
         wheels: file.get("wheels"),
-        pixels: pixel_row(file.get("matrix")),
+        pixels: pixel_layout(file.get("matrix")),
     };
     let mut out: Vec<Mode> = Vec::new();
     for (n, mode) in modes.iter().enumerate() {
@@ -211,9 +211,13 @@ pub fn from_ofl(json: &str, maker: &str) -> Result<FixtureDef, String> {
         out.push(Mode { name: unique, channels });
     }
     let first_category = file.get("categories").and_then(Value::as_array).and_then(|c| c.first()).and_then(Value::as_str);
+    // only a mode that repeats channels for pixels used the matrix
+    let grid = ofl.pixels.as_ref().ok().and_then(|p| p.grid).filter(|_| out.iter().flat_map(|m| &m.channels).any(|c| c.cell > 0));
     let kind = match first_category {
         Some("Moving Head" | "Scanner") => LightKind::Mover,
         Some("Strobe") => LightKind::Strobe,
+        _ if grid.is_some() => LightKind::Panel,
+        // a "Matrix" whose pixels make one row is a bar
         Some("Pixel Bar" | "Matrix") => LightKind::PixelBar,
         _ if out.iter().flat_map(|m| &m.channels).any(|c| c.cell > 0) => LightKind::PixelBar,
         _ => LightKind::Par,
@@ -232,6 +236,7 @@ pub fn from_ofl(json: &str, maker: &str) -> Result<FixtureDef, String> {
         // read the guess (`GUESSED_SECONDS`); the Own fixture editor sets it
         pan_seconds: None,
         tilt_seconds: None,
+        grid,
     })
 }
 
@@ -249,9 +254,9 @@ struct Ofl<'a> {
     /// `templateChannels` likewise, keys still holding `$pixelKey`.
     templates: HashMap<&'a str, Spec<'a>>,
     wheels: Option<&'a Value>,
-    /// The matrix's pixel keys first to last along the row, or why the matrix can't be imported
-    /// (asked only by a mode that repeats channels for pixels).
-    pixels: Result<Vec<String>, String>,
+    /// The matrix's pixels, or why the matrix can't be imported (asked only by a mode that repeats
+    /// channels for pixels).
+    pixels: Result<Pixels, String>,
 }
 
 fn index(channels: Option<&Value>) -> HashMap<&str, Spec<'_>> {
@@ -424,15 +429,15 @@ impl<'a> Ofl<'a> {
         let order: Vec<&String> = match entry.get("repeatFor") {
             Some(Value::String(s)) if s == "eachPixelGroup" => return Err(GROUPS.into()),
             Some(Value::String(s)) if s == "eachPixelABC" => {
-                let mut keys: Vec<&String> = pixels.iter().collect();
+                let mut keys: Vec<&String> = pixels.keys.iter().collect();
                 keys.sort_by_cached_key(|k| (k.parse::<u64>().unwrap_or(u64::MAX), k.to_string()));
                 keys
             }
-            // a row: every order by position is the row's
-            Some(Value::String(s)) if s.starts_with("eachPixel") => pixels.iter().collect(),
-            Some(Value::Array(keys)) => {
-                keys.iter().map(|k| k.as_str().and_then(|k| pixels.iter().find(|p| *p == k)).ok_or(GROUPS)).collect::<Result<_, _>>()?
-            }
+            Some(Value::String(s)) if s.starts_with("eachPixel") => pixels.by_axes(&s["eachPixel".len()..]),
+            Some(Value::Array(keys)) => keys
+                .iter()
+                .map(|k| k.as_str().and_then(|k| pixels.keys.iter().find(|p| *p == k)).ok_or(GROUPS))
+                .collect::<Result<_, _>>()?,
             _ => return Err("a block of pixel channels doesn't say which pixels it repeats for.".into()),
         };
         let templates: Vec<Option<&str>> =
@@ -446,7 +451,7 @@ impl<'a> Ofl<'a> {
             order.iter().flat_map(|p| templates.iter().map(move |t| (*t, *p))).collect()
         };
         for (template, key) in pairs {
-            let cell = pixels.iter().position(|p| p == key).unwrap_or(0) as u16;
+            let cell = pixels.cell(key);
             let Some(template) = template else {
                 out.push(Channel { cell, ..channel(Feature::Other("Unused".into())) });
                 continue;
@@ -557,37 +562,101 @@ fn hex(text: &str) -> Option<[u8; 3]> {
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
-/// The matrix's pixels as one row, first to last; a grid is an error (only a row is sampled as cells).
-fn pixel_row(matrix: Option<&Value>) -> Result<Vec<String>, String> {
+/// A matrix's pixels: their keys top left first, row by row, and the cell each is.
+struct Pixels {
+    keys: Vec<String>,
+    /// Parallel to `keys`: a row's place along it; a grid's row × columns + column, so an empty spot
+    /// in a grid keeps the pixels after it in place.
+    cells: Vec<u16>,
+    /// Columns × rows when the pixels form a grid; None for a row.
+    grid: Option<Grid>,
+}
+
+impl Pixels {
+    fn cell(&self, key: &str) -> u16 {
+        self.keys.iter().position(|k| k == key).map_or(0, |i| self.cells[i])
+    }
+
+    /// The keys in the order a mode names them by axes (`eachPixelXYZ`…): OFL's first axis changes
+    /// fastest, so a grid runs column by column when Y comes before X.
+    fn by_axes(&self, axes: &str) -> Vec<&String> {
+        let mut keys: Vec<(&String, u16)> = self.keys.iter().zip(self.cells.iter().copied()).collect();
+        if let Some(grid) = self.grid
+            && axes.find('Y') < axes.find('X')
+        {
+            let columns = grid.columns.max(1);
+            keys.sort_by_key(|(_, cell)| (cell % columns, cell / columns));
+        }
+        keys.into_iter().map(|(k, _)| k).collect()
+    }
+}
+
+/// The matrix's pixels as a row or a flat grid; a 3D block is an error. Keys a file leaves out are
+/// OFL's own: "1", "2"… for a row, "(x, y)" for a grid (each from 1, the axes it has, X before Y
+/// before Z).
+fn pixel_layout(matrix: Option<&Value>) -> Result<Pixels, String> {
     let Some(matrix) = matrix else { return Err("it repeats channels for pixels, but the file has no \"matrix\".".into()) };
-    const GRID: &str = "its pixels form a grid; only a row of pixels can be imported so far.";
-    let pixels: Vec<String> = if let Some(count) = matrix.get("pixelCount").and_then(Value::as_array) {
-        let sides: Vec<u64> = count.iter().map(|n| n.as_u64().unwrap_or(0)).collect();
+    const TOO_MANY: &str = "its matrix has more pixels than a universe can hold.";
+    // each key with its x, y, z
+    let mut placed: Vec<(String, [usize; 3])> = Vec::new();
+    if let Some(count) = matrix.get("pixelCount").and_then(Value::as_array) {
+        let sides: Vec<usize> = count.iter().map(|n| n.as_u64().unwrap_or(0) as usize).collect();
         if sides.len() != 3 || sides.contains(&0) {
             return Err("its matrix's \"pixelCount\" is not three whole numbers.".into());
         }
-        if sides.iter().filter(|n| **n > 1).count() > 1 {
-            return Err(GRID.into());
+        if sides.iter().try_fold(1usize, |all, n| all.checked_mul(*n)).is_none_or(|all| all > UNIVERSE as usize) {
+            return Err(TOO_MANY.into());
         }
-        // a row's pixel keys are its numbers from 1
-        let n = sides.iter().product::<u64>().min(UNIVERSE as u64 + 1);
-        (1..=n).map(|i| i.to_string()).collect()
+        let axes: Vec<usize> = (0..3).filter(|a| sides[*a] > 1).collect();
+        for z in 0..sides[2] {
+            for y in 0..sides[1] {
+                for x in 0..sides[0] {
+                    let at = [x, y, z];
+                    let key = match axes.as_slice() {
+                        [] => "1".to_string(),
+                        [a] => (at[*a] + 1).to_string(),
+                        _ => format!("({})", axes.iter().map(|a| (at[*a] + 1).to_string()).collect::<Vec<_>>().join(", ")),
+                    };
+                    placed.push((key, at));
+                }
+            }
+        }
     } else if let Some(layers) = matrix.get("pixelKeys").and_then(Value::as_array) {
-        // z, then y, then x
-        let rows: Vec<&Vec<Value>> = layers.iter().filter_map(Value::as_array).flatten().filter_map(Value::as_array).collect();
-        let widest = rows.iter().map(|r| r.len()).max().unwrap_or(0);
-        if [layers.len(), rows.len() / layers.len().max(1), widest].iter().filter(|n| **n > 1).count() > 1 {
-            return Err(GRID.into());
+        // z, then y, then x; null is a spot without a pixel
+        for (z, layer) in layers.iter().filter_map(Value::as_array).enumerate() {
+            for (y, row) in layer.iter().filter_map(Value::as_array).enumerate() {
+                for (x, key) in row.iter().enumerate() {
+                    if let Some(key) = key.as_str() {
+                        placed.push((key.to_string(), [x, y, z]));
+                    }
+                }
+            }
         }
-        rows.iter().flat_map(|r| r.iter()).filter_map(Value::as_str).map(str::to_string).collect()
     } else {
         return Err("its matrix has neither \"pixelCount\" nor \"pixelKeys\".".into());
-    };
-    match pixels.len() {
-        0 => Err("its matrix has no pixels.".into()),
-        n if n > UNIVERSE as usize => Err("its matrix has more pixels than a universe can hold.".into()),
-        _ => Ok(pixels),
     }
+    match placed.len() {
+        0 => return Err("its matrix has no pixels.".into()),
+        n if n > UNIVERSE as usize => return Err(TOO_MANY.into()),
+        _ => {}
+    }
+    let side = |a: usize| placed.iter().map(|(_, at)| at[a]).max().unwrap_or(0) + 1;
+    let axes: Vec<(usize, usize)> = (0..3).map(|a| (a, side(a))).filter(|(_, n)| *n > 1).collect();
+    let (keys, cells, grid) = match axes.as_slice() {
+        [(across, columns), (down, rows)] => {
+            if columns * rows > UNIVERSE as usize {
+                return Err(TOO_MANY.into());
+            }
+            let cells = placed.iter().map(|(_, at)| (at[*down] * columns + at[*across]) as u16).collect();
+            (placed.into_iter().map(|(k, _)| k).collect(), cells, Some(Grid::plain(*columns as u16, *rows as u16)))
+        }
+        [_, _, _] => return Err("its pixels form a 3D block; only a row or a flat grid of pixels can be imported.".into()),
+        _ => {
+            let cells = (0..placed.len() as u16).collect();
+            (placed.into_iter().map(|(k, _)| k).collect(), cells, None)
+        }
+    };
+    Ok(Pixels { keys, cells, grid })
 }
 
 /// Lowercase letters and digits, every other run as one "-"; None when nothing is left.
@@ -833,6 +902,58 @@ mod tests {
     }
 
     #[test]
+    fn an_ofl_grid_becomes_a_panel_sampled_in_columns_and_rows() {
+        let panel = sample("panel.json");
+        assert_eq!((panel.kind, panel.grid), (LightKind::Panel, Some(Grid::plain(3, 2))));
+        let reds = |m: &Mode| m.channels.iter().filter(|c| c.feature == Feature::Red).map(|c| c.cell).collect::<Vec<_>>();
+        // OFL's first axis changes fastest: X first runs row by row, Y first column by column
+        assert_eq!(reds(&panel.modes[0]), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(reds(&panel.modes[1]), [0, 3, 1, 4, 2, 5]);
+        let mut rig = rig_of(panel);
+        rig.fixtures[0].sample = Sample::Area([0.0, 0.0, 0.6, 0.4]);
+        let corners = |rig: &crate::Rig| {
+            crate::cells(rig).iter().map(|c| c.rect.map(|v| (v * 1000.0).round() / 1000.0)).map(|r| [r[0], r[1]]).collect::<Vec<_>>()
+        };
+        assert_eq!(corners(&rig), [[0.0, 0.0], [0.2, 0.0], [0.4, 0.0], [0.0, 0.2], [0.2, 0.2], [0.4, 0.2]]);
+        // a line puts the columns along it, each column's rows on one spot
+        rig.fixtures[0].sample = Sample::Line { from: [0.0, 0.5], to: [0.6, 0.5] };
+        rig.fixtures[0].spread = 1.0;
+        let xs: Vec<f32> = crate::cells(&rig).iter().map(|c| ((c.rect[0] + c.rect[2] / 2.0) * 1000.0).round() / 1000.0).collect();
+        assert_eq!(xs, [0.1, 0.3, 0.5, 0.1, 0.3, 0.5]);
+        // a mode of one colour is one spot
+        rig.fixtures[0].mode = "One colour".into();
+        assert_eq!(crate::cells(&rig).len(), 1);
+        // a spot left empty in pixelKeys keeps the pixels after it in place
+        let holed = r#"{"name": "Holed", "matrix": {"pixelKeys": [[["a", null], ["c", "d"]]]}, "templateChannels": {
+            "Red $pixelKey": {"capability": {"type": "ColorIntensity", "color": "Red"}}},
+            "modes": [{"name": "A", "channels": [{"insert": "matrixChannels", "repeatFor": "eachPixelXYZ", "templateChannels": ["Red $pixelKey"]}]}]}"#;
+        let holed = from_ofl(holed, "X").unwrap();
+        assert_eq!((holed.grid, reds(&holed.modes[0])), (Some(Grid::plain(2, 2)), vec![0, 2, 3]));
+    }
+
+    #[test]
+    fn a_wired_grid_places_its_pixels_from_its_start_corner() {
+        let snake = Grid { start: crate::Corner::BottomRight, snake: true, ..Grid::plain(3, 2) };
+        let places: Vec<(usize, usize)> = (0..6).map(|n| snake.place(n)).collect();
+        assert_eq!(places, [(2, 1), (1, 1), (0, 1), (0, 0), (1, 0), (2, 0)]);
+        let down = Grid { columns_first: true, ..Grid::plain(3, 2) };
+        let places: Vec<(usize, usize)> = (0..6).map(|n| down.place(n)).collect();
+        assert_eq!(places, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]);
+    }
+
+    #[test]
+    fn a_bar_on_an_area_spreads_its_pixels_along_the_longer_side_and_shares_a_point() {
+        let mut rig = rig_of(pixel_bar(4));
+        rig.fixtures[0].sample = Sample::Area([0.0, 0.0, 0.1, 0.8]);
+        let ys: Vec<f32> = crate::cells(&rig).iter().map(|c| (c.rect[1] * 1000.0).round() / 1000.0).collect();
+        assert_eq!(ys, [0.0, 0.2, 0.4, 0.6]);
+        assert!(crate::cells(&rig).iter().all(|c| c.rect[0] == 0.0 && c.rect[2] == 0.1));
+        rig.fixtures[0].sample = Sample::Point([0.5, 0.5]);
+        let cells = crate::cells(&rig);
+        assert!(cells.iter().all(|c| c.rect == cells[0].rect));
+    }
+
+    #[test]
     fn bad_files_say_why() {
         let err = |json: &str| from_ofl(json, "X").unwrap_err();
         assert!(err("{ not json").contains("not a fixture file"));
@@ -842,7 +963,9 @@ mod tests {
         assert!(err(r#"{"name": "Par", "modes": [{"name": "A", "channels": [3]}]}"#).contains("not a channel"));
         let grid = r#"{"name": "Wall", "matrix": {"pixelCount": [4, 4, 1]}, "templateChannels": {},
             "modes": [{"name": "A", "channels": [{"insert": "matrixChannels", "repeatFor": "eachPixelABC", "templateChannels": ["Red $pixelKey"]}]}]}"#;
-        assert!(err(grid).contains("grid"));
+        assert!(from_ofl(grid, "X").is_ok(), "a flat grid imports");
+        assert!(err(&grid.replace("[4, 4, 1]", "[2, 2, 2]")).contains("3D block"));
+        assert!(err(&grid.replace("[4, 4, 1]", "[64, 64, 1]")).contains("more pixels than a universe"));
         assert!(
             err(&grid.replace("\"pixelCount\": [4, 4, 1]", "\"pixelCount\": [4, 1, 1]").replace("eachPixelABC", "eachPixelGroup"))
                 .contains("pixel groups")

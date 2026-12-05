@@ -38,8 +38,8 @@ pub use light::{Light, UNTOUCHED, fixture_lights, lights};
 pub use mapper::Mapper;
 pub use overlay::{Editing, LABELS, SharedEditing, label, outline, overlay};
 pub use rig::{
-    Bridge, Channel, Clash, Curve, Driver, Feature, FeatureDriver, Fixture, FixtureDef, GUESSED_SECONDS, LightKind, LightLine, MOST_OFFSET,
-    Mode, OnClose, Protocol, RATES, Rig, STROBE_CAPS, Sample, Slot, Take, UNIVERSE, Universe,
+    Bridge, Channel, Clash, Corner, Curve, Driver, Feature, FeatureDriver, Fixture, FixtureDef, GUESSED_SECONDS, Grid, LightKind,
+    LightLine, MOST_OFFSET, Mode, OnClose, Protocol, RATES, Rig, STROBE_CAPS, Sample, Slot, Take, UNIVERSE, Universe,
 };
 pub use send::{FrameSink, Opener, SEND_KINDS, SendStatus, SendTo, open as open_sender};
 pub use setup::{MASK_POINTS, Mask, Mesh, Scaling, Screen, Setup, SharedSetup, Slice, SliceSource};

@@ -172,9 +172,14 @@ impl Rig {
     fn keep_kind_groups(&mut self) {
         let kind_of = |rig: &Rig, id: u32| rig.light(id).and_then(|i| rig.mode_of(&rig.fixtures[i])).map(|(d, _)| d.kind);
         let kinds: Vec<crate::LightKind> = self.fixtures.iter().filter_map(|f| self.mode_of(f).map(|(d, _)| d.kind)).collect();
-        for kind in
-            [crate::LightKind::Par, crate::LightKind::PixelBar, crate::LightKind::Strobe, crate::LightKind::Mover, crate::LightKind::Fog]
-        {
+        for kind in [
+            crate::LightKind::Par,
+            crate::LightKind::PixelBar,
+            crate::LightKind::Panel,
+            crate::LightKind::Strobe,
+            crate::LightKind::Mover,
+            crate::LightKind::Fog,
+        ] {
             if kinds.contains(&kind) && !self.groups.iter().any(|g| g.kind == Some(kind)) {
                 let name = kind_group_name(kind).to_string();
                 self.groups.push(LightGroup { id: fresh_id(), name, lights: Vec::new(), kind: Some(kind) });

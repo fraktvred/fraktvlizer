@@ -147,6 +147,7 @@ impl Rigging {
                 Some(LightKind::Strobe) => "Strobes",
                 Some(LightKind::Mover) => "Movers",
                 Some(LightKind::Fog) => "Fog",
+                Some(LightKind::Panel) => "Panels",
                 None => "Missing",
             };
             if !kinds.iter().any(|(_, n)| *n == named) {
