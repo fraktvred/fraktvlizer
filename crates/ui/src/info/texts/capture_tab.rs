@@ -39,7 +39,7 @@ pub const TEXTS: &[Text] = &[
     (
         "cap-resolution",
         "Resolution",
-        "Sets the file's size at the frame's aspect. *Frame's own size* scales nothing; a bigger size is softer.",
+        "Sets the file's size at the frame's aspect. *Frame's own size* scales nothing; *1.5×* and *2×* scale it up, softer.",
         &[],
     ),
     ("cap-size", "Resolution", "Sets the file's size in pixels; the frame takes its aspect. A size bigger than the frame is soft.", &[]),
@@ -63,7 +63,13 @@ pub const TEXTS: &[Text] = &[
          - *Composition* the whole picture, turned with Rotate",
         &[],
     ),
-    ("cap-gif", "GIF", "Also saves a GIF of *Next* and *Last* 15 s and 30 s, for a chat. No sound; 60 s gets none.", &[]),
+    (
+        "cap-gif",
+        "GIF",
+        "Makes a GIF of *Next* and *Last* 15 s and 30 s, for a chat. No sound; 60 s gets none.\n\
+         - *Also as GIF* beside the video\n- *GIF only* in place of the video",
+        &[],
+    ),
     ("cap-gif-size", "GIF size", "Sets the GIF's pixels and frame rate. Medium is about twice Small's file, Large three times.", &[]),
     ("cap-folder", "Folder", "Picks where every take and still goes; nothing asks during a set.", &[("Click", "Pick another")]),
     ("cap-show-folder", "Show folder", "Opens the takes' folder in the file browser.", &[]),

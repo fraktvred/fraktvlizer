@@ -445,7 +445,9 @@ impl App {
             // the file's size at the frame's aspect: a common height, or the frame's own pixels
             let [_, _, fw, fh] = prefs.framing(false).frame(composition);
             let own = ((fw as u32 / 2 * 2).max(16), (fh as u32 / 2 * 2).max(16));
-            let mut options: Vec<(String, (u32, u32))> = vec![("Frame's own size".into(), own)];
+            let scaled = |times: u32| sized(own, short_side(own) * times / 2);
+            let mut options: Vec<(String, (u32, u32))> =
+                vec![("Frame's own size".into(), own), ("1.5× frame".into(), scaled(3)), ("2× frame".into(), scaled(4))];
             options.extend(RESOLUTIONS.iter().map(|(name, short)| (name.to_string(), sized(prefs.size, *short))));
             let current = options.iter().find(|(_, size)| *size == prefs.size).map_or("Custom".to_string(), |(name, _)| name.clone());
             let mut picked = None;
@@ -525,8 +527,8 @@ impl App {
         rows(ui, &mut |ui| {
             let width = ui.available_width();
             let before = ui.cursor().min;
-            if Button::new("Also as GIF").toggle(prefs.gif).width(width).show(ui).clicked() {
-                prefs.gif = !prefs.gif;
+            if let Some(picked) = segmented(ui, &["Off", "Also as GIF", "GIF only"], prefs.gif_choice(), Some(width)) {
+                prefs.set_gif_choice(picked);
             }
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-gif");
             let mut size = prefs.gif_size;

@@ -1076,12 +1076,7 @@ pub const TEXTS: &[Text] = &[
         "Keeps the last minute encoded all night, so *Last* can save what already played. Costs some GPU time and about 100 MB of disk.",
         &[],
     ),
-    (
-        "set-cap-gif",
-        "GIF",
-        "*Next* and *Last 15 s / 30 s* also save a GIF beside the video, small enough to post in a chat. No sound.",
-        &[],
-    ),
+    ("set-cap-gif", "GIF", "*Next* and *Last 15 s / 30 s* save a GIF beside the video, or in its place with *GIF only*. No sound.", &[]),
     ("set-cap-gif-size", "GIF size", "Sets the GIF's size. *Small* is 480 px at 15 fps, *Medium* 640 px at 20, *Large* 720 px at 25.", &[]),
     (
         "set-cap-stills",

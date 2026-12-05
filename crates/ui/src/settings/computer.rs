@@ -764,7 +764,11 @@ pub(super) fn capture_settings(ui: &mut Ui, rows: &mut Rows, prefs: &mut crate::
     rows.row(ui, "Frame rate", "set-cap-fps", |ui| choose(ui, &[(30, "30 fps"), (60, "60 fps")], &mut prefs.fps));
     rows.row(ui, "Sound", "set-cap-sound", |ui| pick(ui, &["Off", "Record sound"], &mut prefs.sound));
     rows.row(ui, "Replay buffer", "set-cap-buffer", |ui| pick(ui, &["Off", "Keep the last 60 s"], &mut prefs.buffer));
-    rows.row(ui, "GIF", "set-cap-gif", |ui| pick(ui, &["Off", "Also as GIF"], &mut prefs.gif));
+    rows.row(ui, "GIF", "set-cap-gif", |ui| {
+        let mut choice = prefs.gif_choice();
+        choose(ui, &[(0, "Off"), (1, "Also as GIF"), (2, "GIF only")], &mut choice);
+        prefs.set_gif_choice(choice);
+    });
     rows.row(ui, "GIF size", "set-cap-gif-size", |ui| {
         let sizes: Vec<(usize, &str)> = crate::capture::GIF_SIZES.iter().map(|(name, ..)| *name).enumerate().collect();
         choose(ui, &sizes, &mut prefs.gif_size);

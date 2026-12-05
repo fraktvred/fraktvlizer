@@ -127,9 +127,17 @@ pub struct Take {
     pub limit: Duration,
     /// A timed take (Next 15 / 30 / 60 s), as opposed to one started and stopped by hand.
     pub timed: bool,
-    /// A GIF to share is made beside the file once it is saved: its longest side and frame rate
-    /// (`capture::GIF_SIZES`).
-    pub gif: Option<(u32, u32)>,
+    /// A GIF to share is made beside the file once it is saved.
+    pub gif: Option<Gif>,
+}
+
+/// The GIF a take or Last makes: its longest side and frame rate (`capture::GIF_SIZES`), and
+/// whether it replaces the video instead of going beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gif {
+    pub side: u32,
+    pub fps: u32,
+    pub only: bool,
 }
 
 /// Make a GIF beside the saved `video` (same name, .gif), one palette for the whole clip.
@@ -138,7 +146,7 @@ pub struct Take {
 /// Two runs, the palette first: in one, `split` held every scaled frame until `palettegen` had
 /// seen the last (1.2 GB for a Large GIF of a 30 s take, 2026-12-03), mid-show. The GIF is the
 /// same byte for byte; at 4K the second decode adds a few seconds.
-fn make_gif(video: &Path, (side, fps): (u32, u32)) -> Result<PathBuf, String> {
+fn make_gif(video: &Path, Gif { side, fps, .. }: Gif) -> Result<PathBuf, String> {
     let (gif, palette) = (video.with_extension("gif"), video.with_extension("palette.png"));
     let scaled = format!("fps={fps},scale={side}:{side}:force_original_aspect_ratio=decrease:flags=lanczos");
     let ffmpeg = || {
@@ -159,13 +167,19 @@ fn make_gif(video: &Path, (side, fps): (u32, u32)) -> Result<PathBuf, String> {
     Ok(gif)
 }
 
-/// What the status bar says of a saved file, with its GIF made if asked.
-fn with_gif(saved: Result<(), String>, path: &Path, gif: Option<(u32, u32)>, said: String) -> Result<String, String> {
+/// What the status bar says of a saved file, with its GIF made if asked. A GIF only takes the
+/// video's place once the GIF is made: a failed GIF keeps the video, so the moment isn't lost.
+/// `said` words the message for the file kept.
+fn with_gif(saved: Result<(), String>, path: &Path, gif: Option<Gif>, said: impl Fn(&str) -> String) -> Result<String, String> {
     saved?;
     let Some(gif) = gif else {
-        return Ok(said);
+        return Ok(said(&name(path)));
     };
-    make_gif(path, gif).map(|made| format!("{said} and {}", name(&made))).map_err(|e| format!("{said}, but no GIF: {e}"))
+    let made = make_gif(path, gif).map_err(|e| format!("{}, but no GIF: {e}", said(&name(path))))?;
+    if gif.only && std::fs::remove_file(path).is_ok() {
+        return Ok(said(&name(&made)));
+    }
+    Ok(format!("{} and {}", said(&name(path)), name(&made)))
 }
 
 /// The longest a take runs: a forgotten one cannot fill the disk.
@@ -186,7 +200,7 @@ enum Command {
         seconds: u32,
         path: PathBuf,
         sound: Option<Arc<control::Tap>>,
-        gif: Option<(u32, u32)>,
+        gif: Option<Gif>,
     },
     /// End the take and the replay buffer, then answer: every command before it is handled.
     Flush(Sender<()>),
@@ -270,7 +284,7 @@ impl Recorder {
         let _ = self.commands.send(Command::Buffer(fps));
     }
 
-    pub fn save_last(&self, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<(u32, u32)>) {
+    pub fn save_last(&self, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<Gif>) {
         let _ = self.commands.send(Command::SaveLast { seconds, path, sound, gif });
     }
 
@@ -699,7 +713,7 @@ fn finish(mut take: Option<Running>, state: &Arc<Mutex<State>>) {
             }
             _ => std::fs::rename(&picture, &take.path).map_err(|e| format!("Could not name {}: {e}", take.path.display())),
         });
-        let said = with_gif(result, &take.path, take.gif, format!("Saved {}, {length}", name(&take.path)));
+        let said = with_gif(result, &take.path, take.gif, |file| format!("Saved {file}, {length}"));
         let said = match said {
             Ok(said) if !frozen.is_zero() => {
                 // with the trail: the render thread's notes say why its grabs were dropped
@@ -790,14 +804,7 @@ impl Buffer {
 
 /// Save the last `seconds` of the buffer to `path`, on a thread: it waits for ffmpeg to close the
 /// newest whole second, joins the pieces without encoding them again and puts the sound in.
-fn save_last(
-    buffer: &Buffer,
-    seconds: u32,
-    path: PathBuf,
-    sound: Option<Arc<control::Tap>>,
-    gif: Option<(u32, u32)>,
-    state: &Arc<Mutex<State>>,
-) {
+fn save_last(buffer: &Buffer, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<Gif>, state: &Arc<Mutex<State>>) {
     let (Some(start), folder, fps) = (buffer.start, buffer.folder.clone(), buffer.fps.max(1) as u64) else { return };
     // the pieces up to the newest whole second, the oldest the buffer still has
     let end = buffer.written / fps;
@@ -819,7 +826,7 @@ fn save_last(
             save_pieces(&pieces, &path, sound.map(|tap| (tap, from, to)))
         };
         let length = clock(pieces.len() as f64);
-        let said = with_gif(result, &path, gif, format!("Saved the last {length} as {}", name(&path)));
+        let said = with_gif(result, &path, gif, |file| format!("Saved the last {length} as {file}"));
         let mut state = engine::lock(&state);
         state.finishing -= 1;
         state.said.push(said);
@@ -1113,10 +1120,10 @@ mod tests {
         }
         std::thread::sleep(Duration::from_millis(500));
         let last = folder.join("last.mp4");
-        recorder.save_last(2, last.clone(), Some(tap.clone()), Some((480, 15)));
+        recorder.save_last(2, last.clone(), Some(tap.clone()), Some(Gif { side: 480, fps: 15, only: true }));
         let said = said_when_done(&recorder);
         assert!(said.iter().all(Result::is_ok), "{said:?}");
-        assert!(last.is_file());
+        assert!(!last.is_file(), "GIF only leaves no video");
         let gif = std::fs::read(last.with_extension("gif")).unwrap();
         assert!(gif.starts_with(b"GIF89a"));
         recorder.buffer(None);

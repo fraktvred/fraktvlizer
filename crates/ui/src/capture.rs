@@ -118,6 +118,8 @@ pub struct Prefs {
     pub stills_whole: bool,
     /// Next and Last 15 s / 30 s also make a small GIF to share (`GIF_LONGEST`).
     pub gif: bool,
+    /// The GIF replaces the video instead of going beside it; takes too long for a GIF keep theirs.
+    pub gif_only: bool,
     /// An index of `GIF_SIZES`.
     pub gif_size: usize,
     /// Where files go; None = `default_folder`.
@@ -139,6 +141,7 @@ impl Default for Prefs {
             buffer: false,
             stills_whole: false,
             gif: false,
+            gif_only: false,
             gif_size: 0,
             folder: None,
         }
@@ -162,10 +165,25 @@ impl Prefs {
         self.pan = self.pan.clamp(0.0, 1.0);
     }
 
-    /// The GIF a timed take also makes, as its longest side and frame rate; None with GIFs off.
-    pub fn gif_made(&self) -> Option<(u32, u32)> {
+    /// The GIF a timed take makes; None with GIFs off.
+    pub fn gif_made(&self) -> Option<record::Gif> {
         let (_, side, fps) = GIF_SIZES[self.gif_size.min(GIF_SIZES.len() - 1)];
-        self.gif.then_some((side, fps))
+        self.gif.then_some(record::Gif { side, fps, only: self.gif_only })
+    }
+
+    /// The GIF picker's choice: 0 Off, 1 Also as GIF, 2 GIF only.
+    pub fn gif_choice(&self) -> usize {
+        if !self.gif {
+            0
+        } else if self.gif_only {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn set_gif_choice(&mut self, choice: usize) {
+        (self.gif, self.gif_only) = (choice > 0, choice == 2);
     }
 
     /// With the Composition frame, the file takes the (turned) composition's shape at the
@@ -533,9 +551,13 @@ mod tests {
     fn a_gif_fits_its_longest_side_to_the_size_picked() {
         assert_eq!(gif_label((1920, 1080), 0), "480 × 270, 15 fps");
         assert_eq!(gif_label((1080, 1920), 2), "405 × 720, 25 fps");
-        let prefs = Prefs { gif: true, gif_size: 9, ..Prefs::default() };
-        assert_eq!(prefs.gif_made(), Some((720, 25)));
+        let mut prefs = Prefs { gif: true, gif_size: 9, ..Prefs::default() };
+        assert_eq!(prefs.gif_made(), Some(record::Gif { side: 720, fps: 25, only: false }));
         assert_eq!(Prefs::default().gif_made(), None);
+        prefs.set_gif_choice(2);
+        assert_eq!((prefs.gif_choice(), prefs.gif_made().map(|gif| gif.only)), (2, Some(true)));
+        prefs.set_gif_choice(0);
+        assert_eq!((prefs.gif, prefs.gif_only), (false, false));
     }
 
     #[test]
