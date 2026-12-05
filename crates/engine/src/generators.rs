@@ -1733,7 +1733,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          metres (0 to 6); Trail how long the lines last, 0.2 to 4 seconds; Size how thick the dots and lines are; \
          Reach how much of the body round a dot it follows, and how fast a move; Density how many dots, 4 thousand \
          at 0 to 32 thousand at 1, \
-         smoothly, so it can be played; Kick makes the dots and lines thicker and brighter on the beat (0 none); \
+         smoothly, so it can be played; Kick throws the dots out from the body on the beat, up to 0.1 screen heights, \
+         drawing a burst of lines as they snap back, and thickens them (0 none); \
          Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
          depth as a Depth clip with the same values does; People on keeps only people, once the people finder runs. \
          Heavy on the GPU.",

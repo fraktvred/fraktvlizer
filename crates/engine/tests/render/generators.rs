@@ -544,6 +544,40 @@ fn depth_streaks_draw_lines_along_a_move() {
     assert!(faded == 0 && none == 0, "faded {faded}, seeing nothing {none}");
 }
 
+/// Depth streaks' Kick: with the beat running, a body standing still throws its dots out on every beat and they draw
+/// lines off it, where at Kick 0 only the dots on it show (user, 2026-12-05: the kick barely showed).
+#[test]
+fn depth_streaks_kick_throws_lines_off_a_still_body() {
+    let block: Vec<u16> = (0..32 * 16).map(|i| if (12..20).contains(&(i % 32)) { 1000 } else { 0 }).collect();
+    engine::put_test_depth((32, 16), &block, Some("test kinect for streaks kick"));
+    let lit = |kick: f32| {
+        let mut clip = Clip::new("Depth streaks");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[6] = Param::new(kick);
+        // Mirror off
+        clip.params[9] = Param::new(0.0);
+        clip.device = Some("test kinect for streaks kick".into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Streaks", 1) }];
+        let shown = Show { width: 1280, height: 720, ..show(layers) };
+        let (device, queue) = gpu();
+        let mut e = Engine::new(device, queue, 1280, 720);
+        // 2 beats a second; read just after the fourth beat
+        for frame in 0..62 {
+            let seconds = frame as f32 / 30.0;
+            e.render(&shown, seconds, &Signals { seconds, beat: seconds * 2.0, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("streaks kick {kick}.png")), &pixels);
+        }
+        pixels.chunks(4).filter(|pixel| pixel[0] > 60).count()
+    };
+    let (still, kicked) = (lit(0.0), lit(1.0));
+    println!("streaks kick: {still} lit at Kick 0, {kicked} at Kick 1");
+    assert!(kicked as f32 > still as f32 * 1.5, "lines off the body on the beat: {still} then {kicked}");
+}
+
 /// Depth chrome: a body in range is drawn as metal, light and dark reflections across it (not one flat grey), the
 /// background black; a Kinect that sees nothing draws nothing.
 #[test]

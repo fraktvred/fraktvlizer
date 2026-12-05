@@ -95,7 +95,13 @@ fn next(id: vec2f, s: vec4f, way: vec2f) -> Next {
     if at.x < 0.0 { return Next(NONE, NONE); }
     // the way eased towards what it is now, as the body bends: taken whole, the camera's noise in the middle would walk
     // the dots of someone standing still about
-    return Next(vec4f(at, was), vec4f(mix(way, middle(at, body_at(at)) - at, 0.2), 0.0, 0.0));
+    let way_now = mix(way, middle(at, body_at(at)) - at, 0.2);
+    // Kick: on the beat each dot is thrown out from the middle of its body, up to 0.1 screen heights, and the next step's
+    // rounds pull it back, so every kick draws a burst of lines (user, 2026-12-05: a flare alone barely showed)
+    let out = select(vec2f(cos(hash(vec3f(id, 6.0)) * 6.2831853), sin(hash(vec3f(id, 6.0)) * 6.2831853)),
+        -normalize(way_now * vec2f(u.aspect, 1.0)), length(way_now) > 1e-4);
+    let thrown = out * vec2f(1.0 / u.aspect, 1.0) * 0.1 * u.q[0].z * exp(-fract(u.beat) * 6.0);
+    return Next(vec4f(clamp(at + thrown, vec2f(0.0), vec2f(1.0)), was), vec4f(way_now, 0.0, 0.0));
 }
 fn sim(uv: vec2f) -> vec4f {
     let id = floor(uv / texel());

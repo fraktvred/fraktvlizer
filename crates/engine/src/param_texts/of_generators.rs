@@ -205,7 +205,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How thick the dots and lines are.",
             "How much of the body round a dot it follows.",
             "How many dots: 4 thousand to 32 thousand.",
-            "How much thicker and brighter they get on the beat.",
+            "How far the dots are thrown out on the beat.",
             "0 is white; up brings neon colours.",
             "On fills the screen, cutting the edges; Off shows it whole.",
             "Mirrors the depth, so people see themselves as in a mirror.",
