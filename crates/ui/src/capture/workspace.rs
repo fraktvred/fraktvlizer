@@ -442,13 +442,13 @@ impl App {
             })
             .hint(ui, "cap-quality");
             prefs.quality = quality;
-            // the file's size at the frame's aspect: a common height, or the frame's own pixels
-            let [_, _, fw, fh] = prefs.framing(false).frame(composition);
-            let own = ((fw as u32 / 2 * 2).max(16), (fh as u32 / 2 * 2).max(16));
-            let scaled = |times: u32| sized(own, short_side(own) * times / 2);
-            let mut options: Vec<(String, (u32, u32))> =
-                vec![("Frame's own size".into(), own), ("1.5× frame".into(), scaled(3)), ("2× frame".into(), scaled(4))];
-            options.extend(RESOLUTIONS.iter().map(|(name, short)| (name.to_string(), sized(prefs.size, *short))));
+            // the file's size at the frame's aspect: the frame's own pixels, or a common height under them
+            let own = prefs.frame_size(composition);
+            let mut options: Vec<(String, (u32, u32))> = vec![("Frame's own size".into(), own)];
+            options.extend(
+                (RESOLUTIONS.iter().map(|(name, short)| (name.to_string(), sized(prefs.size, *short))))
+                    .filter(|(_, size)| size.0 <= own.0 && size.1 <= own.1 && *size != own),
+            );
             let current = options.iter().find(|(_, size)| *size == prefs.size).map_or("Custom".to_string(), |(name, _)| name.clone());
             let mut picked = None;
             crate::widgets::picker_sized(ui, "Resolution", &current, Vec2::new(width, ROW), !recording, |ui| {
@@ -477,11 +477,6 @@ impl App {
                         PRESETS[..CUSTOM].iter().position(|preset| w * preset.size.1 as u64 == h * preset.size.0 as u64).unwrap_or(CUSTOM);
                 }
             });
-            let scale = prefs.size.0 as f32 / prefs.framing(false).frame(composition)[2].max(1.0);
-            if scale > 1.01 {
-                let warning = format!("Scaled up ×{scale:.2} from the frame: softer than the composition");
-                ui.label(egui::RichText::new(warning).font(body(11.0)).color(ORANGE));
-            }
             let rates = ["30 fps", "60 fps"];
             let before = ui.cursor().min;
             if let Some(picked) = segmented(ui, &rates, usize::from(prefs.fps > 30), Some(width)) {
@@ -512,7 +507,9 @@ impl App {
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-buffer");
         });
 
-        strip(ui, "Stills", "PNG");
+        // the file a still makes, its scale counted
+        let still = prefs.still_framing(composition).size;
+        strip(ui, "Stills", &crate::widgets::size_label(still.0, still.1));
         rows(ui, &mut |ui| {
             let width = ui.available_width();
             let before = ui.cursor().min;
@@ -520,6 +517,13 @@ impl App {
                 prefs.stills_whole = picked == 1;
             }
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-stills");
+            let before = ui.cursor().min;
+            let labels: Vec<&str> = STILL_SCALES.iter().map(|(_, label)| *label).collect();
+            let at = STILL_SCALES.iter().position(|(scale, _)| *scale == prefs.still_scale).unwrap_or(0);
+            if let Some(picked) = segmented(ui, &labels, at, Some(width)) {
+                prefs.still_scale = STILL_SCALES[picked].0;
+            }
+            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-still-scale");
         });
 
         let gif_shown = if prefs.gif { gif_label(prefs.size, prefs.gif_size) } else { "Off".into() };

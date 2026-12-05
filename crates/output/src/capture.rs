@@ -72,6 +72,9 @@ pub struct Wants {
     pub frames: Option<(Framing, SyncSender<Grab>)>,
     /// One picture each, then dropped: stills.
     pub stills: Vec<(Framing, Sender<Grab>)>,
+    /// Stills drawn at this many times the composition's size (`Sharp`); the framing's size is
+    /// the file's, at that scale.
+    pub sharp: Vec<(f32, Framing, Sender<Grab>)>,
     /// Frames the receiver of `frames` had no room for, since the UI last took the count.
     pub dropped: u64,
 }
@@ -415,6 +418,85 @@ impl Grabber {
     }
 }
 
+/// Compositions a sharp still's engine draws before it is grabbed, so feedback, trails, fluid and
+/// particles have filled; about half a second (guess).
+const WARM: u32 = 30;
+
+/// Stills drawn sharp (`Wants::sharp`, user 2026-12-05): scaling the composition up made a bigger
+/// file, not a sharper one, so a second engine draws the same show, time and signals at the scale
+/// asked, and only while such a still waits. The live engine's size never changes: that would
+/// clear what its memory effects hold, on the output. shortcut: the second engine starts empty,
+/// so the still is of a moment `WARM` frames after it was asked (video starts its decoders again);
+/// keep it running while Stills asks for a scale if stills must land on the frame pressed.
+pub(crate) struct Sharp {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipelines: engine::Pipelines,
+    /// The engine, its scale and the compositions it drew; None while no sharp still waits.
+    drawing: Option<(engine::Engine, f32, u32)>,
+    grabber: Grabber,
+    /// The stills being grabbed from `drawing`, as `Grabber` takes them.
+    grabbing: SharedCapture,
+}
+
+impl Sharp {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: engine::Pipelines) -> Sharp {
+        Sharp {
+            device: device.clone(),
+            queue: queue.clone(),
+            pipelines,
+            drawing: None,
+            grabber: Grabber::new(device, queue),
+            grabbing: Default::default(),
+        }
+    }
+
+    /// Hand on the stills the GPU has finished. Called once per loop turn.
+    pub(crate) fn take_finished(&mut self) {
+        self.grabber.take_finished(&self.grabbing);
+    }
+
+    /// After each new composition: draw `show` at the scale the first sharp still asks, and grab
+    /// the stills of that scale once it has drawn `WARM` times. `largest` is the GPU's largest side.
+    pub(crate) fn draw(&mut self, wants: &SharedCapture, show: &engine::Show, time: f32, signals: &engine::Signals, largest: u32) {
+        let waiting = engine::lock(&self.grabbing).stills.len();
+        let asked = engine::lock(wants).sharp.first().map(|(scale, ..)| *scale);
+        let Some(scale) = self.drawing.as_ref().filter(|_| waiting > 0).map(|(_, scale, _)| *scale).or(asked) else {
+            self.drawing = None;
+            return;
+        };
+        let fits = (largest.min(8192) as f32 / show.width.max(show.height).max(1) as f32).max(1.0);
+        let size = sharp_size((show.width, show.height), scale.min(fits));
+        if !self.drawing.as_ref().is_some_and(|(_, drew, ..)| *drew == scale) {
+            let mut engine =
+                engine::Engine::with_pipelines(self.device.clone(), self.queue.clone(), size.0, size.1, self.pipelines.clone());
+            // a still is no live frame: every generator at its whole size
+            engine.heavy_at_half = false;
+            self.drawing = Some((engine, scale, 0));
+        }
+        // a resized composition resizes this engine too, in `encode`
+        let Some((engine, scale, drawn)) = &mut self.drawing else { return };
+        engine.encode_with_parts(&engine::Show { width: size.0, height: size.1, ..show.clone() }, time, signals, &[]);
+        *drawn += 1;
+        let mut encoder = engine.take_encoder();
+        if *drawn >= WARM {
+            let mut wants = engine::lock(wants);
+            let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut wants.sharp).into_iter().partition(|(of, ..)| of == scale);
+            wants.sharp = later;
+            drop(wants);
+            engine::lock(&self.grabbing).stills.extend(now.into_iter().map(|(_, framing, sender)| (framing, sender)));
+            self.grabber.encode(&mut encoder, engine.composition(), size, &self.grabbing, Instant::now());
+        }
+        engine.submit_encoder(encoder);
+    }
+}
+
+/// A composition of `size` drawn `scale` times larger.
+fn sharp_size((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+    let side = |value: u32| ((value as f32 * scale).round() as u32).max(1);
+    (side(width), side(height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,6 +540,27 @@ mod tests {
         assert_eq!(grab.size, (height, width));
         let red = |x: u32, y: u32| grab.rgba[((y * grab.size.0 + x) * 4) as usize] > 128;
         assert!(red(6, 1) && !red(1, 1) && !red(6, 14) && !red(1, 14), "the red quarter is not top right");
+    }
+
+    /// Needs a GPU. A 2× still comes back at twice the composition's pixels after `WARM` frames,
+    /// and the second engine goes once it is grabbed.
+    #[test]
+    fn a_sharp_still_is_drawn_at_its_scale() {
+        let engine::Gpu { device, queue, .. } = engine::Gpu::open();
+        let mut sharp = Sharp::new(&device, &queue, engine::Pipelines::new(&device));
+        let show = engine::Show { width: 64, height: 32, ..engine::Show::demo() };
+        let wants: SharedCapture = Default::default();
+        let (send, receive) = std::sync::mpsc::channel();
+        engine::lock(&wants).sharp.push((2.0, Framing { size: (128, 64), turn: Turn::None, pan: 0.5, whole: false }, send));
+        let signals = engine::Signals::default();
+        for turn in 0..WARM + 3 {
+            sharp.draw(&wants, &show, turn as f32 / 60.0, &signals, 8192);
+            device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
+            sharp.take_finished();
+        }
+        assert_eq!(receive.try_recv().expect("the still came back").size, (128, 64));
+        assert!(sharp.drawing.is_none() && engine::lock(&wants).sharp.is_empty());
+        assert_eq!(sharp_size((1920, 1080), 1.5), (2880, 1620));
     }
 
     #[test]

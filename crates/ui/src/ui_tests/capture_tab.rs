@@ -115,7 +115,8 @@ fn a_social_format_sets_the_size_the_recorder_gets() {
     let shown = &harness.state().edits.published.0;
     let show = (shown.width, shown.height);
     assert_eq!(harness.state().prefs.capture.size, show, "the composition's own size to start with");
-    for (name, size) in [("Square", (1080, 1080)), ("YouTube", (1920, 1080)), ("Post", (1080, 1350))] {
+    // Post's 1080 × 1350 is more than its frame holds in a 1080p composition: never scaled up
+    for (name, size) in [("Square", (1080, 1080)), ("YouTube", (1920, 1080)), ("Post", (864, 1080))] {
         click_label(&mut harness, name);
         assert_eq!(harness.state().prefs.capture.size, size, "{name}");
         click_label(&mut harness, "Record");

@@ -58,6 +58,9 @@ const LIST_ORDER: [usize; 9] = [COMPOSITION, 0, 1, 2, 3, 4, 5, 6, CUSTOM];
 /// The Resolution picker's sizes, by the file's shorter side.
 const RESOLUTIONS: [(&str, u32); 4] = [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)];
 
+/// The scales stills can be drawn at, with their labels.
+pub const STILL_SCALES: [(f32, &str); 3] = [(1.0, "1×"), (1.5, "1.5×"), (2.0, "2×")];
+
 /// The shorter side of a size.
 fn short_side((width, height): (u32, u32)) -> u32 {
     width.min(height)
@@ -116,6 +119,9 @@ pub struct Prefs {
     pub buffer: bool,
     /// Stills take the whole composition instead of the frame.
     pub stills_whole: bool,
+    /// Stills are drawn this many times the composition's size, one of `STILL_SCALES`: generators
+    /// and effects rendered at that size, so the still is sharper, not only bigger (`output::Sharp`).
+    pub still_scale: f32,
     /// Next and Last 15 s / 30 s also make a small GIF to share (`GIF_LONGEST`).
     pub gif: bool,
     /// The GIF replaces the video instead of going beside it; takes too long for a GIF keep theirs.
@@ -140,6 +146,7 @@ impl Default for Prefs {
             sound: true,
             buffer: false,
             stills_whole: false,
+            still_scale: 1.0,
             gif: false,
             gif_only: false,
             gif_size: 0,
@@ -163,6 +170,11 @@ impl Prefs {
             self.pan = 0.5;
         }
         self.pan = self.pan.clamp(0.0, 1.0);
+        // the nearest offered; NaN is as far from each, so it takes the first, 1×
+        let scale = self.still_scale;
+        self.still_scale = (STILL_SCALES.iter().map(|(offered, _)| *offered))
+            .min_by(|a, b| (a - scale).abs().total_cmp(&(b - scale).abs()))
+            .unwrap_or(1.0);
     }
 
     /// The GIF a timed take makes; None with GIFs off.
@@ -187,11 +199,32 @@ impl Prefs {
     }
 
     /// With the Composition frame, the file takes the (turned) composition's shape at the
-    /// resolution picked, so a resized composition or a turn still records it whole.
+    /// resolution picked, so a resized composition or a turn still records it whole. Any frame's
+    /// file is kept within the frame's own pixels: a bigger one was only scaled up, softer and
+    /// bigger, never sharper (user, 2026-12-05); sharp stills are `still_scale`'s.
     pub fn follow_composition(&mut self, composition: (u32, u32)) {
         if self.frame == COMPOSITION {
             self.size = sized(self.turn.turned(composition), short_side(self.size));
         }
+        let own = self.frame_size(composition);
+        if self.size.0 > own.0 || self.size.1 > own.1 {
+            self.size = own;
+        }
+    }
+
+    /// The frame's own pixels in the composition, as a file can be written (even, at least 16).
+    pub fn frame_size(&self, composition: (u32, u32)) -> (u32, u32) {
+        let [_, _, w, h] = self.framing(false).frame(composition);
+        ((w as u32 / 2 * 2).max(16), (h as u32 / 2 * 2).max(16))
+    }
+
+    /// A still's framing: at `still_scale`, the file that many times the frame's pixels. Its
+    /// `size` is the still's file, whole or through the frame.
+    pub fn still_framing(&self, composition: (u32, u32)) -> Framing {
+        let framing = self.framing(self.stills_whole);
+        let scaled = framing.file_size(composition);
+        let side = |value: u32| ((value as f32 * self.still_scale).round() as u32).clamp(2, 8192);
+        Framing { size: (side(scaled.0), side(scaled.1)), ..framing }
     }
 
     pub fn framing(&self, whole: bool) -> Framing {
@@ -232,7 +265,7 @@ pub fn ratio((width, height): (u32, u32)) -> String {
 
 /// The frame's name as the list and the strip show it.
 fn frame_name(prefs: &Prefs) -> &'static str {
-    PRESETS[prefs.frame.min(CUSTOM)].name
+    PRESETS[prefs.frame.min(PRESETS.len() - 1)].name
 }
 
 /// A capture control an input can drive (`controls::Target::Capture`).
@@ -499,7 +532,16 @@ impl App {
     fn grab_still(&mut self, path: Option<PathBuf>) {
         let Some(wants) = &self.capture.wants else { return };
         let (send, receive) = std::sync::mpsc::channel();
-        engine::lock(wants).stills.push((self.prefs.capture.framing(self.prefs.capture.stills_whole), send));
+        let prefs = &self.prefs.capture;
+        if prefs.still_scale > 1.0 {
+            let composition = {
+                let show = engine::lock(&self.show);
+                (show.width, show.height)
+            };
+            engine::lock(wants).sharp.push((prefs.still_scale, prefs.still_framing(composition), send));
+        } else {
+            engine::lock(wants).stills.push((prefs.framing(prefs.stills_whole), send));
+        }
         self.capture.stills.push((receive, path));
     }
 
@@ -579,7 +621,21 @@ mod tests {
         assert_eq!(prefs.size, (1080, 1920));
         assert_eq!(prefs.framing(false).frame((1920, 1080)), [0.0, 0.0, 1080.0, 1920.0], "nothing cut off");
         let mut other = Prefs { frame: 0, size: PRESETS[0].size, ..Prefs::default() };
-        other.follow_composition((1920, 1080));
+        other.follow_composition((3840, 2160));
         assert_eq!(other.size, PRESETS[0].size, "other frames keep their own shape");
+        other.follow_composition((1920, 1080));
+        assert_eq!(other.size, (606, 1080), "a file is never bigger than its frame's own pixels");
+    }
+
+    #[test]
+    fn a_sharp_still_is_its_scale_times_the_frame() {
+        let mut prefs = Prefs { frame: 0, size: (606, 1080), still_scale: 1.7, ..Prefs::default() };
+        prefs.mend();
+        assert_eq!(prefs.still_scale, 1.5);
+        assert_eq!(prefs.still_framing((1920, 1080)).size, (909, 1620));
+        prefs.stills_whole = true;
+        prefs.still_scale = f32::NAN;
+        prefs.mend();
+        assert_eq!(prefs.still_scale, 1.0);
     }
 }

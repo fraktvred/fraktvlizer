@@ -39,10 +39,15 @@ pub const TEXTS: &[Text] = &[
     (
         "cap-resolution",
         "Resolution",
-        "Sets the file's size at the frame's aspect. *Frame's own size* scales nothing; *1.5×* and *2×* scale it up, softer.",
+        "Sets the file's size at the frame's aspect. Never bigger than *Frame's own size*: scaling up only blurs.",
         &[],
     ),
-    ("cap-size", "Resolution", "Sets the file's size in pixels; the frame takes its aspect. A size bigger than the frame is soft.", &[]),
+    (
+        "cap-size",
+        "Resolution",
+        "Sets the file's size in pixels; the frame takes its aspect. Never bigger than the frame's own pixels.",
+        &[],
+    ),
     (
         "cap-fps",
         "Frame rate",
@@ -61,6 +66,12 @@ pub const TEXTS: &[Text] = &[
         "Stills",
         "Sets what a still saves.\n- *Through frame* the frame, at the video's resolution\n\
          - *Composition* the whole picture, turned with Rotate",
+        &[],
+    ),
+    (
+        "cap-still-scale",
+        "Still size",
+        "Renders stills and *Copy* at 1.5× or 2× the composition, so they come out sharper. Lands about half a second later.",
         &[],
     ),
     (

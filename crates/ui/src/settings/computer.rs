@@ -775,6 +775,7 @@ pub(super) fn capture_settings(ui: &mut Ui, rows: &mut Rows, prefs: &mut crate::
     });
     rows.heading(ui, "Stills and files");
     rows.row(ui, "Stills", "set-cap-stills", |ui| pick(ui, &["Through frame", "Composition"], &mut prefs.stills_whole));
+    rows.row(ui, "Still size", "set-cap-still-scale", |ui| choose(ui, &crate::capture::STILL_SCALES, &mut prefs.still_scale));
     rows.row(ui, "Folder", "set-cap-folder", |ui| {
         let current = prefs.folder().display().to_string();
         let mut chosen = None;

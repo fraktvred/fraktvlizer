@@ -86,6 +86,8 @@ struct RenderLoop {
     knocked: Instant,
     mapper: Mapper,
     grabber: capture::Grabber,
+    /// Capture's stills drawn larger than the composition, by an engine of their own.
+    sharp: capture::Sharp,
     /// The Send screens' pictures, readbacks and send threads (`send.rs`).
     senders: crate::send::Senders,
     /// The DMX lights' sampler and the way to their sender (`dmx`).
@@ -175,6 +177,7 @@ pub(crate) fn render_loop(
         picture_thread(device.clone(), queue.clone(), pipelines.clone(), preview.clone(), preview_ready.clone(), batch_time.clone());
     let mut mapper = Mapper::new(device.clone(), queue.clone());
     let grabber = capture::Grabber::new(&device, &queue);
+    let sharp = capture::Sharp::new(&device, &queue, pipelines.clone());
     let senders = crate::send::Senders::new(&device, &queue, Arc::new(crate::send::open));
     let sampler = dmx::Sampler::new(&device, &queue);
     // GPU timings for the status bar; timestamp queries cost the GPU next to nothing
@@ -204,6 +207,7 @@ pub(crate) fn render_loop(
         knocked: Instant::now(),
         mapper,
         grabber,
+        sharp,
         senders,
         sampler,
         lights,
@@ -411,6 +415,8 @@ impl RenderLoop {
             .collect();
         self.engine.encode_with_parts(snapshot, time, &frame.signals, &parts);
         self.rendered += 1;
+        // shortcut: a sharp still asked during Freeze draws on, not the held picture
+        self.sharp.draw(&self.capture, snapshot, time, &frame.signals, self.largest);
     }
 
     /// The phase "surfaces+map": Capture's grabs and every screen's mapping, encoded behind the
@@ -439,6 +445,7 @@ impl RenderLoop {
         }
         // Capture's grabs of the new composition, in the same submission; finished ones go on first
         self.grabber.take_finished(&self.capture);
+        self.sharp.take_finished();
         if fresh {
             self.grabber.encode(&mut encoder, self.engine.composition(), (snapshot.width, snapshot.height), &self.capture, frame.now);
         }

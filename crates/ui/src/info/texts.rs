@@ -1084,6 +1084,12 @@ pub const TEXTS: &[Text] = &[
         "*Through frame* saves what the frame shows, at the video's size. *Composition* saves the whole picture at its own size.",
         &[],
     ),
+    (
+        "set-cap-still-scale",
+        "Still size",
+        "Renders stills and *Copy* at 1.5× or 2× the composition, so they come out sharper. Lands about half a second later.",
+        &[],
+    ),
     ("set-cap-folder", "Folder", "Where every take and still goes; nothing asks during a set.", &[]),
     (
         "set-auto-order",
