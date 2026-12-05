@@ -141,21 +141,6 @@ pub(crate) struct Floats {
     next: u64,
     /// The settings' windows were opened (once, at the first frame).
     restored: bool,
-    /// The plain output windows' moves settling, by screen index (`snap_outputs`).
-    outputs: std::collections::HashMap<usize, Settling>,
-}
-
-/// An output window's place last frame, at its last settle, and when it settles if it holds still.
-#[derive(Clone, Copy, Default)]
-struct Settling {
-    last: Option<Rect>,
-    settled: Option<Rect>,
-    settles_at: Option<f64>,
-}
-
-/// An output window among `Around::others`, apart from the floating windows' ids, which count up from 1.
-fn output_id(screen: usize) -> u64 {
-    u64::MAX - screen as u64
 }
 
 impl Floats {
@@ -204,7 +189,7 @@ struct Asked {
 struct Around {
     displays: Vec<output::DisplayPlace>,
     control: Option<output::DisplayPlace>,
-    /// The floating windows' and plain output windows' places, to snap to.
+    /// The other floating windows' places, to snap to.
     others: Vec<(u64, Rect)>,
 }
 
@@ -305,23 +290,8 @@ impl App {
             let per_point = units_per_point(viewport.native_pixels_per_point.unwrap_or(1.0), zoom);
             viewport.outer_rect.and_then(|outer| display_at(&displays, scaled(outer, per_point).center()).cloned())
         });
-        let outputs: Vec<(usize, Rect)> = self
-            .output
-            .as_ref()
-            .map(|output| output.borrow().window_places())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(screen, at, size)| (screen, Rect::from_min_size(Pos2::from(at), Vec2::from(size))))
-            .collect();
-        let others = self
-            .floating
-            .open
-            .iter()
-            .filter_map(|float| Some((float.id, float.last?)))
-            .chain(outputs.iter().map(|(screen, rect)| (output_id(*screen), *rect)))
-            .collect();
+        let others = self.floating.open.iter().filter_map(|float| Some((float.id, float.last?))).collect();
         let around = Around { displays, control, others };
-        self.snap_outputs(ctx, &around, &outputs);
         let (mut closed, mut moved) = (Vec::new(), Vec::new());
         for index in 0..self.floating.open.len() {
             let float = self.floating.open[index].clone();
@@ -360,70 +330,6 @@ impl App {
         if kept != self.prefs.floating {
             self.prefs.floating = kept;
             self.save_settings();
-        }
-    }
-
-    /// Applies what the output windows' strips asked (`output::StripAsk`) to the frame's setup,
-    /// which only the UI writes, so each is an Output undo step like the same click in Output.
-    pub(crate) fn output_strip_asks(&mut self, setup: &mut output::Setup) {
-        let Some(output) = &self.output else { return };
-        let (asks, names) = {
-            let mut output = output.borrow_mut();
-            (output.take_asks(), output.display_names().to_vec())
-        };
-        for ask in asks {
-            // Esc's way back from Full screen works in Show mode too, as Esc on the control window does (keys.rs)
-            if let output::StripAsk::Window(index) = ask {
-                if let Some(screen) = setup.screens.get_mut(index)
-                    && screen.display.is_some()
-                {
-                    (screen.display, screen.display_name) = (None, None);
-                    self.say(Ok(format!("{} is a window again", screen.name)));
-                }
-                continue;
-            }
-            if setup.show_mode {
-                self.say(Err("Show mode locks the output setup: turn it off in Output to change a screen.".into()));
-                continue;
-            }
-            match ask {
-                output::StripAsk::OnTop(index) => {
-                    if let Some(screen) = setup.screens.get_mut(index) {
-                        screen.on_top = !screen.on_top;
-                    }
-                }
-                output::StripAsk::FullScreen(index, display) => {
-                    if let Some(screen) = setup.screens.get_mut(index) {
-                        screen.send_to(Some(display), &names);
-                    }
-                }
-                output::StripAsk::Window(_) => {}
-            }
-        }
-    }
-
-    /// Snaps each plain output window (Send to › Window, user 2026-12-05) once its move or resize
-    /// settles, as a floating window is. Its place is not kept: that is the system's, as before.
-    fn snap_outputs(&mut self, ctx: &egui::Context, around: &Around, outputs: &[(usize, Rect)]) {
-        let Some(output) = &self.output else { return };
-        let now = ctx.input(|input| input.time);
-        self.floating.outputs.retain(|screen, _| outputs.iter().any(|(shown, _)| shown == screen));
-        for &(screen, here) in outputs {
-            let settling = self.floating.outputs.entry(screen).or_default();
-            if settling.last != Some(here) {
-                (settling.last, settling.settles_at) = (Some(here), Some(now + SETTLES));
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLES));
-            } else if settling.settles_at.is_some_and(|at| now >= at) {
-                settling.settles_at = None;
-                let Some(display) = display_at(&around.displays, here.center()) else { continue };
-                let others: Vec<Rect> =
-                    around.others.iter().filter(|(other, _)| *other != output_id(screen)).map(|(_, rect)| *rect).collect();
-                let rest = snapped(here, settling.settled.unwrap_or(here), desk(display), &others, SNAP_REACH);
-                if rest != here {
-                    output.borrow().place_window(screen, [rest.min.x, rest.min.y], [rest.width(), rest.height()]);
-                }
-                settling.settled = Some(rest);
-            }
         }
     }
 

@@ -9,16 +9,6 @@ fn fit((width, height): (u32, u32), largest: u32) -> (u32, u32) {
     (width.clamp(1, largest), height.clamp(1, largest))
 }
 
-/// What screen `index` draws over its mapped picture: the editing overlay, and the strip of a plain
-/// window the pointer is over.
-fn on_top_of_the_picture(mapping: &Setup, frame: &Frame, index: usize, size: (u32, u32)) -> Vec<overlay::Vertex> {
-    let mut drawn = overlay(mapping, &frame.edited, index, size);
-    if let (Some(hover), Some(screen)) = (frame.hovers.get(&index), mapping.screens.get(index)) {
-        drawn.extend(crate::strip::strip(&screen.name, screen.on_top, hover, size, frame.now));
-    }
-    drawn
-}
-
 /// An output window's surface, configured. One the GPU can't draw to (the app chose its GPU before
 /// any window existed; on a machine with two it may be one a window's display can't show) is a
 /// target with `trouble` that never draws, so window *i* still shows screen *i* and the others play on.
@@ -63,7 +53,6 @@ struct Frame {
     snapshot: Arc<Show>,
     mapping: Arc<Setup>,
     edited: Editing,
-    hovers: HashMap<usize, crate::strip::Hover>,
     now: Instant,
     signals: Signals,
     period: f32,
@@ -80,8 +69,6 @@ struct RenderLoop {
     show: SharedShow,
     setup: SharedSetup,
     editing: SharedEditing,
-    /// The pointer over plain output windows, whose strips this thread draws (`strip.rs`).
-    hovers: crate::strip::SharedHovers,
     hdr: Arc<AtomicBool>,
     capture: SharedCapture,
     preview: Preview,
@@ -171,14 +158,7 @@ pub(crate) fn render_loop(
     gpu: Gpu,
     changes: Receiver<Change>,
     show: SharedShow,
-    (setup, editing, hovers, hdr, capture, lights): (
-        SharedSetup,
-        SharedEditing,
-        crate::strip::SharedHovers,
-        Arc<AtomicBool>,
-        SharedCapture,
-        dmx::SharedLights,
-    ),
+    (setup, editing, hdr, capture, lights): (SharedSetup, SharedEditing, Arc<AtomicBool>, SharedCapture, dmx::SharedLights),
     preview: Preview,
     preview_ready: Arc<Mutex<PreviewReady>>,
     signals: SignalSource,
@@ -214,7 +194,6 @@ pub(crate) fn render_loop(
         show,
         setup,
         editing,
-        hovers,
         hdr,
         capture,
         preview,
@@ -363,7 +342,6 @@ impl RenderLoop {
         let snapshot = engine::lock(&self.show).clone();
         let mapping = engine::lock(&self.setup).clone();
         let edited = engine::lock(&self.editing).clone();
-        let hovers = engine::lock(&self.hovers).clone();
         let now = Instant::now();
         if self.slow_log {
             self.phases.push(("locks", now));
@@ -383,7 +361,7 @@ impl RenderLoop {
         // once a frame: it locks the tempo and reads every audio level
         let signals = (self.signals)();
         let period = 1.0 / snapshot.fps.clamp(1, 240) as f32;
-        Frame { snapshot, mapping, edited, hovers, now, signals, period }
+        Frame { snapshot, mapping, edited, now, signals, period }
     }
 
     /// Whether this turn makes a new composition: when the cap lets it and the GPU is not behind.
@@ -545,7 +523,7 @@ impl RenderLoop {
                         &view,
                         format,
                         size,
-                        &on_top_of_the_picture(mapping, frame, index, size),
+                        &overlay(mapping, &frame.edited, index, size),
                     );
                     frames.push((index, texture));
                 }

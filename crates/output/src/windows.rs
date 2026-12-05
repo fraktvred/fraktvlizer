@@ -37,24 +37,7 @@ pub struct Output {
     hdr: Arc<AtomicBool>,
     /// Whether the pointer hides over the output windows (`set_cursor_hidden`), and what `sync` last applied.
     hide_cursor: AtomicBool,
-    /// Each window's size in pixels as the render thread was last told it (`Change::Resized`).
-    /// `sync` compares it every turn: a size request winit applies at once (macOS) sends no
-    /// `Resized`, so Fit window, snapping and the size put back after full screen left the surface
-    /// at its old shape, stretched over the window (2026-12-05: the strip squeezed on a 4:5 output).
-    told: HashMap<WindowId, (u32, u32)>,
-    /// Per window, whether `sync` last hid the pointer over it.
-    cursor_hidden: HashMap<WindowId, bool>,
-    /// The pointer over each plain window, by screen index: the render thread draws its strip
-    /// (`strip.rs`), and a press there moves or resizes the window or presses a strip button.
-    hovers: crate::strip::SharedHovers,
-    /// What the strips asked of the setup since the UI last took it (`take_asks`).
-    asks: Vec<crate::StripAsk>,
-    /// Screens Esc made windows again, kept windows here until the UI has written it into the setup:
-    /// a fullscreen output covering the control window stops that window's frames (eframe runs no UI
-    /// for a hidden window), so the change can't wait for it.
-    leaving: std::collections::HashSet<usize>,
-    /// For Fit window, the composition's shape.
-    show: SharedShow,
+    cursor_hidden: bool,
     /// Each output window's size as a window before it last went fullscreen, and when it came back
     /// from fullscreen (`RESTORING`), to put that size back (see `window_event`).
     windowed: HashMap<WindowId, (winit::dpi::LogicalSize<f64>, Option<Instant>)>,
@@ -88,11 +71,7 @@ impl Output {
             closing: Vec::new(),
             opening_failed: None,
             changes,
-            threaded: Some((receiver, show.clone(), preview, preview_ready, signals, editing)),
-            hovers: Default::default(),
-            asks: Vec::new(),
-            leaving: Default::default(),
-            show,
+            threaded: Some((receiver, show, preview, preview_ready, signals, editing)),
             monitors: Vec::new(),
             primary: None,
             displays: Vec::new(),
@@ -100,8 +79,7 @@ impl Output {
             listed: Instant::now(),
             hdr: Arc::new(AtomicBool::new(false)),
             hide_cursor: AtomicBool::new(false),
-            cursor_hidden: HashMap::new(),
-            told: HashMap::new(),
+            cursor_hidden: false,
             windowed: HashMap::new(),
             capture: Default::default(),
             lights: Default::default(),
@@ -160,23 +138,15 @@ impl Output {
                 })
                 .collect();
         }
-        let mut wanted: Vec<(Option<usize>, bool, bool)> =
+        let wanted: Vec<(Option<usize>, bool, bool)> =
             // a Send screen's window stays hidden like an off one's (`Screen::windowless`)
             engine::lock(&self.setup).screens.iter().map(|screen| (screen.display_in(&self.names), screen.windowless(), screen.on_top)).collect();
-        // until the setup says so too
-        self.leaving.retain(|index| wanted.get(*index).is_some_and(|(display, ..)| display.is_some()));
-        for index in &self.leaving {
-            wanted[*index].0 = None;
-        }
         let count = wanted.len().max(1); // the render thread needs a window to start
         let hide_cursor = self.hide_cursor.load(Ordering::Relaxed);
         while self.windows.len() > count {
             if let Some((window, _)) = self.windows.last() {
                 self.windowed.remove(&window.id());
-                self.cursor_hidden.remove(&window.id());
-                self.told.remove(&window.id());
             }
-            engine::lock(&self.hovers).remove(&(self.windows.len() - 1));
             self.closing.extend(self.windows.pop().map(|(window, _)| window));
             let _ = self.changes.send(Change::Close);
         }
@@ -189,9 +159,6 @@ impl Output {
             let attributes = Window::default_attributes()
                 .with_title(format!("Fraktvlizer output {}", self.windows.len() + 1))
                 .with_inner_size(winit::dpi::LogicalSize::new(960, 540))
-                // no system frame (user, 2026-12-05): moved and resized by the picture itself (`window_event`)
-                .with_decorations(false)
-                .with_min_inner_size(winit::dpi::LogicalSize::new(160, 90))
                 .with_visible(!off)
                 // never takes the keys from the control window
                 .with_active(false);
@@ -213,10 +180,14 @@ impl Output {
                 }
             };
             self.opening_failed = None;
+            window.set_cursor_visible(!hide_cursor);
             let size = window.inner_size();
-            self.told.insert(window.id(), (size.width, size.height));
             let _ = self.changes.send(Change::Open(surface, (size.width, size.height)));
             self.windows.push((window, (None, off, false, false)));
+        }
+        if self.cursor_hidden != hide_cursor {
+            self.cursor_hidden = hide_cursor;
+            self.windows.iter().for_each(|(window, _)| window.set_cursor_visible(!hide_cursor));
         }
         let primary = event_loop.primary_monitor();
         for (index, ((window, shown), (display, off, on_top))) in self.windows.iter_mut().zip(wanted).enumerate() {
@@ -259,23 +230,6 @@ impl Output {
                 window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
                 shown.2 = on_top;
             }
-            // only over a window that fills a display: a plain one has no frame, so the pointer is
-            // what moves and resizes it
-            let hide = hide_cursor && shown.0.is_some();
-            if self.cursor_hidden.insert(window.id(), hide) != Some(hide) {
-                window.set_cursor_visible(!hide);
-            }
-            let size = window.inner_size();
-            if size.width > 0
-                && size.height > 0
-                && self.told.insert(window.id(), (size.width, size.height)) != Some((size.width, size.height))
-            {
-                let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
-            }
-            // a window filling a display never shows a strip
-            if shown.0.is_some() || shown.1 {
-                engine::lock(&self.hovers).remove(&index);
-            }
         }
     }
 }
@@ -317,26 +271,6 @@ pub(crate) fn holds(display: (f64, f64, f64, f64), display_scale: f64, at: (f64,
     (left..left + width).contains(&x) && (top..top + height).contains(&y)
 }
 
-/// The band along each edge of a plain output window that resizes it, in points.
-const EDGE: f64 = 6.0;
-
-/// The edge or corner of a window of `size` under `at` (both pixels), within `reach` of it.
-pub(crate) fn edge(at: (f64, f64), size: (f64, f64), reach: f64) -> Option<ResizeDirection> {
-    let (west, east) = (at.0 < reach, at.0 > size.0 - reach);
-    let (north, south) = (at.1 < reach, at.1 > size.1 - reach);
-    Some(match (north, south, west, east) {
-        (true, _, true, _) => ResizeDirection::NorthWest,
-        (true, _, _, true) => ResizeDirection::NorthEast,
-        (_, true, true, _) => ResizeDirection::SouthWest,
-        (_, true, _, true) => ResizeDirection::SouthEast,
-        (true, ..) => ResizeDirection::North,
-        (_, true, ..) => ResizeDirection::South,
-        (_, _, true, _) => ResizeDirection::West,
-        (.., true) => ResizeDirection::East,
-        _ => return None,
-    })
-}
-
 /// Whether `window` is on `monitor`; a platform that cannot tell (Wayland) counts as yes.
 fn on(window: &Window, monitor: &MonitorHandle) -> bool {
     window.current_monitor().is_none_or(|current| current == *monitor)
@@ -362,9 +296,8 @@ fn fill(window: &Window, monitor: Option<&MonitorHandle>, primary: Option<&Monit
     let filled = landed && monitor.is_some();
     // Simple fullscreen only drops the title bar; the remaining window style keeps the rounded
     // corners and the light 1 px window rim (seen as a white line top and right), and the shadow
-    // can spill onto a neighbouring display. A borderless, shadowless window covers it exactly. As
-    // a plain window it stays borderless too (user, 2026-12-05), keeping its shadow.
-    window.set_decorations(false);
+    // can spill onto a neighbouring display. A borderless, shadowless window covers it exactly.
+    window.set_decorations(!filled);
     window.set_has_shadow(!filled);
     if filled {
         window.set_simple_fullscreen(true);
@@ -406,15 +339,14 @@ impl Output {
     /// out of reach, so nothing may submit from another thread until it is done.
     pub fn start(&mut self) {
         if let Some((receiver, show, preview, preview_ready, signals, editing)) = self.threaded.take() {
-            let (gpu, setup, hovers, hdr, capture, lights) =
-                (self.gpu.clone(), self.setup.clone(), self.hovers.clone(), self.hdr.clone(), self.capture.clone(), self.lights.clone());
+            let (gpu, setup, hdr, capture, lights) =
+                (self.gpu.clone(), self.setup.clone(), self.hdr.clone(), self.capture.clone(), self.lights.clone());
             // both threads tell the window; a mutex because the callback need not be `Sync`
             let preview_ready = Arc::new(Mutex::new(preview_ready));
             let (previews, ready) = (preview.clone(), preview_ready.clone());
             // run once: `render_loop` takes what it is handed, and a stopped worker never runs it again
-            let mut once = Some(move || {
-                render_loop(gpu, receiver, show, (setup, editing, hovers, hdr, capture, lights), preview, preview_ready, signals)
-            });
+            let mut once =
+                Some(move || render_loop(gpu, receiver, show, (setup, editing, hdr, capture, lights), preview, preview_ready, signals));
             engine::worker::named(RENDER, engine::worker::After::Stop)
                 .stuck_after(STUCK)
                 .on_stop(move |_| {
@@ -440,38 +372,9 @@ impl Output {
     }
 
     pub fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
-        if let Some(index) = self.screen_of(id) {
-            let (window, shown) = &self.windows[index];
-            let (window, plain, filling) = (window.clone(), shown.0.is_none() && !shown.1, shown.0.is_some());
-            match event {
-                WindowEvent::CursorMoved { position, .. } if plain => {
-                    let hover = Hover { at: (position.x, position.y), moved: Instant::now(), scale: window.scale_factor() };
-                    engine::lock(&self.hovers).insert(index, hover);
-                }
-                // the way back from Full screen, whose window has no strip
-                WindowEvent::KeyboardInput { event, .. }
-                    if filling
-                        && event.state == winit::event::ElementState::Pressed
-                        && event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
-                {
-                    self.leaving.insert(index);
-                    self.asks.push(StripAsk::Window(index));
-                }
-                WindowEvent::CursorLeft { .. } => {
-                    engine::lock(&self.hovers).remove(&index);
-                }
-                WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
-                    if plain =>
-                {
-                    self.press(index, &window)
-                }
-                _ => {}
-            }
-        }
         // closing an output window is ignored: the show must not go dark by accident
         if let WindowEvent::Resized(size) = event
             && let Some(index) = self.windows.iter().position(|(window, _)| window.id() == id)
-            && self.told.insert(id, (size.width, size.height)) != Some((size.width, size.height))
         {
             let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
         }
@@ -485,43 +388,6 @@ impl Output {
         {
             let _ = inner_size_writer.clone().request_inner_size(size.to_physical(*scale_factor));
         }
-    }
-
-    /// A press on plain window `index`, which has no frame: near an edge it resizes the window, on
-    /// a strip button it does what that says, anywhere else it moves the window.
-    fn press(&mut self, index: usize, window: &Window) {
-        let Some(hover) = engine::lock(&self.hovers).get(&index).copied() else { return };
-        let size = window.inner_size();
-        // winit can't start a resize on macOS, where the system resizes a borderless resizable
-        // window at its edges itself; there the press does nothing (a move would fight it)
-        if let Some(direction) = edge(hover.at, (size.width as f64, size.height as f64), EDGE * hover.scale) {
-            let _ = window.drag_resize_window(direction);
-            return;
-        }
-        match hover.button(size.width as f64, Instant::now()) {
-            Some(StripButton::Fit) => {
-                let show = engine::lock(&self.show).clone();
-                let height = size.width as f64 * show.height.max(1) as f64 / show.width.max(1) as f64;
-                let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(size.width, height.round() as u32));
-            }
-            Some(StripButton::OnTop) => self.asks.push(StripAsk::OnTop(index)),
-            Some(StripButton::FullScreen) => {
-                // the display it is on; one the system can't name (Wayland) leaves it a window
-                let here = window.current_monitor();
-                if let Some(display) = self.monitors.iter().position(|monitor| Some(monitor) == here.as_ref()) {
-                    self.asks.push(StripAsk::FullScreen(index, display));
-                }
-            }
-            None => {
-                let _ = window.drag_window();
-            }
-        }
-    }
-
-    /// What the output windows' strips asked of the setup since the last call, oldest first: the
-    /// UI applies them to its frame's setup.
-    pub fn take_asks(&mut self) -> Vec<StripAsk> {
-        std::mem::take(&mut self.asks)
     }
 
     /// The screen whose window fills the display under `at`, the control window's middle in pixels
@@ -572,39 +438,6 @@ impl Output {
                 }
             })
             .collect()
-    }
-
-    /// Each shown output window that is a plain window (not filling a display), by screen index,
-    /// as top left corner and size in `DisplayPlace`'s units: what floating windows snap to and
-    /// what `place_window` takes.
-    pub fn window_places(&self) -> Vec<(usize, [f32; 2], [f32; 2])> {
-        let units = |window: &Window| if cfg!(target_os = "macos") { window.scale_factor() } else { 1.0 };
-        self.windows
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, shown))| shown.0.is_none() && !shown.1)
-            .filter_map(|(index, (window, _))| {
-                let (at, size, by) = (window.outer_position().ok()?, window.outer_size(), units(window));
-                Some((
-                    index,
-                    [(at.x as f64 / by) as f32, (at.y as f64 / by) as f32],
-                    [(size.width as f64 / by) as f32, (size.height as f64 / by) as f32],
-                ))
-            })
-            .collect()
-    }
-
-    /// Moves and sizes the window of screen `index` (`window_places`' units), unless it fills a display.
-    pub fn place_window(&self, index: usize, at: [f32; 2], size: [f32; 2]) {
-        let Some((window, (None, ..))) = self.windows.get(index) else { return };
-        // on macOS in points, which winit places by the display under them (`fill`'s 2026-11-22 lesson)
-        if cfg!(target_os = "macos") {
-            window.set_outer_position(winit::dpi::LogicalPosition::new(at[0], at[1]));
-            let _ = window.request_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]));
-        } else {
-            window.set_outer_position(winit::dpi::PhysicalPosition::new(at[0], at[1]));
-            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(size[0], size[1]));
-        }
     }
 }
 

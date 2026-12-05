@@ -764,7 +764,6 @@ impl App {
         }
         self.companion_act(&mut edit.show);
         self.agent_answers(ui.ctx(), &mut edit.show, &mut edit.setup);
-        self.output_strip_asks(&mut edit.setup);
         self.imports_done(&mut edit.show);
         self.capture_frame(ui.ctx(), &edit.show);
         self.draw(ui, &mut edit.show, &mut edit.setup);

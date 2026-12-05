@@ -20,9 +20,6 @@ struct Windows<'a> {
     output: Rc<RefCell<Output>>,
     /// The control window, known by its first event: keys typed on an output window go to it.
     control_id: Option<WindowId>,
-    /// The control window's context, once eframe made it: an output window moved or resized wakes
-    /// it, so its frame sees the move settle and snaps it (`floating.rs`).
-    context: Arc<OnceLock<egui::Context>>,
 }
 
 impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
@@ -44,15 +41,7 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
             // keys typed with an output window in front are the control window's (user, 2026-11-18:
             // Jam's ↑ / ↓ while watching the projector), so every live key works from either
             if let (WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_), Some(control)) = (&event, self.control_id) {
-                // Esc on a fullscreen output is handled there too: the control window under it draws no frames
-                self.output.borrow_mut().window_event(id, &event);
                 return self.control.window_event(event_loop, control, event);
-            }
-            // a press may be a strip button asking the setup for a change (`output_strip_asks`)
-            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::MouseInput { .. })
-                && let Some(context) = self.context.get()
-            {
-                context.request_repaint();
             }
             return self.output.borrow_mut().window_event(id, &event);
         }
@@ -563,7 +552,6 @@ pub(crate) fn run() {
         ..Default::default()
     };
     let app_output = output.clone();
-    let woken = context.clone();
     let control = eframe::create_native(
         "fraktvlizer",
         options,
@@ -624,7 +612,7 @@ pub(crate) fn run() {
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut Windows { control, output, control_id: None, context: woken }).expect("the window loop failed");
+    event_loop.run_app(&mut Windows { control, output, control_id: None }).expect("the window loop failed");
     std::process::exit(0); // the render thread never returns
 }
 
