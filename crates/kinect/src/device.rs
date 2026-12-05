@@ -66,6 +66,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// The bytes each stream read asks for in `mode`: whole USB packets, so only a frame's last read comes back short.
+// off Windows `MOST_PER_READ` is `usize::MAX`, which clippy sees as a min that does nothing
+#[cfg_attr(not(windows), allow(clippy::unnecessary_min_or_max))]
 fn read_bytes(mode: Mode) -> usize {
     mode.transfer_bytes().min(MOST_PER_READ)
 }
