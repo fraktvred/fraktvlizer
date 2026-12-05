@@ -36,7 +36,7 @@ pub(super) fn new_target<S: Surface>(
     // not wait too, or every extra display would slow all of them down.
     // shortcut: screens after the first can tear where the system allows it; give each window its own thread if that shows
     config.present_mode = present_mode(paces, unsynced);
-    let mut target = Target { surface, config, configured: None, hdr: false, trouble: None };
+    let mut target = Target { surface, config, configured: None, hdr: false, trouble: None, configuring: Duration::ZERO };
     target.pick_format(adapter, hdr);
     if supported {
         target.configure(device);
@@ -152,6 +152,9 @@ struct RenderLoop {
     loop_start: Instant,
     phases: Vec<(&'static str, Instant)>,
     slow_layers: String,
+    /// Each window's next frame and configure in this turn's "surfaces+map" (2026-12-05: two
+    /// 1 s stalls there stopped every output, and the phase alone could not say which window or call).
+    slow_windows: String,
 }
 
 pub(crate) fn render_loop(
@@ -245,6 +248,7 @@ pub(crate) fn render_loop(
         loop_start: Instant::now(),
         phases: Vec::new(),
         slow_layers: String::new(),
+        slow_windows: String::new(),
     };
     loop {
         state.log_slow_frame();
@@ -295,12 +299,13 @@ impl RenderLoop {
                 })
                 .collect();
             let line = format!(
-                "{} ms {:.1}: {} | rest {:.1} | gpu {:.1} | {}\n",
+                "{} ms {:.1}: {} | rest {:.1} | gpu {:.1} | windows{} | {}\n",
                 RENDER_CLOCK.elapsed().as_millis(),
                 took.as_secs_f32() * 1000.0,
                 parts.join(", "),
                 from.elapsed().as_secs_f32() * 1000.0,
                 self.engine.gpu_time(),
+                self.slow_windows,
                 self.slow_layers,
             );
             use std::io::Write;
@@ -487,6 +492,7 @@ impl RenderLoop {
             engine::lock(&self.preview).hdr = drawing_hdr;
         }
         let mut frames = Vec::new();
+        self.slow_windows.clear();
         for (index, target) in self.targets.iter_mut().enumerate() {
             // shortcut: a screen that is off leaves the loop without vsync pacing when it is the first one, so the others fall back to the
             // sleep and its judder; make the first shown window the vsync one if that matters
@@ -501,7 +507,22 @@ impl RenderLoop {
             if screen.is_some_and(Screen::windowless) {
                 continue;
             }
-            match target.frame(&self.device) {
+            let asked = Instant::now();
+            let acquired = target.frame(&self.device);
+            if self.slow_log {
+                use std::fmt::Write as _;
+                // every configure since the last turn's is counted in: a resize's (phase "locks") and the HDR re-format's above
+                let configure = std::mem::take(&mut target.configuring);
+                let next_frame = asked.elapsed().saturating_sub(configure);
+                let got = match acquired {
+                    Acquired::Frame(_) => "frame",
+                    Acquired::Covered => "covered",
+                    Acquired::Stale | Acquired::Skip => "none",
+                };
+                let ms = |time: Duration| time.as_secs_f32() * 1000.0;
+                let _ = write!(self.slow_windows, " {index}: next {:.1} configure {:.1} {got};", ms(next_frame), ms(configure));
+            }
+            match acquired {
                 Acquired::Frame((texture, size, format)) => {
                     let view = texture.texture.create_view(&Default::default());
                     // copied only when the setup changes, not every frame Identify is held

@@ -95,6 +95,9 @@ struct Target<S: Surface = wgpu::Surface<'static>> {
     /// configure it again only once a `RETRY` (`may_configure`), since a configure can wait for the
     /// GPU to go idle. A size or format change still configures at once.
     trouble: Option<(String, Instant)>,
+    /// Time spent configuring since the slow-frames log last read it (`RenderLoop::map`), so a
+    /// stalled turn says whether the configure or the next frame held it.
+    configuring: Duration,
 }
 
 /// How often a window in trouble (`Target::trouble`) is configured again by the frames.
@@ -116,7 +119,10 @@ impl<S: Surface> Target<S> {
     /// warned once, and the other windows play on.
     fn configure(&mut self, device: &wgpu::Device) {
         let (width, height, format) = (self.config.width, self.config.height, self.config.format);
-        match self.surface.configure(device, &self.config) {
+        let started = Instant::now();
+        let error = self.surface.configure(device, &self.config);
+        self.configuring += started.elapsed();
+        match error {
             None => {
                 self.configured = Some(((width, height), format));
                 self.trouble = None;
