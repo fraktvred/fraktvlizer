@@ -566,6 +566,17 @@ impl Rows {
         }
     }
 
+    /// A group's heading with a tag beside it (a Kinect's serial number), as `heading`.
+    fn heading_tagged(&mut self, ui: &mut Ui, text: &str, tag: &str) {
+        if self.words.is_empty() {
+            ui.add_space(14.0);
+            let response = ui.label(group_label(text));
+            let at = Pos2::new(response.rect.right() + 8.0, response.rect.center().y);
+            crate::widgets::tag(ui.painter(), at, Align2::LEFT_CENTER, tag);
+            ui.add_space(4.0);
+        }
+    }
+
     /// One setting: its name on the left, its control right-aligned, the row feeding the Info box
     /// while the pointer is over it. While searching, drawn only where found.
     fn row(&mut self, ui: &mut Ui, label: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
@@ -777,6 +788,26 @@ fn status(ui: &mut Ui, text: &str, colour: egui::Color32) {
     ui.painter().circle_filled(dot.center(), 3.5, colour);
     let text_colour = if colour == RED || colour == ORANGE { colour } else { DIM };
     ui.add(egui::Label::new(egui::RichText::new(text).font(body(12.0)).color(text_colour)).truncate());
+}
+
+/// A light and a line of text on the left, filling the row up to `buttons` (a label, and whether it is risky and
+/// red) at its right end, cut with "…" where they meet; which button was clicked, by place.
+fn status_and_buttons(ui: &mut Ui, text: &str, colour: egui::Color32, buttons: &[(&str, bool)]) -> Option<usize> {
+    let mut clicked = None;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // right to left, so the last button first
+        for (at, (label, risky)) in buttons.iter().enumerate().rev() {
+            let button = Button::new(label);
+            if if *risky { button.danger() } else { button }.show(ui).clicked() {
+                clicked = Some(at);
+            }
+        }
+        let rest = ui.available_rect_before_wrap();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            status(ui, text, colour)
+        });
+    });
+    clicked
 }
 
 /// A count and what it counts (`3 shows`) as one line: the number in mono, the words in body, as

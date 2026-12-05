@@ -3,11 +3,10 @@
 //! (`engine::people`): its download, its load, Load at start and its removal. Its own page, not under Inputs, since
 //! few rigs have a Kinect (user, 2026-12-04). The download dialog and the status bar's line stay as they are; this
 //! is a second way to the same download.
-use super::{Rows, pick, status};
+use super::{Rows, pick, status, status_and_buttons};
 use crate::App;
 use crate::files::Settings;
 use crate::style::*;
-use crate::widgets::Button;
 use eframe::egui::{Color32, Ui};
 use engine::people::PeopleState;
 use engine::{Flow, KinectState};
@@ -23,39 +22,40 @@ enum Act {
 
 impl App {
     pub(super) fn kinect_settings(&mut self, ui: &mut Ui, rows: &mut Rows, prefs: &mut Settings) {
-        rows.heading(ui, "Kinects");
         let kinects = engine::kinect_states();
         if kinects.is_empty() {
-            rows.row(ui, "Kinects", "set-kinects", |ui| status(ui, "None plugged in", MUTE));
+            rows.heading(ui, "Kinect");
+            rows.row(ui, "Kinect", "set-kinects", |ui| status(ui, "None plugged in", MUTE));
         }
         self.tend_kinect_test(ui, &kinects);
         let several = kinects.len() > 1;
         for (n, kinect) in kinects.iter().enumerate() {
-            // a row's name is its id: with one Kinect plain names, with more each numbered, so one Kinect never
-            // reads as two (user, 2026-12-05)
-            let name = |what: &str| if several { format!("Kinect {} {}", n + 1, what.to_lowercase()) } else { what.to_string() };
-            let test = self.kinect_test.as_ref().filter(|test| test.serial == kinect.serial);
-            let mut start = false;
-            rows.row(ui, &if several { format!("Kinect {}", n + 1) } else { "Kinect".into() }, "set-kinects", |ui| {
-                let label = if test.is_some_and(|test| test.verdict.is_none()) { "Testing\u{2026}" } else { "Test" };
-                start = Button::new(label).show(ui).clicked();
-                status(ui, &kinect.serial, MUTE);
+            // each Kinect a group of its own, its serial beside its name, numbered only when there are more, so one
+            // Kinect never reads as two (user, 2026-12-05)
+            let title = if several { format!("Kinect {}", n + 1) } else { "Kinect".into() };
+            rows.heading_tagged(ui, &title, &kinect.serial);
+            // the rows' names repeat from Kinect to Kinect, and a row's name is its id
+            ui.push_id(&kinect.serial, |ui| {
+                let (depth, light) = depth_line(&kinect.depth, kinect.view);
+                rows.row(ui, "Depth", "set-kinect-depth", |ui| status(ui, &depth, light));
+                let (colour, light) = colour_line(&kinect.colour);
+                rows.row(ui, "Colour camera", "set-kinect-colour", |ui| status(ui, &colour, light));
+                let test = self.kinect_test.as_ref().filter(|test| test.serial == kinect.serial);
+                let mut start = false;
+                rows.row(ui, "Test", "set-kinect-test", |ui| {
+                    let running = test.is_some_and(|test| test.verdict.is_none());
+                    let label = if test.is_some() && !running { "Test again" } else { "Test" };
+                    let (said, light) = test.map_or_else(|| ("Depth and colour for 8 s".into(), MUTE), KinectTest::line);
+                    start = status_and_buttons(ui, &said, light, &[(label, false)]).is_some() && !running;
+                });
+                let lost = lost_on_usb(kinect) || test.is_some_and(|test| test.verdict.as_ref().is_some_and(|verdict| verdict.lost));
+                if lost {
+                    rows.row(ui, "", "set-kinect-usb", |ui| status(ui, "Lost on USB: try another USB 3 port, plugged in directly", ORANGE));
+                }
+                if start {
+                    self.kinect_test = Some(KinectTest::new(&kinect.serial));
+                }
             });
-            if start && test.is_none_or(|test| test.verdict.is_some()) {
-                self.kinect_test = Some(KinectTest::new(&kinect.serial));
-            }
-            let (depth, light) = depth_line(&kinect.depth, kinect.view);
-            rows.row(ui, &name("Depth"), "set-kinect-depth", |ui| status(ui, &depth, light));
-            let (colour, light) = colour_line(&kinect.colour);
-            rows.row(ui, &name("Colour camera"), "set-kinect-colour", |ui| status(ui, &colour, light));
-            let test = self.kinect_test.as_ref().filter(|test| test.serial == kinect.serial);
-            if let Some(test) = test {
-                let (said, light) = test.line();
-                rows.row(ui, &name("Test"), "set-kinect-test", |ui| status(ui, &said, light));
-            }
-            if lost_on_usb(kinect) || test.is_some_and(|test| test.verdict.as_ref().is_some_and(|verdict| verdict.lost)) {
-                rows.row(ui, "", "set-kinect-usb", |ui| status(ui, "Lost on USB: try another USB 3 port, plugged in directly", ORANGE));
-            }
         }
         rows.heading(ui, "People finder");
         let state = engine::people::state();
@@ -203,8 +203,8 @@ fn lost_on_usb(kinect: &KinectState) -> bool {
     })
 }
 
-/// The model's buttons for its state (Remove only where there is a model and nothing is under way, last and red),
-/// then its state; what was pressed.
+/// The model's state, then its buttons at the row's end (Remove only where there is a model and nothing is under
+/// way, last and red); what was pressed.
 fn model_row(ui: &mut Ui, state: &PeopleState) -> Option<Act> {
     let buttons: &[(&str, Act)] = match state {
         PeopleState::NoModel => &[("Download", Act::Download)],
@@ -221,17 +221,9 @@ fn model_row(ui: &mut Ui, state: &PeopleState) -> Option<Act> {
             return None;
         }
     };
-    let mut pressed = None;
-    for (label, act) in buttons {
-        let button = Button::new(label);
-        let button = if matches!(act, Act::Remove) { button.danger() } else { button };
-        if button.show(ui).clicked() {
-            pressed = Some(*act);
-        }
-    }
     let (said, colour) = people_line(state);
-    status(ui, &said, colour);
-    pressed
+    let labels: Vec<(&str, bool)> = buttons.iter().map(|(label, act)| (*label, matches!(act, Act::Remove))).collect();
+    status_and_buttons(ui, &said, colour, &labels).map(|at| buttons[at].1)
 }
 
 /// The people finder's state in words and the colour of its light.

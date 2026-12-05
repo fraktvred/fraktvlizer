@@ -1302,7 +1302,7 @@ pub const TEXTS: &[Text] = &[
     (
         "set-kinects",
         "Kinect",
-        "An Azure Kinect plugged in, by serial number. *Test* runs its depth and colour camera for 8 s and says whether both come whole.",
+        "The Azure Kinects plugged in. Each one plugged into a USB 3 port gets its own group here, with its serial number.",
         &[],
     ),
     (
