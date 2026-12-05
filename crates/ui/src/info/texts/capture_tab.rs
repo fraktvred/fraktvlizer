@@ -5,13 +5,6 @@ use super::Text;
 pub const TEXTS: &[Text] = &[
     // the canvas and its toolbar
     (
-        "cap-rotate-90",
-        "Rotate 90°",
-        "Turns the composition a quarter turn before framing, so a 16:9 show fills a 9:16 Reel whole. Only the files turn, \
-         never the screens.",
-        &[],
-    ),
-    (
         "cap-frame",
         "Frame",
         "Marks what the file holds: the largest of its aspect that fits the composition. It only moves, never scales.",
@@ -25,7 +18,7 @@ pub const TEXTS: &[Text] = &[
     (
         "cap-rotate",
         "Rotate",
-        "Turns the composition a quarter turn before the frame takes its part. Only the files turn, never the screens.",
+        "Turns the composition a quarter turn before framing, so a 16:9 show fills a 9:16 Reel whole. Only the files turn.",
         &[],
     ),
     (
@@ -54,7 +47,6 @@ pub const TEXTS: &[Text] = &[
         "Sets frames a second in the file: 30 for social posts, 60 for fast motion. Takes keep time with their sound.",
         &[],
     ),
-    ("cap-sound", "Sound", "Records the audio input the bands listen to (Control › Audio) beside the picture.", &[]),
     (
         "cap-buffer",
         "Replay buffer",
@@ -82,6 +74,6 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("cap-gif-size", "GIF size", "Sets the GIF's pixels and frame rate. Medium is about twice Small's file, Large three times.", &[]),
-    ("cap-folder", "Folder", "Picks where every take and still goes; nothing asks during a set.", &[("Click", "Pick another")]),
+    ("cap-folder", "Folder", "Picks where every take and still goes. Files are named by the show, the date and the time.", &[]),
     ("cap-show-folder", "Show folder", "Opens the takes' folder in the file browser.", &[]),
 ];

@@ -117,6 +117,29 @@ impl App {
                 }
             }
         }
+        // the file's size is the frame's shape, so a custom size is typed where the frames are
+        if self.prefs.capture.frame == CUSTOM {
+            let size = self.prefs.capture.size;
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+                let half = (ui.available_width() - 4.0) / 2.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let prefs = &mut self.prefs.capture;
+                    let (mut w, mut h) = (prefs.size.0 as f32, prefs.size.1 as f32);
+                    let typed_w = Value::new("Width", &mut w, 16.0..=8192.0).integer().number().show(ui, half);
+                    let typed_h = Value::new("Height", &mut h, 16.0..=8192.0).integer().number().show(ui, half);
+                    let changed = typed_w.hint(ui, "cap-size").changed() | typed_h.hint(ui, "cap-size").changed();
+                    // stays Custom while typing, even through a preset's aspect, or the boxes would go mid-number
+                    if changed && !recording {
+                        prefs.size = (w.round() as u32, h.round() as u32);
+                    }
+                });
+            });
+            if self.prefs.capture.size != size {
+                self.prefs.capture.mend();
+                self.save_settings();
+            }
+        }
     }
 
     pub(super) fn capture_canvas(&mut self, ui: &mut Ui, show: &Show, monitor: Option<egui::TextureId>) {
@@ -129,19 +152,32 @@ impl App {
         let (tw, th) = prefs.turn.turned(composition);
         let free_x = tw as f32 - fw > 0.5;
         let free_y = !free_x && th as f32 - fh > 0.5;
-        // the toolbar in the heading: Frame | File only, Rotate 90°, then where the frame goes
+        // the toolbar in the heading: Frame | File only, the turn, then where the frame goes; the
+        // framing lives only here, beside the picture it frames
         let mut bar = crate::toolbar::Toolbar::new(ui, header, title());
         let mut pan = None;
         let file_only = usize::from(self.capture.file_only);
-        if let Some(Some(view)) = bar.add("view", |ui| crate::widgets::segmented(ui, &["Frame", "File only"], file_only, None)) {
+        if let Some(Some(view)) = bar.add("view", |ui| segmented(ui, &["Frame", "File only"], file_only, None)) {
             self.capture.file_only = view == 1;
         }
         bar.rule();
-        let rotate = bar.add("rotate", |ui| Button::new("Rotate 90°").toggle(prefs.turn != Turn::None).show(ui).hint(ui, "cap-rotate-90"));
-        if rotate.is_some_and(|response| response.clicked()) {
-            self.prefs.capture.turn = if prefs.turn == Turn::None { Turn::Right } else { Turn::None };
-            self.prefs.capture.pan = 0.5;
-            self.save_settings();
+        let turns = [Turn::None, Turn::Right, Turn::Left];
+        let at = turns.iter().position(|turn| *turn == prefs.turn).unwrap_or(0);
+        let rotate = bar.add("rotate", |ui| {
+            let before = ui.cursor().min;
+            let picked = segmented(ui, &["Upright", "90° right", "90° left"], at, None);
+            info_over(ui, Rect::from_min_max(before, Pos2::new(ui.min_rect().right(), before.y + ROW)), "cap-rotate");
+            picked
+        });
+        if let Some(Some(picked)) = rotate
+            && turns[picked] != prefs.turn
+        {
+            if self.capture.recorder.recording() {
+                self.say(Err("The frame cannot change during a take: stop it first".into()));
+            } else {
+                (self.prefs.capture.turn, self.prefs.capture.pan) = (turns[picked], 0.5);
+                self.save_settings();
+            }
         }
         let movable = free_x || free_y;
         let (start, end) = if free_y { ("Top", "Bottom") } else { ("Left", "Right") };
@@ -370,6 +406,7 @@ impl App {
         let before = self.prefs.capture.clone();
         let recording = self.capture.recorder.recording();
         let composition = (show.width.max(1), show.height.max(1));
+        let input = self.audio_input.clone().unwrap_or_else(|| "the default input".into());
         let prefs = &mut self.prefs.capture;
         let rows = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
             egui::Frame::new().inner_margin(8).show(ui, |ui| {
@@ -377,52 +414,18 @@ impl App {
                 add(ui)
             });
         };
+        // "H.264 MP4" → "H.264": beside a row's name the full names don't fit three across
+        let short = |format: &Format| format.name().split(' ').next().unwrap_or_default();
 
-        strip(ui, "Frame", "");
+        // the strips' right side is what each section writes, so the column reads as a summary
+        let size = crate::widgets::size_label(prefs.size.0, prefs.size.1);
+        strip(ui, "Take", &format!("{}, {size}, {} fps", short(&prefs.format), prefs.fps));
         rows(ui, &mut |ui| {
             let width = ui.available_width();
-            let turns = ["None", "90° right", "90° left"];
-            let at = [Turn::None, Turn::Right, Turn::Left].iter().position(|turn| *turn == prefs.turn).unwrap_or(0);
-            let before = ui.cursor().min;
-            if let Some(picked) = segmented(ui, &turns, at, Some(width)) {
-                prefs.turn = [Turn::None, Turn::Right, Turn::Left][picked];
-                prefs.pan = 0.5;
-            }
-            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-rotate");
-            let [x, y, w, h] = prefs.framing(false).frame(composition);
-            let (tw, th) = prefs.turn.turned(composition);
-            let movable = tw as f32 - w > 0.5 || th as f32 - h > 0.5;
-            let name = if th as f32 - h > 0.5 && tw as f32 - w <= 0.5 { "Position Y" } else { "Position X" };
-            let mut pan = prefs.pan;
-            let shown = pan;
-            if Value::new(name, &mut pan, 0.0..=1.0)
-                .default(0.5)
-                .show(ui, width)
-                .hint_with(ui, || {
-                    Info::new(
-                        format!("{name} {shown:.2}"),
-                        "Places the frame in the composition: 0 at one edge, 1 at the other. Dimmed where the frame fills it.",
-                    )
-                    .key("Drag", "Change")
-                    .key("Click", "Type")
-                    .key("Double-click", "Centre")
-                })
-                .changed()
-                && movable
-            {
-                prefs.pan = pan;
-            }
-            let readout = format!("Frame {w:.0} × {h:.0} at {x:.0}, {y:.0} of the composition");
-            ui.label(crate::widgets::words_and_numbers(&readout, TYPE_NOTE, MUTE));
-        });
-
-        strip(ui, "Video", "");
-        rows(ui, &mut |ui| {
-            let width = ui.available_width();
-            let names: Vec<&str> = Format::ALL.iter().map(|format| format.name()).collect();
+            let names: Vec<&str> = Format::ALL.iter().map(short).collect();
             let at = Format::ALL.iter().position(|format| *format == prefs.format).unwrap_or(0);
             let before = ui.cursor().min;
-            if let Some(picked) = segmented(ui, &names, at, Some(width)) {
+            if let Some(picked) = crate::widgets::labelled_segmented(ui, "Format", &names, at, width) {
                 prefs.format = Format::ALL[picked];
                 prefs.quality = prefs.quality.min(prefs.format.qualities().len() - 1);
             }
@@ -462,42 +465,51 @@ impl App {
             if let Some(index) = picked {
                 prefs.size = options[index].1;
             }
-            let half = (width - 4.0) / 2.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let (mut w, mut h) = (prefs.size.0 as f32, prefs.size.1 as f32);
-                let typed_w = Value::new("Width", &mut w, 16.0..=8192.0).integer().number().show(ui, half);
-                let typed_h = Value::new("Height", &mut h, 16.0..=8192.0).integer().number().show(ui, half);
-                let changed = typed_w.hint(ui, "cap-size").changed() | typed_h.hint(ui, "cap-size").changed();
-                if changed && !recording {
-                    prefs.size = (w.round() as u32, h.round() as u32);
-                    // a typed size of a preset's aspect is still that preset, at another resolution
-                    let (w, h) = (prefs.size.0 as u64, prefs.size.1 as u64);
-                    prefs.frame =
-                        PRESETS[..CUSTOM].iter().position(|preset| w * preset.size.1 as u64 == h * preset.size.0 as u64).unwrap_or(CUSTOM);
-                }
-            });
-            let rates = ["30 fps", "60 fps"];
             let before = ui.cursor().min;
-            if let Some(picked) = segmented(ui, &rates, usize::from(prefs.fps > 30), Some(width)) {
+            if let Some(picked) =
+                crate::widgets::labelled_segmented(ui, "Frame rate", &["30 fps", "60 fps"], usize::from(prefs.fps > 30), width)
+            {
                 prefs.fps = if picked == 0 { 30 } else { 60 };
             }
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-fps");
-            ui.label(egui::RichText::new("A take stops by itself after an hour").font(body(11.0)).color(MUTE));
-        });
-
-        strip(ui, "Sound", &self.audio_input.clone().unwrap_or_else(|| "Default input".into()));
-        let prefs = &mut self.prefs.capture;
-        rows(ui, &mut |ui| {
-            let width = ui.available_width();
             let before = ui.cursor().min;
-            if Button::new("Record sound").toggle(prefs.sound).width(width).show(ui).clicked() {
+            // the input named on the toggle, so a glance before Record shows what it hears; Button
+            // doesn't shorten its text, so a long device name is cut here
+            let named: String = if input.chars().count() > 26 { input.chars().take(25).chain(['…']).collect() } else { input.clone() };
+            if Button::new(&format!("Record sound from {named}")).toggle(prefs.sound).width(width).show(ui).clicked() {
                 prefs.sound = !prefs.sound;
             }
-            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-sound");
+            crate::info::over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), || {
+                Info::new("Record sound", format!("Records {input} beside the picture: the input the bands listen to (Control › Audio)."))
+            });
+            let before = ui.cursor().min;
+            if let Some(picked) =
+                crate::widgets::labelled_segmented(ui, "GIF", &["Off", "Also as GIF", "GIF only"], prefs.gif_choice(), width)
+            {
+                prefs.set_gif_choice(picked);
+            }
+            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-gif");
+            let mut size = prefs.gif_size;
+            let gif = prefs.gif;
+            crate::widgets::picker_detailed(
+                ui,
+                "GIF size",
+                (GIF_SIZES[size].0, &gif_label(prefs.size, size)),
+                Vec2::new(width, ROW),
+                gif,
+                |ui| {
+                    for (index, (name, ..)) in GIF_SIZES.iter().enumerate() {
+                        if crate::menu::choice(ui, name, &gif_label(prefs.size, index), index == size) {
+                            size = index;
+                        }
+                    }
+                },
+            )
+            .hint(ui, "cap-gif-size");
+            prefs.gif_size = size;
         });
 
-        strip(ui, "Replay buffer", if prefs.buffer { "Keeps the last 60 s" } else { "Off" });
+        strip(ui, "Replay buffer", if prefs.buffer { "last 60 s" } else { "off" });
         rows(ui, &mut |ui| {
             let width = ui.available_width();
             let before = ui.cursor().min;
@@ -513,60 +525,51 @@ impl App {
         rows(ui, &mut |ui| {
             let width = ui.available_width();
             let before = ui.cursor().min;
-            if let Some(picked) = segmented(ui, &["Through frame", "Composition"], usize::from(prefs.stills_whole), Some(width)) {
+            let whole = usize::from(prefs.stills_whole);
+            if let Some(picked) = crate::widgets::labelled_segmented(ui, "Area", &["Through frame", "Composition"], whole, width) {
                 prefs.stills_whole = picked == 1;
             }
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-stills");
             let before = ui.cursor().min;
             let labels: Vec<&str> = STILL_SCALES.iter().map(|(_, label)| *label).collect();
             let at = STILL_SCALES.iter().position(|(scale, _)| *scale == prefs.still_scale).unwrap_or(0);
-            if let Some(picked) = segmented(ui, &labels, at, Some(width)) {
+            if let Some(picked) = crate::widgets::labelled_segmented(ui, "Still size", &labels, at, width) {
                 prefs.still_scale = STILL_SCALES[picked].0;
             }
             info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-still-scale");
         });
 
-        let gif_shown = if prefs.gif { gif_label(prefs.size, prefs.gif_size) } else { "Off".into() };
-        strip(ui, "GIF", &gif_shown);
-        rows(ui, &mut |ui| {
-            let width = ui.available_width();
-            let before = ui.cursor().min;
-            if let Some(picked) = segmented(ui, &["Off", "Also as GIF", "GIF only"], prefs.gif_choice(), Some(width)) {
-                prefs.set_gif_choice(picked);
-            }
-            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-gif");
-            let mut size = prefs.gif_size;
-            picker(ui, "Size", GIF_SIZES[size].0, width, |ui| {
-                for (index, (name, ..)) in GIF_SIZES.iter().enumerate() {
-                    if crate::menu::choice(ui, name, &gif_label(prefs.size, index), index == size) {
-                        size = index;
-                    }
-                }
-            })
-            .hint(ui, "cap-gif-size");
-            prefs.gif_size = size;
-        });
-
         strip(ui, "Files", "");
         let folder = self.prefs.capture.folder();
-        let mut pick = false;
+        let default = self.prefs.capture.folder.is_none();
+        let mut chosen = None;
         let mut reveal = false;
         rows(ui, &mut |ui| {
             let width = ui.available_width();
-            let shown = folder.display().to_string();
-            if Button::new(&shown).width(width).show(ui).hint(ui, "cap-folder").clicked() {
-                pick = true;
-            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if Button::new("Show folder").show(ui).hint(ui, "cap-show-folder").clicked() {
+                let reveal_width = 84.0;
+                // the end of the path names the folder: a long one loses its start, never its name
+                let parts: Vec<String> = folder.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+                let shown =
+                    if parts.len() > 3 { format!("…/{}", parts[parts.len() - 2..].join("/")) } else { folder.display().to_string() };
+                // the same two answers as Settings › Capture › Folder
+                picker(ui, "Folder", &shown, width - reveal_width - 4.0, |ui| {
+                    if crate::menu::choice(ui, "Videos › Fraktvlizer", "default", default) {
+                        chosen = Some(None);
+                    }
+                    if crate::menu::item(ui, "Choose…", "", "Pick the folder every take and still goes to.") {
+                        chosen = rfd::FileDialog::new().set_directory(&folder).pick_folder().map(Some);
+                    }
+                })
+                .hint(ui, "cap-folder");
+                if Button::new("Show folder").width(reveal_width).show(ui).hint(ui, "cap-show-folder").clicked() {
                     reveal = true;
                 }
             });
-            ui.label(egui::RichText::new("Files are named by the show, the date and the time").font(body(11.0)).color(MUTE));
         });
-        if pick && let Some(chosen) = rfd::FileDialog::new().set_directory(&folder).pick_folder() {
-            self.prefs.capture.folder = Some(chosen);
+        if let Some(folder) = chosen {
+            self.prefs.capture.folder = folder;
         }
         if reveal {
             let _ = std::fs::create_dir_all(&folder);

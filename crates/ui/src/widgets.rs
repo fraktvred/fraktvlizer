@@ -319,6 +319,21 @@ pub fn segmented_off(ui: &mut Ui, options: &[&str], picked: usize, width: Option
     clicked
 }
 
+/// How wide the name left of a `labelled_segmented` row is, so rows under each other line up.
+pub const ROW_LABEL: f32 = 76.0;
+
+/// A segmented row named by `label` in MUTE on its left (as `picker` names its value), the
+/// options in the rest of `width`. Returns the option clicked.
+pub fn labelled_segmented(ui: &mut Ui, label: &str, options: &[&str], picked: usize, width: f32) -> Option<usize> {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ROW_LABEL, ROW), Sense::hover());
+        ui.painter().text(Pos2::new(rect.left() + 7.0, rect.center().y), Align2::LEFT_CENTER, label, body(TYPE_TEXT), MUTE);
+        segmented(ui, options, picked, Some(width - ROW_LABEL))
+    })
+    .inner
+}
+
 /// The well every value box is drawn in.
 fn well(ui: &Ui, rect: Rect, hot: bool, active: bool, ground: Color32) {
     let border = if active {
