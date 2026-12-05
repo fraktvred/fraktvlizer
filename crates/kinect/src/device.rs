@@ -6,7 +6,7 @@
 //! 0x83. The command numbers are the SDK's (`src/depth_mcu/depthcommands.h`) as OpenK4A carries them.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nusb::MaybeFuture;
 use nusb::transfer::{Buffer, Bulk, In, Out};
@@ -43,7 +43,16 @@ const NV_IR_SENSOR_CALIBRATION: u32 = 2;
 const CALIBRATION_BLOCK_CAPACITY: usize = 2 * 1024 * 1024;
 
 /// Frames read ahead: one is with the caller while the others fill, so the decode runs under the transfer.
-const TRANSFERS_IN_FLIGHT: usize = 3;
+const FRAMES_AHEAD: usize = 3;
+
+/// The most one stream read asks for. nusb turns on WinUSB's RAW_IO for IN pipes, and RAW_IO refuses a read
+/// past the pipe's maximum transfer size (2 MiB on the Kinect's stream, measured 2026-12-05) with error 1;
+/// every depth mode's frame is larger. A frame ends on a short packet, so it is read in pieces and put back
+/// together. Elsewhere one read takes a whole frame.
+#[cfg(windows)]
+const MOST_PER_READ: usize = 2 * 1024 * 1024;
+#[cfg(not(windows))]
+const MOST_PER_READ: usize = usize::MAX;
 
 #[derive(Debug)]
 pub struct Error(pub String);
@@ -56,6 +65,11 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The bytes each stream read asks for in `mode`: whole USB packets, so only a frame's last read comes back short.
+fn read_bytes(mode: Mode) -> usize {
+    mode.transfer_bytes().min(MOST_PER_READ)
+}
+
 fn usb(what: &str, error: impl fmt::Display) -> Error {
     Error(format!("{what}: {error}"))
 }
@@ -67,6 +81,8 @@ pub struct Kinect {
     stream: nusb::Endpoint<Bulk, In>,
     transaction: u32,
     streaming: Option<Mode>,
+    /// The pieces of the frame coming in, where a frame takes more than one read (`MOST_PER_READ`).
+    pieces: Vec<u8>,
 }
 
 /// Where a Kinect's colour camera is for ffmpeg (`Kinect::colour_camera`).
@@ -153,7 +169,7 @@ impl Kinect {
         let out = interface.endpoint::<Bulk, Out>(COMMAND_OUT).map_err(|e| usb("command endpoint", e))?;
         let command_in = interface.endpoint::<Bulk, In>(COMMAND_IN).map_err(|e| usb("response endpoint", e))?;
         let stream = interface.endpoint::<Bulk, In>(STREAM_IN).map_err(|e| usb("stream endpoint", e))?;
-        Ok(Kinect { out, command_in, stream, transaction: 0, streaming: None })
+        Ok(Kinect { out, command_in, stream, transaction: 0, streaming: None, pieces: Vec::new() })
     }
 
     /// The device's calibration document (JSON: the lenses and where they sit), which `Decoder::new` takes.
@@ -189,8 +205,10 @@ impl Kinect {
             return Err(e);
         }
         self.streaming = Some(mode);
-        while self.stream.pending() < TRANSFERS_IN_FLIGHT {
-            let buffer = self.stream.allocate(mode.transfer_bytes());
+        self.pieces.clear();
+        let read = read_bytes(mode);
+        while self.stream.pending() < FRAMES_AHEAD * mode.transfer_bytes().div_ceil(read) {
+            let buffer = self.stream.allocate(read);
             self.stream.submit(buffer);
         }
         Ok(block)
@@ -200,17 +218,38 @@ impl Kinect {
     /// `Ok(None)` when none came in time or one came back short (it happens, and the next is fine).
     pub fn next_frame<R>(&mut self, timeout: Duration, use_frame: impl FnOnce(&[u8]) -> R) -> Result<Option<R>, Error> {
         let Some(mode) = self.streaming else { return Err(Error("the Kinect is not streaming".into())) };
-        let Some(completion) = self.stream.wait_next_complete(timeout) else { return Ok(None) };
-        let mut buffer = completion.buffer;
-        let result = match completion.status {
-            Ok(()) if buffer.len() >= mode.frame_bytes() => Some(use_frame(&buffer[..mode.frame_bytes()])),
-            Ok(()) => None,
-            Err(e) => return Err(usb("reading a depth frame", e)),
-        };
-        buffer.clear();
-        buffer.set_requested_len(mode.transfer_bytes());
-        self.stream.submit(buffer);
-        Ok(result)
+        let deadline = Instant::now() + timeout;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Some(completion) = self.stream.wait_next_complete(left) else { return Ok(None) };
+            let mut buffer = completion.buffer;
+            if let Err(e) = completion.status {
+                self.pieces.clear();
+                return Err(usb("reading a depth frame", e));
+            }
+            // a read that came back short holds the frame's last packet
+            let ends = buffer.len() < buffer.requested_len();
+            let whole = ends && self.pieces.is_empty();
+            if !whole {
+                self.pieces.extend_from_slice(&buffer);
+                if self.pieces.len() > mode.transfer_bytes() {
+                    // a frame's end went missing: drop what came, the next short read ends a frame too short to use
+                    self.pieces.clear();
+                }
+            }
+            if ends {
+                let frame: &[u8] = if whole { &buffer } else { &self.pieces };
+                let result = (frame.len() >= mode.frame_bytes()).then(|| use_frame(&frame[..mode.frame_bytes()]));
+                self.pieces.clear();
+                buffer.clear();
+                buffer.set_requested_len(read_bytes(mode));
+                self.stream.submit(buffer);
+                return Ok(result);
+            }
+            buffer.clear();
+            buffer.set_requested_len(read_bytes(mode));
+            self.stream.submit(buffer);
+        }
     }
 
     /// Stops the stream; also done on drop.
@@ -222,6 +261,7 @@ impl Kinect {
         let _ = self.command(CMD_STOP, &[], None);
         self.stream.cancel_all();
         while self.stream.pending() > 0 && self.stream.wait_next_complete(COMMAND_TIMEOUT).is_some() {}
+        self.pieces.clear();
     }
 
     /// One command transaction. Returns the bytes read into `payload`.

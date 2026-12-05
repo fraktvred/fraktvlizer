@@ -24,9 +24,9 @@ Then unplug the Kinect and plug it in again. Without the rule, a Depth clip's in
 
 ## Windows
 
-Untested on hardware. `nusb` talks to a USB device through the WinUSB driver.
+Depth and infrared checked on Windows 11 (2026-12-05). `nusb` talks to a USB device through the WinUSB driver. It turns on WinUSB's RAW_IO, which takes at most 2 MiB per read, so a frame is read in pieces there (`device.rs`, `MOST_PER_READ`).
 
-1. Plug the Kinect in and try a Depth clip first. The Kinect's firmware may ask Windows for WinUSB by itself.
+1. Plug the Kinect in and try a Depth clip first. The Kinect's firmware asks Windows for WinUSB by itself; on the machine it was checked on, the depth camera came up bound to WinUSB with nothing installed.
 2. If the inspector says the depth camera did not start, bind WinUSB to the depth camera with [Zadig](https://zadig.akeo.ie):
    - Options › List All Devices.
    - Pick "Azure Kinect Depth Camera" (USB ID `045E 097C`, interface 0).
