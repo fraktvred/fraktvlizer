@@ -33,6 +33,12 @@ pub const TEXTS: &[Text] = &[
         &[("Drag", "Move")],
     ),
     ("float-view", "Shows", "Picks what this window shows: *Program* or *Preview*.", &[]),
+    (
+        "float-full",
+        "Full screen",
+        "Fills the display this window is on. Off puts it back where it was.",
+        &[("Double-click strip", "Toggle")],
+    ),
     ("float-top", "On top", "Keeps this window above the others, the control window too.", &[]),
     ("float-close", "Close", "Closes this window. The monitor stays in Perform and the output stays as it is.", &[]),
     // the top and status bars

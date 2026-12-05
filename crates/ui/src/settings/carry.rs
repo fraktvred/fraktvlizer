@@ -26,8 +26,8 @@ struct Carried {
 
 /// The settings with what belongs to this computer only left out: the last show's rig, the
 /// devices, the GPU, the ffmpeg program and plugin folders are another computer's names, and the Benchmark offer
-/// answered was for this computer (`benchmark.json` is never carried at all), as is the phone
-/// companion's pairing token.
+/// answered was for this computer (`benchmark.json` is never carried at all), as are the phone
+/// companion's pairing token and the floating monitors, placed by this computer's displays.
 fn portable(settings: Settings) -> Settings {
     Settings {
         last_setup: None,
@@ -40,6 +40,7 @@ fn portable(settings: Settings) -> Settings {
         ffmpeg: None,
         plugin_folders: Vec::new(),
         phone_token: String::new(),
+        floating: Vec::new(),
         capture: crate::capture::Prefs { folder: None, ..settings.capture },
         ..settings
     }
@@ -102,6 +103,7 @@ pub fn import(dir: &Path, text: &str, here: &Settings) -> Result<Vec<String>, St
                 ffmpeg: here.ffmpeg.clone(),
                 plugin_folders: here.plugin_folders.clone(),
                 phone_token: here.phone_token.clone(),
+                floating: here.floating.clone(),
                 capture: crate::capture::Prefs { folder: here.capture.folder.clone(), ..settings.capture },
                 ..settings
             };

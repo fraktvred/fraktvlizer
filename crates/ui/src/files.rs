@@ -197,6 +197,10 @@ pub struct Settings {
     /// The pairing token the QR code carries; empty until the companion is first switched on.
     /// This computer's, never carried (`carry.rs`): a carried one would pair phones with two computers.
     pub phone_token: String,
+    /// The floating monitors open at the last quit, by display name (`floating.rs`): this
+    /// computer's displays, never carried.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub floating: Vec<crate::floating::Kept>,
 }
 
 impl Default for Settings {
@@ -259,6 +263,7 @@ impl Default for Settings {
             recent_colours: Vec::new(),
             phone: false,
             phone_token: String::new(),
+            floating: Vec::new(),
         }
     }
 }
@@ -287,6 +292,7 @@ impl Settings {
         self.brightness = within(self.brightness, crate::settings::DIMMEST..=1.0, fallback.brightness);
         // 0 is the output's own rate
         self.preview_rate = within(self.preview_rate, 0.0..=240.0, fallback.preview_rate);
+        self.floating.iter_mut().filter_map(|kept| kept.home.as_mut()).for_each(crate::floating::Home::mend);
     }
 }
 

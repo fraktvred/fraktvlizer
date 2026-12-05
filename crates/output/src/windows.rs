@@ -27,6 +27,8 @@ pub struct Output {
     /// Handed to the render thread when it starts (`start`).
     threaded: Option<(Receiver<Change>, SharedShow, Preview, PreviewReady, SignalSource, SharedEditing)>,
     monitors: Vec<MonitorHandle>,
+    /// The system's main display, as last listed.
+    primary: Option<MonitorHandle>,
     displays: Vec<String>,
     /// Each display's own name (`display_names`), in the order of `monitors`.
     names: Vec<String>,
@@ -71,6 +73,7 @@ impl Output {
             changes,
             threaded: Some((receiver, show, preview, preview_ready, signals, editing)),
             monitors: Vec::new(),
+            primary: None,
             displays: Vec::new(),
             names: Vec::new(),
             listed: Instant::now(),
@@ -122,6 +125,7 @@ impl Output {
         if relisted {
             self.listed = Instant::now();
             self.monitors = event_loop.available_monitors().collect();
+            self.primary = event_loop.primary_monitor();
             self.names = self.monitors.iter().map(|monitor| monitor.name().unwrap_or_default()).collect();
             self.displays = self
                 .monitors
@@ -416,7 +420,74 @@ impl Output {
         let size = self.windows.get(index)?.0.inner_size();
         (size.width > 0 && size.height > 0).then_some([size.width as f32, size.height as f32])
     }
+
+    /// Where each connected display lies, by its own name, in `DisplayPlace`'s units.
+    pub fn display_places(&self) -> Vec<DisplayPlace> {
+        self.monitors
+            .iter()
+            .zip(&self.names)
+            .map(|(monitor, name)| {
+                let (position, size) = (monitor.position(), monitor.size());
+                // in points by the display's own scale on macOS, as `fill` places windows
+                let scale = if cfg!(target_os = "macos") { monitor.scale_factor() as f32 } else { 1.0 };
+                DisplayPlace {
+                    name: name.clone(),
+                    min: [position.x as f32 / scale, position.y as f32 / scale],
+                    size: [size.width as f32 / scale, size.height as f32 / scale],
+                    main: self.primary.as_ref() == Some(monitor),
+                }
+            })
+            .collect()
+    }
 }
+
+/// A connected display's place on the desktop: in points (each display by its own scale) on
+/// macOS, in pixels elsewhere, the units each system places windows in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayPlace {
+    pub name: String,
+    pub min: [f32; 2],
+    pub size: [f32; 2],
+    /// The system's main display (on macOS the one with the menu bar in front).
+    pub main: bool,
+}
+
+/// Sets the stacking level of this app's window titled `title` (macOS only; elsewhere nothing):
+/// a floating monitor filling a display other than the main one goes over that display's menu
+/// bar, as an output window does (`fill`). eframe hands out no window of its own viewports, so it
+/// is found by its title. Main thread only.
+#[cfg(target_os = "macos")]
+pub fn set_level_of(title: &str, level: isize) {
+    use objc2::runtime::{AnyClass, AnyObject};
+    let Some(class) = AnyClass::get("NSApplication") else { return };
+    // SAFETY: AppKit's shared application and its window list, read on the main thread (the UI's
+    // frame); every object is checked for null before use.
+    unsafe {
+        let app: *mut AnyObject = objc2::msg_send![class, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let windows: *mut AnyObject = objc2::msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = objc2::msg_send![windows, count];
+        for i in 0..count {
+            let window: *mut AnyObject = objc2::msg_send![windows, objectAtIndex: i];
+            let named: *mut AnyObject = if window.is_null() { std::ptr::null_mut() } else { objc2::msg_send![window, title] };
+            if named.is_null() {
+                continue;
+            }
+            let text: *const std::ffi::c_char = objc2::msg_send![named, UTF8String];
+            if !text.is_null() && std::ffi::CStr::from_ptr(text).to_str() == Ok(title) {
+                let _: () = objc2::msg_send![window, setLevel: level];
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_level_of(_title: &str, _level: isize) {}
 
 /// A window's surface on the render thread.
 /// How a window presents: the first waits for its display (Fifo) and so paces the loop, unless
