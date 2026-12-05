@@ -110,7 +110,7 @@ fn flow_line(flow: &Flow) -> (String, Color32) {
 /// How long a test keeps depth and colour going: the colour camera's first frame takes about 3 s through
 /// DirectShow, and the rate is counted over 2 s.
 const TEST_FOR: Duration = Duration::from_secs(8);
-/// A test not kept going for this long (Settings was closed) has stopped.
+/// A test not kept going for this long (Settings closed, or on another page) has stopped.
 const TEST_LEFT: Duration = Duration::from_secs(1);
 
 /// Settings › Kinect's test of one Kinect: its depth and colour camera kept going for `TEST_FOR`, then judged.
@@ -155,7 +155,7 @@ impl App {
         let verdict = match kinect {
             None => Some(Verdict { said: "Unplugged during the test".into(), passed: false, lost: false }),
             Some(_) if test.kept.elapsed() > TEST_LEFT => {
-                Some(Verdict { said: "Stopped: Settings was closed".into(), passed: false, lost: false })
+                Some(Verdict { said: "Stopped: Settings › Kinect was left".into(), passed: false, lost: false })
             }
             Some(kinect) if test.began.elapsed() >= TEST_FOR => Some(judge(kinect)),
             Some(_) => None,
