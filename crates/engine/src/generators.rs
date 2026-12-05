@@ -256,18 +256,18 @@ impl GeneratorDef {
         let steps = match (self.name, index) {
             // as the Depth mask's: Near and Far in metres, Fill and Mirror off or on
             ("Depth dust", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
-            ("Depth dust", 12..=14) => Steps::names(&["Off", "On"]),
+            ("Depth dust", 13..=15) => Steps::names(&["Off", "On"]),
             // u.q[1].y * 2 - 1: rising below 0, falling above
             ("Depth dust", 9) => return Reading::Range { min: -1.0, max: 1.0 },
             ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
             ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
-            ("Depth coral", 8..=10) => Steps::names(&["Off", "On"]),
+            ("Depth coral", 9..=11) => Steps::names(&["Off", "On"]),
             ("Depth trails", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
-            ("Depth trails", 6..=8) => Steps::names(&["Off", "On"]),
+            ("Depth trails", 7..=9) => Steps::names(&["Off", "On"]),
             ("Depth streaks", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
-            ("Depth streaks", 7..=9) => Steps::names(&["Off", "On"]),
+            ("Depth streaks", 8..=10) => Steps::names(&["Off", "On"]),
             ("Depth chrome", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
-            ("Depth chrome", 6..=8) => Steps::names(&["Off", "On"]),
+            ("Depth chrome", 7..=9) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1631,6 +1631,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Drift", 0.4),
             ("Fall", 0.5),
             ("Shed", 0.3),
+            // Kick on every depth generator (user, 2026-12-05; saved clips not moved over, the branch is unreleased)
+            ("Kick", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
@@ -1644,7 +1646,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          Shrink how much the dust shrinks as it fades; Life how long the dust lasts, 0.5 to 10 seconds, 1 for ever; \
          Drift how fast the dust swirls, and the bass pushes it; Fall 0.5 none, down to 0 the dust rises like smoke, up \
          to 1 it falls like sand; Shed how much dust comes off people who stand still, more on the beat (0 only when \
-         they move); Colour 0 white, up to 1 neon colours by depth; Fill and Mirror place the depth as a Depth clip with \
+         they move); Kick makes the dots swell and flare on the beat (0 none); Colour 0 white, up to 1 neon colours by \
+         depth; Fill and Mirror place the depth as a Depth clip with \
          the same values does; People on keeps only people between Near and Far (walls, tables and the booth stay \
          dark), once the people finder runs. Heavy on the GPU, at high Density most of all.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
@@ -1663,6 +1666,7 @@ pub const GENERATORS: &[GeneratorDef] = &[
             // Grain and Perspective guesses; People last, as Depth dust (user, 2026-12-04, saved clips not moved over)
             ("Grain", 0.17),
             ("Perspective", 0.5),
+            ("Kick", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
@@ -1673,7 +1677,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, \
          Spots or Fingerprint; Speed how fast it grows; Decay 0 creeps on from the dancers until the frame is full, \
          higher keeps it to them and lets it die back where they have left, within seconds at 0.5; Grain how coarse the \
-         pattern is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike; Colour 0 white, up to 1 neon \
+         pattern is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike; Kick drops a burst of new \
+         growth on the body and flashes the pattern on the beat (0 none); Colour 0 white, up to 1 neon \
          colours by distance, nearer parts brighter; Fill and Mirror place the depth as a Depth clip with the same \
          values does; People on grows only from people, once the people finder runs. Heavy on the GPU.",
         about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
@@ -1688,6 +1693,7 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Spacing", 0.3),
             ("Life", 0.3),
             ("Drift", 0.4),
+            ("Kick", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
@@ -1698,7 +1704,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          lines behind it that drift off, so dancing draws long swirling trails, and a body standing still shows dimmer \
          lines. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Spacing how far \
          apart the contour lines are, about 2 cm to half a metre; Life how long the trails last, 0.2 to 4 seconds; \
-         Drift how fast the trails flow away, and the bass pushes them; Colour 0 white, up to 1 neon colours by \
+         Drift how fast the trails flow away, and the bass pushes them; Kick on the beat draws a still body's lines \
+         full and throws the trails off faster (0 none); Colour 0 white, up to 1 neon colours by \
          distance; Fill and Mirror place the depth as a Depth clip with the same values does; People on traces only \
          people, once the people finder runs.",
         about: "Line trails tracing every move of whoever an Azure Kinect sees between *Near* and *Far*.",
@@ -1714,6 +1721,7 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Size", 0.3),
             ("Reach", 0.5),
             ("Density", 0.5),
+            ("Kick", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
@@ -1725,7 +1733,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          metres (0 to 6); Trail how long the lines last, 0.2 to 4 seconds; Size how thick the dots and lines are; \
          Reach how much of the body round a dot it follows, and how fast a move; Density how many dots, 4 thousand \
          at 0 to 32 thousand at 1, \
-         smoothly, so it can be played; Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
+         smoothly, so it can be played; Kick makes the dots and lines thicker and brighter on the beat (0 none); \
+         Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
          depth as a Depth clip with the same values does; People on keeps only people, once the people finder runs. \
          Heavy on the GPU.",
         about: "Dots on whoever an Azure Kinect sees between *Near* and *Far* that turn into lines as they move.",
@@ -1740,6 +1749,7 @@ pub const GENERATORS: &[GeneratorDef] = &[
             ("Smooth", 0.4),
             ("Shine", 0.6),
             ("Spin", 0.25),
+            ("Kick", 0.3),
             ("Colour", 0.0),
             ("Fill", 1.0),
             ("Mirror", 1.0),
@@ -1750,7 +1760,8 @@ pub const GENERATORS: &[GeneratorDef] = &[
          hard horizon line and softboxes that sweep across them. Black without a depth camera or with nobody in range. \
          Near and Far in metres (0 to 6); Smooth how far the rounding reaches in from the outline, and how much of the \
          camera's noise it smooths away; Shine 0 soft satin, 1 a hard mirror; Spin how fast the reflected room turns, \
-         0 still, 1 a quarter turn a beat; Colour 0 silver, up to 1 tinted neon metal by distance; Fill and Mirror \
+         0 still, 1 a quarter turn a beat; Kick sends a ripple through the metal and flares it on the beat (0 none); \
+         Colour 0 silver, up to 1 tinted neon metal by distance; Fill and Mirror \
          place the depth as a Depth clip with the same values does; People on keeps only people, once the people \
          finder runs. Heavy on the GPU.",
         about: "Whoever an Azure Kinect sees between *Near* and *Far* as shiny liquid chrome.",

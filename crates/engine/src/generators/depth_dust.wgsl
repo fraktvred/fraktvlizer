@@ -3,7 +3,7 @@
 // `DEPTH_RANGE_M`, and what is left of its life (1 on a body, 0 gone; `HELD` more while loose over a body). Where something stands between Near and Far the
 // particle sits on it; once that has moved away it stays behind and drifts on through curl noise, fading over Life, so a
 // dancer leaves a trail of dust. `u.p` Near, Far, Density, Size; `u.q[0]` Variety, Perspective, Shrink, Life; `u.q[1]` Drift,
-// Fall, Shed, Colour; `u.q[2]` Fill, Mirror, People. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
+// Fall, Shed, Kick; `u.q[2]` Colour, Fill, Mirror, People. After a TouchDesigner patch of the user's (2026-12-04), which did the same in a feedback.
 fn hash(p: vec3f) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec3f) -> f32 {
     let i = floor(p);
@@ -34,8 +34,8 @@ fn apart(v: vec2f) -> f32 { return v.x - v.y; }
 // The depth at `home` as a share of the reach where a body stands there (something between Near and Far, and with
 // People on a person the people finder found), else -1. The one place that says what counts as a body.
 fn body_at(home: vec2f) -> f32 {
-    let d = depth_at(home, u.q[2].x, u.q[2].y);
-    let person = u.q[2].z < 0.5 || d.z > 0.5;
+    let d = depth_at(home, u.q[2].y, u.q[2].z);
+    let person = u.q[2].w < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 // Density: whether the dot `id` is in play, a share of them from a sixteenth to all (a quarter at 0.5, one in each
@@ -106,9 +106,11 @@ fn particle(kept: vec4f, i: u32) -> Dot {
     // Variety: each dot a size of its own, a quarter to 1.75 times; Shrink: the dust shrinks with its life
     let own = mix(1.0, 0.25 + 1.5 * hash(vec3f(f32(i), 7.0, 3.0)), u.q[0].x);
     let shrink = mix(1.0, s.w, u.q[0].z);
-    let hue = vivid(u.q[1].w + s.z * 2.0 + u.time * 0.02);
-    let colour = mix(vec3f(1.0), hue, u.q[1].w) * 0.5 * s.w;
-    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.p.w) * near * own * shrink, s.w > 0.0), colour);
+    let hue = vivid(u.q[2].x + s.z * 2.0 + u.time * 0.02);
+    // Kick: on the beat the dots swell to up to twice their size and flare, dying away within the beat
+    let kick = u.q[1].w * exp(-fract(u.beat) * 4.0);
+    let colour = mix(vec3f(1.0), hue, u.q[2].x) * 0.5 * s.w * (1.0 + kick);
+    return Dot(s.xy, select(0.0, (0.001 + 0.005 * u.p.w) * near * own * shrink * (1.0 + kick), s.w > 0.0), colour);
 }
 fn gen(uv: vec2f, t: f32) -> vec3f {
     // squared, as Flow field's, so faint dust sinks to black instead of a grey haze

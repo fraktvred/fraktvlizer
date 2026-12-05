@@ -445,7 +445,8 @@ fn depth_trails_leave_lines_behind_a_move() {
         let mut clip = Clip::new("Depth trails");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
-        clip.params[7] = Param::new(0.0);
+        // Mirror off
+        clip.params[8] = Param::new(0.0);
         clip.device = Some(device.into());
         let trails = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Trails", 1) }]);
         for frame in (from * 30.0) as usize..(to * 30.0) as usize {
@@ -489,7 +490,8 @@ fn depth_streaks_draw_lines_along_a_move() {
         let mut clip = Clip::new("Depth streaks");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
-        clip.params[8] = Param::new(0.0);
+        // Mirror off
+        clip.params[9] = Param::new(0.0);
         clip.device = Some(device.into());
         let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Streaks", 1) }];
         Show { width: 1280, height: 720, ..show(layers) }
@@ -560,7 +562,8 @@ fn depth_chrome_shades_a_body_as_metal() {
         let mut clip = Clip::new("Depth chrome");
         clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
         clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
-        clip.params[7] = Param::new(0.0);
+        // Mirror off
+        clip.params[8] = Param::new(0.0);
         clip.device = Some(device.into());
         let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Chrome", 1) }];
         let chrome = Show { width: 1280, height: 720, ..show(layers) };

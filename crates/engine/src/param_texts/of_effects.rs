@@ -479,6 +479,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How far apart in depth the lines are.",
             "How thick the lines are.",
             "How fast the lines travel, up to a step a beat.",
+            "How much thicker and brighter they get on the beat.",
             "On crops the depth to fill the frame, off fits it whole.",
             "On flips the depth like a mirror.",
             "On draws lines only on people.",

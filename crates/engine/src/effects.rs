@@ -199,7 +199,7 @@ impl EffectDef {
             // select(ring, wave, p >= 0.5)
             ("Ripple", 2) => Steps::names(&["Rings", "Straight"]),
             // select(ringed, unrolled, p >= 0.5)
-            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) | ("Depth mask", 3..=5) | ("Depth lines", 5..=7) => {
+            ("Polar", 0) | ("Trails", 1) | ("Threshold", 2) | ("Brightness key", 2) | ("Depth mask", 3..=5) | ("Depth lines", 6..=8) => {
                 Steps::names(OFF_ON)
             }
             // select(circles, frames, p >= 0.5)
@@ -978,6 +978,8 @@ pub const EFFECTS: &[EffectDef] = &[
             ("Spacing", 0.3),
             ("Width", 0.2),
             ("Scroll", 0.25),
+            // user, 2026-12-05, with every depth generator's; saved effects not moved over (unreleased branch)
+            ("Kick", 0.3),
             ("Fill", 1.0),
             ("Mirror", 1.0),
             ("People", 0.0),
@@ -986,7 +988,8 @@ pub const EFFECTS: &[EffectDef] = &[
                 wrapping round the people on a dance floor, in the colours of the picture below; black elsewhere, and \
                 all black without a depth camera. Near and Far in metres (0 to 6); Spacing how far apart in depth the \
                 lines are, about 2 cm to half a metre; Width how thick they are; Scroll how fast they travel away from \
-                the camera, up to a step a beat; Fill and Mirror place the depth as a Depth clip with the same values \
+                the camera, up to a step a beat; Kick makes them thicker and brighter on the beat (0 none); Fill and \
+                Mirror place the depth as a Depth clip with the same values \
                 does; People on draws lines only on people, once the people finder runs.",
         about: "Contour lines round whatever an Azure Kinect sees between *Near* and *Far*, in the colours of the picture \
                 below, travelling on the beat.",

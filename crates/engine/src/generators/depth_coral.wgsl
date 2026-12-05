@@ -2,7 +2,7 @@
 // then, so coral, a maze, spots or whorls grow over the dancers and, with Decay, die back behind them. The depth gives
 // it room: the pattern is coarser where the body is nearer, as perspective would draw it, and lit from the slope of
 // the depth, so it wraps round the body instead of lying flat on its silhouette (user, 2026-12-04).
-// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Grain, Perspective, Colour; `u.q[1]` Fill, Mirror, People. The state is A, B, the
+// `u.p` Near, Far, Pattern, Speed; `u.q[0]` Decay, Grain, Perspective, Kick; `u.q[1]` Colour, Fill, Mirror, People. The state is A, B, the
 // light on the body there and how far it is (0 at Near, 1 at Far), the last two kept where no body stands now. Its
 // reaction is Reaction diffusion's (`reaction_diffusion.wgsl`); keep the two alike by hand.
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -17,8 +17,8 @@ fn preset() -> vec2f {
 // The depth at `uv` as a share of the reach where a body stands there (between Near and Far, and with People on a
 // person the people finder found), else -1.
 fn body_at(uv: vec2f) -> f32 {
-    let d = depth_at(uv, u.q[1].x, u.q[1].y);
-    let person = u.q[1].z < 0.5 || d.z > 0.5;
+    let d = depth_at(uv, u.q[1].y, u.q[1].z);
+    let person = u.q[1].w < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 // The light on the body at `uv`, whose depth is `centre`: its slope from the depth `e` away each way (a neighbour off
@@ -63,7 +63,9 @@ fn sim(uv: vec2f) -> vec4f {
     let cell = floor(uv / px / 24.0);
     let slot = floor(u.time * 4.0);
     let middle = (cell + vec2f(hash2(cell + slot * 1.3), hash2(cell + slot * 2.7 + 5.0))) * 24.0 * px;
-    let dropping = fract(u.time * 4.0) < 0.25 && hash2(cell + slot * 0.7 + 11.0) < 0.17;
+    // Kick: in the first tenth of each beat up to half the cells more get a drop, a burst of new growth on the beat
+    let kicked = fract(u.beat) < 0.1 && hash2(cell + floor(u.beat) * 1.9 + 3.0) < 0.5 * u.q[0].w;
+    let dropping = (fract(u.time * 4.0) < 0.25 && hash2(cell + slot * 0.7 + 11.0) < 0.17) || kicked;
     if fed && dropping && length((uv - middle) / px) < 2.5 * grain { b = max(b, 0.5); }
     // away from a body Decay drains B a little every step: a pattern keeps itself alive anywhere, so without this it
     // filled the frame and churned on after the dancers had gone (2026-12-04); near them the growth outpaces it
@@ -78,5 +80,7 @@ fn gen(uv: vec2f, t: f32) -> vec3f {
     // above Colour 0 the hue runs with the distance, so nearer and farther parts differ, and a little with the
     // concentration; nearer parts are brighter, a quarter dimmer at Far
     let hue = vivid(s.w * 1.2 + s.y * 0.3 + t * 0.02);
-    return mix(vec3f(1.0), hue, u.q[0].w) * v * s.z * mix(1.0, 0.75, s.w);
+    // Kick: the pattern flares on the beat, up to twice as bright, dying away within the beat
+    let kick = u.q[0].w * exp(-fract(u.beat) * 4.0);
+    return mix(vec3f(1.0), hue, u.q[1].x) * v * s.z * mix(1.0, 0.75, s.w) * (1.0 + kick);
 }

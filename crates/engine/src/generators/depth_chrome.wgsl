@@ -1,14 +1,14 @@
 // A chrome skin on whoever the Kinect sees between Near and Far, liquid metal as the T-1000's (user, 2026-12-05): the
 // body's depth, rounded off towards its outline, is a mirror's surface, and each pixel shows what it would reflect of a
 // studio round it (a bright sky, a dark floor, a hard horizon, softboxes that Spin turns round). `u.p` Near, Far,
-// Smooth, Shine; `u.q[0]` Spin, Colour, Fill, Mirror; `u.q[1]` People. The step only keeps the body, since the
+// Smooth, Shine; `u.q[0]` Spin, Kick, Colour, Fill; `u.q[1]` Mirror, People. The step only keeps the body, since the
 // picture pass binds no depth: x the depth (0 at Near, 1 at Far), y 1 on a body and 0 off it, eased against the
 // camera's noise.
 // The depth at `uv` as a share of the reach where a body stands there (between Near and Far, and with People on a
 // person the people finder found), else -1. As Depth trails'.
 fn body_at(uv: vec2f) -> f32 {
-    let d = depth_at(uv, u.q[0].z, u.q[0].w);
-    let person = u.q[1].x < 0.5 || d.z > 0.5;
+    let d = depth_at(uv, u.q[0].w, u.q[1].x);
+    let person = u.q[1].y < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -72,15 +72,17 @@ fn gen(uv: vec2f, t: f32) -> vec3f {
     // slope × reach is about 1 at the outline, so the edges turn nearly side-on; uv's y runs down, the room's up
     // and a slow ripple over it, liquid metal: the depth alone leaves a body facing the camera one flat mirror
     let at = vec2f(uv.x * u.aspect, uv.y) * 4.0 + vec2f(0.0, u.time * 0.15);
-    let ripple = vec2f(noise2(at) - noise2(at + vec2f(0.5, 0.0)), noise2(at + vec2f(0.0, 0.5)) - noise2(at)) * 0.6;
+    // Kick: on the beat the ripple surges up to 3 times as deep and the metal flares, dying away within the beat
+    let kick = u.q[0].y * exp(-fract(u.beat) * 4.0);
+    let ripple = vec2f(noise2(at) - noise2(at + vec2f(0.5, 0.0)), noise2(at + vec2f(0.0, 0.5)) - noise2(at)) * 0.6 * (1.0 + 2.0 * kick);
     let n = normalize(vec3f(-slope.x * reach * 2.5 + ripple.x, slope.y * reach * 2.5 + ripple.y, 1.0));
     let r = reflect(vec3f(0.0, 0.0, -1.0), n);
     // Spin: u.q[0].x * 1.6 radians a beat, a quarter turn at 1, added up by the engine into `u.last.z` (what
     // `turn_so_far` reads, which a simulation's step pass does not define, though it compiles this too)
     let turn = u.last.z;
     // metal reflects a little more side-on
-    let light = studio(r, turn) * (0.85 + 0.25 * pow(1.0 - n.z, 3.0));
+    let light = studio(r, turn) * (0.85 + 0.25 * pow(1.0 - n.z, 3.0)) * (1.0 + 0.5 * kick);
     // above Colour 0 tinted metal, the hue running with the distance
-    let tint = mix(vec3f(1.0), vivid(u.q[0].y + s.x * 0.5), u.q[0].y);
+    let tint = mix(vec3f(1.0), vivid(u.q[0].z + s.x * 0.5), u.q[0].z);
     return tint * light * cover;
 }

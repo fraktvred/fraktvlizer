@@ -5,14 +5,14 @@
 // body around it lies (within Reach) and each step moves to where that middle is the same way off again: when the
 // body moves, so do all the dots on it (user, 2026-12-05: with the edge search alone, 95 % stood still and the rest
 // moved in clusters). A dot that ends up off the body looks for it within Reach. Now and then a dot goes back home,
-// so they do not drift into heaps. `u.p` Near, Far, Trail, Size; `u.q[0]` Reach, Density, Colour, Fill; `u.q[1]`
-// Mirror, People. A dot is two texels side by side: the even one its place and where it was when this frame's steps
+// so they do not drift into heaps. `u.p` Near, Far, Trail, Size; `u.q[0]` Reach, Density, Kick, Colour; `u.q[1]`
+// Fill, Mirror, People. A dot is two texels side by side: the even one its place and where it was when this frame's steps
 // began (`particle_from`), the odd one the way from it to the middle of the body round it; a place below 0 is no dot.
 fn hash(p: vec3f) -> f32 { var q = fract(p * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
 // As Depth coral's: the depth at `uv` as a share of the reach where a body stands there, else -1.
 fn body_at(uv: vec2f) -> f32 {
-    let d = depth_at(uv, u.q[0].w, u.q[1].x);
-    let person = u.q[1].y < 0.5 || d.z > 0.5;
+    let d = depth_at(uv, u.q[1].x, u.q[1].y);
+    let person = u.q[1].z < 0.5 || d.z > 0.5;
     return select(-1.0, d.x, d.y > 0.5 && d.x >= u.p.x && d.x <= u.p.y && person);
 }
 // Density, as Depth dust's `in_play`: a share of the dots from an eighth to all, about a third at 0.5 (at all of 65
@@ -111,9 +111,12 @@ fn particle_from(s: vec4f, i: u32) -> vec2f {
 }
 fn particle(s: vec4f, i: u32) -> Dot {
     let hue = vivid(hash(vec3f(f32(i), 4.0, 9.0)) * 0.3 + s.y * 0.5 + u.time * 0.02);
-    let colour = mix(vec3f(1.0), hue, u.q[0].z) * 0.5;
+    // Kick: on the beat the dots and lines grow up to twice as thick and flare, dying away within the beat
+    let kick = u.q[0].z * exp(-fract(u.beat) * 4.0);
+    let colour = mix(vec3f(1.0), hue, u.q[0].w) * 0.5 * (1.0 + kick);
+    let size = (0.0008 + 0.004 * u.p.w) * (1.0 + kick);
     // an odd texel is the other half of the dot before it (the state is an even number of texels wide)
-    return Dot(s.xy, select(0.0, 0.0008 + 0.004 * u.p.w, s.x >= 0.0 && s.z >= 0.0 && i % 2u == 0u), colour);
+    return Dot(s.xy, select(0.0, size, s.x >= 0.0 && s.z >= 0.0 && i % 2u == 0u), colour);
 }
 fn gen(uv: vec2f, t: f32) -> vec3f {
     // squared, as Depth dust's, so faint trails sink to black instead of a grey haze
