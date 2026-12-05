@@ -8,7 +8,7 @@ mod about;
 mod carry;
 mod computer;
 mod defaults;
-mod kinect_page;
+pub(crate) mod kinect_page;
 mod plugins;
 mod show;
 

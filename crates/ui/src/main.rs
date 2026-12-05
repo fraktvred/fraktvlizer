@@ -268,6 +268,8 @@ struct App {
     deleting_deck: Option<usize>,
     /// The people finder's download dialog (`people.rs`).
     people: people::Asking,
+    /// Settings › Kinect's test, running or with its verdict.
+    kinect_test: Option<settings::kinect_page::KinectTest>,
     /// Snapshot pictures by (patch's slot, B), copies of its thumbnail at Store. shortcut: not saved, so a loaded show's snapshots have
     /// none until stored again; save them beside the show if that bites.
     snapshot_pictures: HashMap<(clips::Slot, bool), (wgpu::Texture, egui::TextureId)>,
@@ -529,6 +531,7 @@ impl App {
             pending: Vec::new(),
             deleting_deck: None,
             people: people::Asking::default(),
+            kinect_test: None,
             cut: false,
             snapshot_pictures: HashMap::new(),
             tempo: Default::default(),

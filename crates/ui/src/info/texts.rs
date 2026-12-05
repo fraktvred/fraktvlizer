@@ -1299,7 +1299,24 @@ pub const TEXTS: &[Text] = &[
         "Finds people in the Kinect's picture for *People*. The model is downloaded once, in Settings › Kinect.",
         &[],
     ),
-    ("set-kinects", "Kinects", "Each Kinect plugged in, by serial number, and how its depth comes. It opens while a clip draws it.", &[]),
+    (
+        "set-kinects",
+        "Kinect",
+        "An Azure Kinect plugged in, by serial number. *Test* runs its depth and colour camera for 8 s and says whether both come whole.",
+        &[],
+    ),
+    (
+        "set-kinect-depth",
+        "Depth",
+        "How the Kinect's depth comes, for Depth, Infrared and the depth generators. It opens while a clip draws it.",
+        &[],
+    ),
+    (
+        "set-kinect-test",
+        "Test",
+        "Runs the Kinect's depth and colour camera for 8 s, as clips would, and says whether both came at full rate.",
+        &[],
+    ),
     (
         "set-kinect-colour",
         "Colour camera",

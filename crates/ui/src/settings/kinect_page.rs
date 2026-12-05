@@ -3,7 +3,7 @@
 //! (`engine::people`): its download, its load, Load at start and its removal. Its own page, not under Inputs, since
 //! few rigs have a Kinect (user, 2026-12-04). The download dialog and the status bar's line stay as they are; this
 //! is a second way to the same download.
-use super::{Rows, pick, status, status_parts};
+use super::{Rows, pick, status};
 use crate::App;
 use crate::files::Settings;
 use crate::style::*;
@@ -11,7 +11,7 @@ use crate::widgets::Button;
 use eframe::egui::{Color32, Ui};
 use engine::people::PeopleState;
 use engine::{Flow, KinectState};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the model row does when a button is pressed.
 #[derive(Clone, Copy)]
@@ -28,15 +28,32 @@ impl App {
         if kinects.is_empty() {
             rows.row(ui, "Kinects", "set-kinects", |ui| status(ui, "None plugged in", MUTE));
         }
+        self.tend_kinect_test(ui, &kinects);
+        let several = kinects.len() > 1;
         for (n, kinect) in kinects.iter().enumerate() {
-            // a row's name is its id, so each is numbered
-            let name = format!("Kinect {}", n + 1);
-            let (mut depth, light) = depth_line(&kinect.depth, kinect.view);
-            depth.insert(0, kinect.serial.clone());
-            rows.row(ui, &name, "set-kinects", |ui| status_parts(ui, &depth, light));
+            // a row's name is its id: with one Kinect plain names, with more each numbered, so one Kinect never
+            // reads as two (user, 2026-12-05)
+            let name = |what: &str| if several { format!("Kinect {} {}", n + 1, what.to_lowercase()) } else { what.to_string() };
+            let test = self.kinect_test.as_ref().filter(|test| test.serial == kinect.serial);
+            let mut start = false;
+            rows.row(ui, &if several { format!("Kinect {}", n + 1) } else { "Kinect".into() }, "set-kinects", |ui| {
+                let label = if test.is_some_and(|test| test.verdict.is_none()) { "Testing\u{2026}" } else { "Test" };
+                start = Button::new(label).show(ui).clicked();
+                status(ui, &kinect.serial, MUTE);
+            });
+            if start && test.is_none_or(|test| test.verdict.is_some()) {
+                self.kinect_test = Some(KinectTest::new(&kinect.serial));
+            }
+            let (depth, light) = depth_line(&kinect.depth, kinect.view);
+            rows.row(ui, &name("Depth"), "set-kinect-depth", |ui| status(ui, &depth, light));
             let (colour, light) = colour_line(&kinect.colour);
-            rows.row(ui, &format!("{name} colour camera"), "set-kinect-colour", |ui| status_parts(ui, &colour, light));
-            if lost_on_usb(kinect) {
+            rows.row(ui, &name("Colour camera"), "set-kinect-colour", |ui| status(ui, &colour, light));
+            let test = self.kinect_test.as_ref().filter(|test| test.serial == kinect.serial);
+            if let Some(test) = test {
+                let (said, light) = test.line();
+                rows.row(ui, &name("Test"), "set-kinect-test", |ui| status(ui, &said, light));
+            }
+            if lost_on_usb(kinect) || test.is_some_and(|test| test.verdict.as_ref().is_some_and(|verdict| verdict.lost)) {
                 rows.row(ui, "", "set-kinect-usb", |ui| status(ui, "Lost on USB: try another USB 3 port, plugged in directly", ORANGE));
             }
         }
@@ -63,46 +80,117 @@ impl App {
 /// Under this many frames a second a Kinect's depth or colour camera, both asked for 30, is losing frames.
 const FEW_FPS: f32 = 20.0;
 
-/// How a Kinect's depth comes, in words and the colour of its light.
-fn depth_line(flow: &Flow, view: Option<&str>) -> (Vec<String>, Color32) {
-    let view = view.unwrap_or("");
+/// How a Kinect's depth comes, one short line (a row's line is cut, never wrapped) and the colour of its light.
+fn depth_line(flow: &Flow, view: Option<&str>) -> (String, Color32) {
     match flow {
-        Flow::Running { fps, .. } => {
-            (vec![format!("Depth {view}"), format!("{fps:.0} fps")], if *fps < FEW_FPS { ORANGE } else { focus() })
-        }
-        Flow::Stalled(seconds) => (vec![format!("No depth for {seconds} s")], RED),
-        other => (vec![format!("Depth {}", flow_words(other))], flow_light(other)),
+        Flow::Running { fps, .. } => (format!("{}, {fps:.0} fps", view.unwrap_or("Wide")), if *fps < FEW_FPS { ORANGE } else { focus() }),
+        other => flow_line(other),
     }
 }
 
-/// How a Kinect's colour camera comes, in words and the colour of its light.
-fn colour_line(flow: &Flow) -> (Vec<String>, Color32) {
+/// How a Kinect's colour camera comes, one short line and the colour of its light.
+fn colour_line(flow: &Flow) -> (String, Color32) {
     match flow {
-        Flow::Running { cut_off: true, .. } => (vec!["Cut-off frames".into()], ORANGE),
-        Flow::Running { fps, .. } => (vec![format!("{fps:.0} fps")], if *fps < FEW_FPS { ORANGE } else { focus() }),
-        Flow::Stalled(seconds) => (vec![format!("No picture for {seconds} s")], RED),
-        other => {
-            // alone on its row, so it starts a sentence
-            let mut words = flow_words(other);
-            if let Some(first) = words.get_mut(0..1) {
-                first.make_ascii_uppercase();
+        Flow::Running { cut_off: true, .. } => ("Cut-off frames".into(), ORANGE),
+        Flow::Running { fps, .. } => (format!("{fps:.0} fps"), if *fps < FEW_FPS { ORANGE } else { focus() }),
+        other => flow_line(other),
+    }
+}
+
+/// Idle, starting, stalled and failed, alike for depth and colour.
+fn flow_line(flow: &Flow) -> (String, Color32) {
+    match flow {
+        Flow::Idle => ("Idle until a clip draws it".into(), MUTE),
+        Flow::Stalled(seconds) => (format!("No frames for {seconds} s"), RED),
+        Flow::Failed(error) => (error.clone(), RED),
+        _ => ("Starting".into(), MUTE),
+    }
+}
+
+/// How long a test keeps depth and colour going: the colour camera's first frame takes about 3 s through
+/// DirectShow, and the rate is counted over 2 s.
+const TEST_FOR: Duration = Duration::from_secs(8);
+/// A test not kept going for this long (Settings was closed) has stopped.
+const TEST_LEFT: Duration = Duration::from_secs(1);
+
+/// Settings › Kinect's test of one Kinect: its depth and colour camera kept going for `TEST_FOR`, then judged.
+pub(crate) struct KinectTest {
+    pub(super) serial: String,
+    began: Instant,
+    kept: Instant,
+    pub(super) verdict: Option<Verdict>,
+}
+
+/// What a test found.
+pub(super) struct Verdict {
+    said: String,
+    passed: bool,
+    /// Frames were lost on USB, so the advice shows.
+    pub(super) lost: bool,
+}
+
+impl KinectTest {
+    fn new(serial: &str) -> KinectTest {
+        let now = Instant::now();
+        KinectTest { serial: serial.into(), began: now, kept: now, verdict: None }
+    }
+
+    /// Its row's line: the time left while it runs, else its verdict.
+    fn line(&self) -> (String, Color32) {
+        match &self.verdict {
+            None => (format!("Testing depth and colour, {} s left", TEST_FOR.saturating_sub(self.began.elapsed()).as_secs() + 1), MUTE),
+            Some(verdict) => (verdict.said.clone(), if verdict.passed { focus() } else { RED }),
+        }
+    }
+}
+
+impl App {
+    /// Keeps a running test's Kinect going, and judges it once its time is up.
+    fn tend_kinect_test(&mut self, ui: &Ui, kinects: &[KinectState]) {
+        let Some(test) = &mut self.kinect_test else { return };
+        if test.verdict.is_some() {
+            return;
+        }
+        let kinect = kinects.iter().find(|kinect| kinect.serial == test.serial);
+        let verdict = match kinect {
+            None => Some(Verdict { said: "Unplugged during the test".into(), passed: false, lost: false }),
+            Some(_) if test.kept.elapsed() > TEST_LEFT => {
+                Some(Verdict { said: "Stopped: Settings was closed".into(), passed: false, lost: false })
             }
-            (vec![words], flow_light(other))
+            Some(kinect) if test.began.elapsed() >= TEST_FOR => Some(judge(kinect)),
+            Some(_) => None,
+        };
+        if verdict.is_some() {
+            test.verdict = verdict;
+            return;
         }
+        test.kept = Instant::now();
+        if let Some(gpu) = &self.gpu {
+            engine::keep_kinect_going(&gpu.device, &gpu.queue, &test.serial);
+        }
+        // the countdown and the frames' rate move without input
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
     }
 }
 
-/// Idle, starting and failed, alike for depth and colour.
-fn flow_words(flow: &Flow) -> String {
-    match flow {
-        Flow::Idle => "idle until a clip draws it".into(),
-        Flow::Failed(error) => error.clone(),
-        _ => "starting".into(),
+/// What a test of `kinect` found, from how its depth and colour camera came at its end.
+fn judge(kinect: &KinectState) -> Verdict {
+    let fps = |flow: &Flow| match flow {
+        Flow::Running { fps, cut_off: false } if *fps >= FEW_FPS => Some(*fps),
+        _ => None,
+    };
+    if let (Some(depth), Some(colour)) = (fps(&kinect.depth), fps(&kinect.colour)) {
+        return Verdict { said: format!("Passed: depth {depth:.0} fps, colour {colour:.0} fps"), passed: true, lost: false };
     }
-}
-
-fn flow_light(flow: &Flow) -> Color32 {
-    if matches!(flow, Flow::Failed(_)) { RED } else { MUTE }
+    let problem = |what: &str, flow: &Flow| match flow {
+        Flow::Running { cut_off: true, .. } => Some(format!("{what} frames cut off")),
+        Flow::Running { fps, .. } if *fps < FEW_FPS => Some(format!("{what} at {fps:.0} fps")),
+        Flow::Running { .. } => None,
+        Flow::Stalled(_) => Some(format!("no {what} frames")),
+        _ => Some(format!("{what} did not start")),
+    };
+    let problems: Vec<String> = [problem("depth", &kinect.depth), problem("colour", &kinect.colour)].into_iter().flatten().collect();
+    Verdict { said: format!("Failed: {}", problems.join(", ")), passed: false, lost: lost_on_usb(kinect) }
 }
 
 /// Whether the Kinect's depth or colour camera loses frames on its way in: too few, none, or cut off (on an
@@ -169,12 +257,26 @@ mod tests {
         assert_eq!(people_line(&PeopleState::NoModel).0, "123 MB to download");
         assert_eq!(people_line(&PeopleState::Running(2)).1, focus());
         let running = |fps, cut_off| Flow::Running { fps, cut_off };
-        assert_eq!(depth_line(&running(29.6, false), Some("Narrow")), (vec!["Depth Narrow".into(), "30 fps".into()], focus()));
+        assert_eq!(depth_line(&running(29.6, false), Some("Narrow")), ("Narrow, 30 fps".into(), focus()));
         assert_eq!(depth_line(&Flow::Failed("Busy".into()), None).1, RED);
-        assert_eq!(depth_line(&Flow::Stalled(6), Some("Wide")), (vec!["No depth for 6 s".into()], RED));
-        assert_eq!(colour_line(&running(30.0, true)), (vec!["Cut-off frames".into()], ORANGE));
+        assert_eq!(depth_line(&Flow::Stalled(6), Some("Wide")), ("No frames for 6 s".into(), RED));
+        assert_eq!(colour_line(&running(30.0, true)), ("Cut-off frames".into(), ORANGE));
         assert_eq!(colour_line(&running(4.0, false)).1, ORANGE);
-        assert_eq!(colour_line(&Flow::Idle), (vec!["Idle until a clip draws it".into()], MUTE));
+        assert_eq!(colour_line(&Flow::Idle), ("Idle until a clip draws it".into(), MUTE));
+    }
+
+    /// A test passes only where depth and colour both came whole at full rate, and names what failed.
+    #[test]
+    fn a_test_names_what_failed() {
+        let kinect = |depth, colour| KinectState { serial: "1".into(), depth, view: Some("Wide"), colour };
+        let whole = Flow::Running { fps: 30.0, cut_off: false };
+        let passed = judge(&kinect(whole.clone(), Flow::Running { fps: 29.7, cut_off: false }));
+        assert!(passed.passed && !passed.lost);
+        assert_eq!(passed.said, "Passed: depth 30 fps, colour 30 fps");
+        let cut = judge(&kinect(whole.clone(), Flow::Running { fps: 30.0, cut_off: true }));
+        assert_eq!((cut.said.as_str(), cut.passed, cut.lost), ("Failed: colour frames cut off", false, true));
+        let none = judge(&kinect(Flow::Stalled(5), Flow::Starting));
+        assert_eq!(none.said, "Failed: no depth frames, colour did not start");
     }
 
     /// The USB advice shows where depth or colour lose frames, and not while they come whole or sit idle.

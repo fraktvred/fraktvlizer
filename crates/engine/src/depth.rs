@@ -234,6 +234,13 @@ pub fn kinect_states() -> Vec<KinectState> {
     states
 }
 
+/// Keep the depth (decoded on `device`) and the colour camera of the Kinect `serial` going, as clips drawing
+/// them would: Settings › Kinect's test. Call it every frame while the test runs; both stop `IDLE` after.
+pub fn keep_kinect_going(device: &wgpu::Device, queue: &wgpu::Queue, serial: &str) {
+    newest(device, queue, false, None, Some(serial));
+    crate::camera::kinect_colour(serial);
+}
+
 /// Why the Kinect `device` (None: the first) gives no picture, when it tried and failed.
 pub fn depth_error(device: Option<&str>) -> Option<String> {
     let key = stream_key(device);
