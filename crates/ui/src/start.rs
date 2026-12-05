@@ -44,6 +44,8 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
             // keys typed with an output window in front are the control window's (user, 2026-11-18:
             // Jam's ↑ / ↓ while watching the projector), so every live key works from either
             if let (WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_), Some(control)) = (&event, self.control_id) {
+                // Esc on a fullscreen output is handled there too: the control window under it draws no frames
+                self.output.borrow_mut().window_event(id, &event);
                 return self.control.window_event(event_loop, control, event);
             }
             // a press may be a strip button asking the setup for a change (`output_strip_asks`)

@@ -44,6 +44,10 @@ pub struct Output {
     hovers: crate::strip::SharedHovers,
     /// What the strips asked of the setup since the UI last took it (`take_asks`).
     asks: Vec<crate::StripAsk>,
+    /// Screens Esc made windows again, kept windows here until the UI has written it into the setup:
+    /// a fullscreen output covering the control window stops that window's frames (eframe runs no UI
+    /// for a hidden window), so the change can't wait for it.
+    leaving: std::collections::HashSet<usize>,
     /// For Fit window, the composition's shape.
     show: SharedShow,
     /// Each output window's size as a window before it last went fullscreen, and when it came back
@@ -82,6 +86,7 @@ impl Output {
             threaded: Some((receiver, show.clone(), preview, preview_ready, signals, editing)),
             hovers: Default::default(),
             asks: Vec::new(),
+            leaving: Default::default(),
             show,
             monitors: Vec::new(),
             primary: None,
@@ -149,9 +154,14 @@ impl Output {
                 })
                 .collect();
         }
-        let wanted: Vec<(Option<usize>, bool, bool)> =
+        let mut wanted: Vec<(Option<usize>, bool, bool)> =
             // a Send screen's window stays hidden like an off one's (`Screen::windowless`)
             engine::lock(&self.setup).screens.iter().map(|screen| (screen.display_in(&self.names), screen.windowless(), screen.on_top)).collect();
+        // until the setup says so too
+        self.leaving.retain(|index| wanted.get(*index).is_some_and(|(display, ..)| display.is_some()));
+        for index in &self.leaving {
+            wanted[*index].0 = None;
+        }
         let count = wanted.len().max(1); // the render thread needs a window to start
         let hide_cursor = self.hide_cursor.load(Ordering::Relaxed);
         while self.windows.len() > count {
@@ -417,11 +427,20 @@ impl Output {
     pub fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
         if let Some(index) = self.screen_of(id) {
             let (window, shown) = &self.windows[index];
-            let (window, plain) = (window.clone(), shown.0.is_none() && !shown.1);
+            let (window, plain, filling) = (window.clone(), shown.0.is_none() && !shown.1, shown.0.is_some());
             match event {
                 WindowEvent::CursorMoved { position, .. } if plain => {
                     let hover = Hover { at: (position.x, position.y), moved: Instant::now(), scale: window.scale_factor() };
                     engine::lock(&self.hovers).insert(index, hover);
+                }
+                // the way back from Full screen, whose window has no strip
+                WindowEvent::KeyboardInput { event, .. }
+                    if filling
+                        && event.state == winit::event::ElementState::Pressed
+                        && event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
+                {
+                    self.leaving.insert(index);
+                    self.asks.push(StripAsk::Window(index));
                 }
                 WindowEvent::CursorLeft { .. } => {
                     engine::lock(&self.hovers).remove(&index);

@@ -51,6 +51,8 @@ pub enum StripAsk {
     OnTop(usize),
     /// Send screen `.0` to display `.1` (an index into `Output::display_names`).
     FullScreen(usize, usize),
+    /// Make screen `.0` a window again: Esc on it while it fills a display.
+    Window(usize),
 }
 
 /// The pointer over a plain output window: where (window pixels), when it last moved, and the

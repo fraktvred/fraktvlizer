@@ -372,6 +372,16 @@ impl App {
             (output.take_asks(), output.display_names().to_vec())
         };
         for ask in asks {
+            // Esc's way back from Full screen works in Show mode too, as Esc on the control window does (keys.rs)
+            if let output::StripAsk::Window(index) = ask {
+                if let Some(screen) = setup.screens.get_mut(index)
+                    && screen.display.is_some()
+                {
+                    (screen.display, screen.display_name) = (None, None);
+                    self.say(Ok(format!("{} is a window again", screen.name)));
+                }
+                continue;
+            }
             if setup.show_mode {
                 self.say(Err("Show mode locks the output setup: turn it off in Output to change a screen.".into()));
                 continue;
@@ -387,6 +397,7 @@ impl App {
                         screen.send_to(Some(display), &names);
                     }
                 }
+                output::StripAsk::Window(_) => {}
             }
         }
     }
