@@ -63,5 +63,23 @@ every 2nd frame's `mask_N.pgm` and `depth_N.pgm` (the loop ran at 19 fps with th
   last creature's edges as ghosts, 0.25 is as clean as a cut and still softens the jump. `out/fades.mp4`: 1 top
   left, 0.5 top right, 0.25 bottom left, cut bottom right. The app should take 0.25 as a value to play, not fixed.
 - Open: img2img from the Kinect's own infrared picture (not the model's, so no loop) with a model that can start
-  mid-way, SD-Turbo (another download); 256 or 384 px; the time through CoreML with a show drawing on the GPU;
-  crowds; the model's licence text (openrail++ per the model cards; read the full text before shipping).
+  mid-way, SD-Turbo (another download); 384 px; the time through CoreML with a show drawing on the GPU.
+
+## For the app (2026-12-05)
+
+- Licence, read in full (`licence/`): SDXS is CreativeML Open RAIL++-M, distilled from DreamShaper 8 (CreativeML
+  OpenRAIL-M); TAESD MIT. Both allow redistribution and changes. Conditions: hand users the licence, mark changed
+  files (the ONNX conversion, fp16, baked noise), keep the notices, and include Attachment A's use restrictions as
+  an enforceable term users agree to. So: a separate download (not part of the GPL app), with the licence shipped
+  beside it and a dialog to agree to before downloading.
+- `export.py` writes one ONNX graph, outline picture and a prompt's embeddings in, picture out (noise, timestep and
+  the Euler step baked in, TAESD's decoder mapped to 0..1), plus `<creature>.embeds` (77 × 768 f32). The fp32 graph
+  (2.01 GB) matches diffusers (0.0046 mean). The fp16 conversion first failed to load (a Cast typed fp16); with every
+  Cast kept out it ran 50 minutes without finishing. Next try: block only the time projection's Cast, or export fp16
+  straight from PyTorch.
+- `../people-probe/src/bin/creatures.rs` times it through ONNX Runtime and CoreML (MLProgram, CPU and GPU), M3 Pro:
+  one partition (937 of 937 nodes), 126–134 ms a picture, and the picture matches.
+- CoreML compiles the model when it loads: 145–191 s. Without `COREML_CACHE_KEY` in the model's metadata (as
+  `engine/src/people.rs` `with_cache_key` adds it) it compiles again every load; with it a later load takes about
+  50 s. The compiled copy is 4.6 GB on disk. So the app compiles right after the download, and loads the model in
+  the background when it starts, never when a clip first plays.
