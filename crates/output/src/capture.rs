@@ -427,7 +427,8 @@ const WARM: u32 = 30;
 /// asked, and only while such a still waits. The live engine's size never changes: that would
 /// clear what its memory effects hold, on the output. shortcut: the second engine starts empty,
 /// so the still is of a moment `WARM` frames after it was asked (video starts its decoders again);
-/// keep it running while Stills asks for a scale if stills must land on the frame pressed.
+/// keep it running while Stills asks for a scale if stills must land on the frame pressed. During
+/// Freeze the render loop hands it the held moment's time and signals, every frame the same.
 pub(crate) struct Sharp {
     device: wgpu::Device,
     queue: wgpu::Queue,

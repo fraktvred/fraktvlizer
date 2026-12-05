@@ -88,6 +88,8 @@ struct RenderLoop {
     grabber: capture::Grabber,
     /// Capture's stills drawn larger than the composition, by an engine of their own.
     sharp: capture::Sharp,
+    /// The signals of the last composition made: a sharp still asked during Freeze draws with them.
+    drawn_signals: engine::Signals,
     /// The Send screens' pictures, readbacks and send threads (`send.rs`).
     senders: crate::send::Senders,
     /// The DMX lights' sampler and the way to their sender (`dmx`).
@@ -208,6 +210,7 @@ pub(crate) fn render_loop(
         mapper,
         grabber,
         sharp,
+        drawn_signals: engine::Signals::default(),
         senders,
         sampler,
         lights,
@@ -396,6 +399,9 @@ impl RenderLoop {
         if self.holding {
             // time stands with the picture, so letting go goes on from it
             self.last = frame.now;
+            // a sharp still of the held moment: its time and signals, the memory effects only near it
+            // (they fill over `WARM` copies of one moment, not the frames that led to it)
+            self.sharp.draw(&self.capture, snapshot, self.time as f32, &self.drawn_signals, self.largest);
             return;
         }
         self.drew_black = snapshot.master.blackout;
@@ -415,7 +421,7 @@ impl RenderLoop {
             .collect();
         self.engine.encode_with_parts(snapshot, time, &frame.signals, &parts);
         self.rendered += 1;
-        // shortcut: a sharp still asked during Freeze draws on, not the held picture
+        self.drawn_signals = frame.signals;
         self.sharp.draw(&self.capture, snapshot, time, &frame.signals, self.largest);
     }
 
