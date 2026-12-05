@@ -127,6 +127,10 @@ impl EffectDef {
             ("Time displace", 2) => (p(1) * 3.99).floor() < 2.0,
             // Fan spreads only the ring: if (mode == 0u), mode = u32(u.p.x * 2.99)
             ("Clone", 5) | ("Time clone", 6) => (p(0) * 2.99).floor() >= 1.0,
+            // Angle sets only the straight split: if (u.p.z >= 0.5) twists round the middle
+            ("RGB split", 1) => p(2) >= 0.5,
+            // Sync on sets the delay in beats: select(u.p.x, synced, k >= 1.0 && ...), k = floor(u.p.z * 3.99)
+            ("RGB delay", 0) => (p(2) * 3.99).floor() >= 1.0,
             _ => false,
         }
     }
@@ -181,6 +185,10 @@ impl EffectDef {
             ("Shifty", 3) => Steps::names(&["Sideways", "Up and down"]),
             // select(red first, blue first, p >= 0.5)
             ("RGB delay", 1) => Steps::names(&["Red first", "Blue first"]),
+            // floor(p * 3.99): off, then exp2(k - 3) beats
+            ("RGB delay", 2) => Steps::names(&["Off", "Quarter beat", "Half beat", "1 beat"]).floored(3.99),
+            // select(straight, twist, p >= 0.5)
+            ("RGB split", 2) => Steps::names(&["Straight", "Twist"]),
             ("Tunnel wrap", 9) => Steps::names(&["Own pace", "Every 2 bars", "Every bar", "Every 2 beats", "Every beat"]).floored(4.99),
             // select(ring, wave, p >= 0.5)
             ("Ripple", 2) => Steps::names(&["Rings", "Straight"]),
@@ -203,7 +211,7 @@ impl EffectDef {
                 Steps::names(&["Never", "Every bar", "Every 2 beats", "Every beat", "Every half beat"]).floored(4.99)
             }
             // exp2(floor(p * 4.99) - 2) changes a beat
-            ("Slice glitch", 3) | ("Mosh blocks", 2) => {
+            ("Slice glitch", 3) | ("Mosh blocks", 2) | ("RGB split", 4) => {
                 Steps::names(&["Every bar", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
             }
             // 2 + floor(p * 30)
@@ -381,10 +389,15 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         name: "RGB split",
-        params: &[("Amount", 0.3)],
-        look: "Shifts red one way and blue the other sideways for a glitchy colour fringe, steady. Amount is the split width, \
-                up to 5% of the picture (0 is off, above 0.6 is harsh).",
-        about: "Pulls red and blue apart sideways for a glitchy colour fringe.",
+        params: &[("Amount", 0.3), ("Angle", 0.0), ("Mode", 0.0), ("Glitch", 0.0), ("Rate", 0.5)],
+        look: "Shifts red one way and blue the other for a glitchy colour fringe, steady unless Glitch is up. Amount is the \
+                split width, up to 5% of the picture (0 is off, above 0.6 is harsh); Angle which way, a whole turn over 0..1 \
+                (0 sideways with red to the left, 0.25 up and down; a Saw LFO spins it without a jump); Mode Straight (0) \
+                splits along Angle, Twist (1) turns red and blue opposite ways round the middle, so the centre stays clean \
+                and the fringe grows to the edges (Angle unused); Glitch makes red, green and blue each jump to a random \
+                offset on the beat, hard cuts, up to 5% each way (0 off); Rate how often they jump: every bar (0), \
+                2 beats, beat (0.5), half beat, quarter beat (1).",
+        about: "Pulls red and blue apart for a glitchy colour fringe. *Glitch* makes the colours jump on the beat.",
         wgsl: include_str!("effects/rgb_split.wgsl"),
     },
     EffectDef {
@@ -478,12 +491,17 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         name: "RGB delay",
-        params: &[("Delay", 0.15), ("Order", 0.0)],
+        params: &[("Delay", 0.15), ("Order", 0.0), ("Sync", 0.0), ("Drift", 0.0), ("Echoes", 0.0), ("Mix", 1.0)],
         look: "Takes red, green and blue from different moments, so anything that moves splits into red, green and \
-                blue fringes trailing each other; a still picture stays as it was (a little softer). Delay how far apart \
-                the moments are (0 off, 1 about a second from the first colour to the last); Order 0 red now and blue \
-                last, 1 blue now and red last.",
-        about: "Takes red, green and blue from different moments, so moving things split into colour fringes.",
+                blue fringes trailing each other; a still picture stays as it was (a little softer) unless Drift is up. \
+                Delay how far apart the moments are (0 off, 1 about a second from the first colour to the last); Order 0 \
+                red now and blue last, 1 blue now and red last; Sync Off (0) uses Delay, else the last colour is a quarter \
+                beat, half beat or 1 beat (1) back, so the fringes land on the beat (at most about a second); Drift grows \
+                each later colour out from the middle, up to 10% for the last, so even a still picture gets colour fringes \
+                towards the edges (0 off); Echoes from three moments (0) to a rainbow trail of eight (1) behind anything \
+                moving; Mix blends from the plain picture (0) to the whole effect (1).",
+        about: "Takes red, green and blue from different moments, so moving things split into colour fringes. *Sync* \
+                sets the gap in beats.",
         wgsl: include_str!("effects/rgb_delay.wgsl"),
     },
     EffectDef {

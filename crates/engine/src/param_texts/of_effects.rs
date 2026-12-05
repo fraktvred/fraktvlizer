@@ -40,7 +40,16 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "Turns the dot grid against the picture; 0.5 is level.",
         ],
     ),
-    ("RGB split", &["How far red and blue pull apart, up to 5% of the width; 0 is off."]),
+    (
+        "RGB split",
+        &[
+            "How far red and blue pull apart, up to 5% of the width; 0 is off.",
+            "Which way they pull apart, a whole turn; 0 is sideways.",
+            "Straight splits along Angle, Twist turns them round the middle.",
+            "How far the colours jump on the beat; 0 is off.",
+            "How often the colours jump.",
+        ],
+    ),
     ("Tile", &["How many copies across: 0 one (off), 1 eight."]),
     (
         "Clone",
@@ -95,7 +104,14 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
     ),
     (
         "RGB delay",
-        &["How far apart the colours are in time, up to a second; 0 is off.", "Red is now and blue lags, or blue is now and red lags."],
+        &[
+            "How far apart the colours are in time, up to a second; 0 is off.",
+            "Red is now and blue lags, or blue is now and red lags.",
+            "Sets the gap in beats instead of Delay.",
+            "Later colours grow out from the middle, so still pictures fringe too.",
+            "From three colours to a rainbow trail of eight moments.",
+            "From the plain picture to the whole effect.",
+        ],
     ),
     (
         "Time clone",

@@ -244,7 +244,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
     ("Kaleido", &[("Segments", 0.813), ("Rotate", 0.375)]),
     ("Mirror", &[("Axis", 0.803)]),
     ("Pixelate", &[("Size", 1.067)]),
-    ("RGB split", &[("Amount", 0.207)]),
+    ("RGB split", &[("Amount", 0.159), ("Angle", 0.308), ("Mode", 0.300), ("Glitch", 0.070), ("Rate", 0.000)]),
     ("Tile", &[("Count", 1.373)]),
     ("Clone", &[("Mode", 1.471), ("Count", 0.704), ("Spread", 0.252), ("Scale", 1.265), ("Turn", 0.139), ("Fan", 0.413), ("Taper", 0.225)]),
     ("Cube tiles", &[("Count", 0.386), ("Size", 0.564), ("Turn X", 0.356), ("Turn Y", 0.367), ("Turn Z", 0.289), ("Stagger", 0.224)]),
@@ -252,7 +252,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
     ("Displace", &[("Amount", 0.391), ("Angle", 0.288), ("Smooth", 0.386), ("Invert", 0.443)]),
     ("Dilate", &[("Amount", 0.219), ("Erode", 0.365)]),
     ("Shifty", &[("Amount", 0.292), ("Bands", 0.443), ("Rate", 0.098), ("Direction", 0.337)]),
-    ("RGB delay", &[("Delay", 0.133), ("Order", 0.031)]),
+    ("RGB delay", &[("Delay", 0.132), ("Order", 0.030), ("Sync", 0.129), ("Drift", 0.092), ("Echoes", 0.026), ("Mix", 0.068)]),
     (
         "Time clone",
         &[
