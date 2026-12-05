@@ -43,16 +43,16 @@ impl Unstarted {
     }
 }
 
-/// The child's error output as read so far, and whether it has ended.
+/// The child's error output as read so far, whether it has ended, and how many lines it has said in all.
 struct Said {
     keep: Keep,
-    lines: Mutex<(VecDeque<String>, bool)>,
+    lines: Mutex<(VecDeque<String>, bool, u64)>,
     ended: Condvar,
 }
 
 impl Said {
     fn new(keep: Keep) -> Said {
-        Said { keep, lines: Mutex::new((VecDeque::new(), false)), ended: Condvar::new() }
+        Said { keep, lines: Mutex::new((VecDeque::new(), false, 0)), ended: Condvar::new() }
     }
 
     /// Read `said` to its end, keeping what `keep` says; a full pipe would stall the child.
@@ -67,6 +67,7 @@ impl Said {
                 lines.0.pop_front();
             }
             lines.0.push_back(String::from_utf8_lossy(&line).into_owned());
+            lines.2 += 1;
             drop(lines);
             line.clear();
         }
@@ -82,12 +83,21 @@ impl Said {
         crate::lock(&self.lines).0.iter().map(String::as_str).collect()
     }
 
+    /// The lines kept that came after the first `seen` it said, and moves `seen` to all of them; counted, so a
+    /// line said again is new where comparing the text would miss it.
+    fn since(&self, seen: &mut u64) -> String {
+        let lines = crate::lock(&self.lines);
+        let new = (lines.2 - *seen).min(lines.0.len() as u64) as usize;
+        *seen = lines.2;
+        lines.0.iter().skip(lines.0.len() - new).map(String::as_str).collect()
+    }
+
     /// Wait at most `longest` for the error output to end (it closes as the child exits, unless a
     /// program the child started holds it), then what it said.
     fn text_at_end(&self, longest: Duration) -> String {
         let lines = crate::lock(&self.lines);
         let lines =
-            self.ended.wait_timeout_while(lines, longest, |(_, ended)| !*ended).unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            self.ended.wait_timeout_while(lines, longest, |(_, ended, _)| !*ended).unwrap_or_else(std::sync::PoisonError::into_inner).0;
         lines.0.iter().map(String::as_str).collect()
     }
 }
@@ -180,6 +190,11 @@ impl Child {
     /// What it has said on its error output so far.
     pub fn said(&self) -> String {
         self.said.text()
+    }
+
+    /// What it has said on its error output since the first `seen` lines (start at 0), of what is kept.
+    pub fn said_since(&self, seen: &mut u64) -> String {
+        self.said.since(seen)
     }
 
     /// Wait for it to exit, then (at most `SAID_LAST`) for the rest of its error output: how it
@@ -387,5 +402,19 @@ mod tests {
         let all = Said::new(Keep::All);
         all.read(printed.as_bytes());
         assert_eq!(all.text(), printed);
+    }
+
+    /// Only lines said since the last look come back, a line said again among them, and never more than is kept.
+    #[test]
+    fn what_was_said_since_counts_lines_said_again() {
+        let said = Said::new(Keep::Last(2));
+        let mut seen = 0;
+        said.read("jpeg cut\njpeg cut\n".as_bytes());
+        assert_eq!(said.since(&mut seen), "jpeg cut\njpeg cut\n");
+        assert_eq!(said.since(&mut seen), "");
+        said.read("jpeg cut\n".as_bytes());
+        assert_eq!(said.since(&mut seen), "jpeg cut\n", "the same text again is new");
+        said.read("a\nb\nc\n".as_bytes());
+        assert_eq!(said.since(&mut seen), "b\nc\n");
     }
 }

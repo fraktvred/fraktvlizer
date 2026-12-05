@@ -415,14 +415,12 @@ fn capture_frames(run: u64, (name, system): (&Option<String>, Option<&str>), siz
     let mut child = program::Child::spawn(Program::Ffmpeg, &mut command, program::Keep::Last(8), "camera stderr")
         .map_err(|_| "The camera needs ffmpeg, which is neither beside the app nor on the PATH".to_string())?;
     let mut frames = BufReader::new(child.take_stdout().expect("piped"));
-    let mut said_before = String::new();
+    let mut seen = 0;
     let ended = loop {
         let Some((size, rgba)) = read_pam(&mut frames) else { break true };
         // a camera losing data on its USB port sends MJPEG frames that end early, which ffmpeg's decoder
         // says as it fills the rest (a Kinect on a busy controller showed its lower half green)
-        let said = child.said();
-        let cut_off = said != said_before && said.to_lowercase().contains("jpeg");
-        said_before = said;
+        let cut_off = child.said_since(&mut seen).to_lowercase().contains("jpeg");
         let over = with_capture(name, |capture, serial| {
             if capture.run != run || capture.wanted.is_none_or(|at| at.elapsed() > IDLE) {
                 return true;
