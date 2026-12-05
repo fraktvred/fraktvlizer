@@ -104,12 +104,12 @@ fn library_folders() -> Vec<(&'static str, Vec<&'static str>)> {
 }
 
 /// The library tab a folder of `library_folders` is under, as Perform's browser tabs: 0 Sources (the
-/// generators' folders, Live and Write: Text and Shader, as Perform's Custom), 1 Effects (the effects' folders),
-/// 2 Tools (operators, fields). Told by the folder's nodes, not its name: a sources' and an effects' folder may
-/// share one (both had a "Beat").
+/// generators' folders, Live, Kinect and Write: Text and Shader, as Perform's Custom), 1 Effects (the effects'
+/// folders), 2 Tools (operators, fields). Told by the folder's nodes, not its name: a sources' and an effects' folder
+/// may share one (both had a "Beat").
 fn library_tab(folder: &str, kinds: &[&str]) -> usize {
     let first = kinds.first().copied().unwrap_or("");
-    if ["Live", "Write"].contains(&folder) || GENERATORS.iter().any(|def| def.name == first) {
+    if ["Live", "Kinect", "Write"].contains(&folder) || GENERATORS.iter().any(|def| def.name == first) {
         0
     } else if EFFECTS.iter().any(|def| def.name == first) {
         1

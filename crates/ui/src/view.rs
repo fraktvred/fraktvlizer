@@ -178,7 +178,13 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     ("Simulations", Color32::from_rgb(0x9a, 0xd8, 0xe8), &["Brian's Brain", "Flow field", "Fluid", "Life", "Reaction diffusion", "Swarm"]),
     ("Custom", OUT, &["Countdown", "Image", "Patch", "Shader", "Text"]),
     // what comes in from outside the app
-    ("Live", LIVE, &["Camera", "Depth", "Depth chrome", "Depth coral", "Depth dust", "Depth streaks", "Depth trails", "Infrared"]),
+    ("Live", LIVE, &["Camera"]),
+    // what an Azure Kinect sees, the feeds and the generators drawn from them (user, 2026-12-05: a folder of their own)
+    (
+        "Kinect",
+        Color32::from_rgb(0x5c, 0xe0, 0xa8),
+        &["Depth", "Depth chrome", "Depth coral", "Depth dust", "Depth streaks", "Depth trails", "Infrared"],
+    ),
 ];
 /// The browser's folders of effects and their swatches, in the order everywhere (browser, patch
 /// library, Add effect menus); the shape effects are a folder of their own after these.
