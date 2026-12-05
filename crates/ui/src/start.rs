@@ -199,6 +199,8 @@ fn guard_the_process() {
     // what it did last (`engine::trail`)
     if let Some(dir) = files::settings_dir() {
         engine::trail::set_log(dir.join("crash.log"));
+        // where the people finder's model is downloaded to (`engine::people`)
+        engine::people::set_folder(dir.join("models"));
     }
     engine::trail::about(format!(
         "Fraktvlizer {} ({}), {} {}",
@@ -415,6 +417,9 @@ pub(crate) fn run() {
     engine::choose_camera(prefs.camera.clone());
     engine::choose_camera_size(prefs.camera_height);
     engine::program::choose_ffmpeg(prefs.ffmpeg.clone());
+    if prefs.people_at_start {
+        engine::people::load();
+    }
     let wanted = control::listen(levels.clone(), prefs.audio_input.as_deref());
     // a remembered input that is not there (the interface left at home) is said, not swapped for the laptop's microphone quietly
     let missing = prefs.audio_input.clone().filter(|_| wanted.is_err());

@@ -3,7 +3,7 @@
 //! landed through `jam.queued` on its line.
 use super::*;
 use crate::graph::Rng;
-use crate::jam::{Variant, base, features, log};
+use crate::jam::{Variant, base, features, log, plays_media};
 use engine::{Look, TransitionKind};
 
 /// Auto picks in a row under one effect chain before only Source and Effects tiles qualify. A guess.
@@ -469,7 +469,8 @@ impl App {
         }
         let tiles = self.jam_tiles(show);
         // out of black only measured tiles are judged (an unmeasured one can't fail Dark): the climb's Light just drew new ones
-        if climbing && !tiles.iter().all(|tile| self.autopilot_look(&tile.clip).is_some()) {
+        // a camera or file tile is never measured (`measurable`), so it isn't waited for
+        if climbing && !tiles.iter().all(|tile| plays_media(&tile.clip) || self.autopilot_look(&tile.clip).is_some()) {
             return;
         }
         let live = show.layers.get(self.selected).and_then(|layer| layer.live()).map(plain).unwrap_or_else(|| self.jam_base(show));
@@ -487,9 +488,11 @@ impl App {
             candidates = (0..tiles.len()).filter(unseen).collect();
         }
         // a tile not measured yet fails no check, so of eight it would often be the one that passes:
-        // the measured ones only, where there are any
+        // the measured ones only, where there are any; on a camera or a file, whose tiles are never measured, its
+        // own tiles stay too, or Autopilot would always leave it (user, 2026-12-04: it jams those like any look)
+        let stays = |clip: &Clip| plays_media(&live) && plays_media(clip);
         if candidates.iter().any(|at| self.autopilot_look(&tiles[*at].clip).is_some()) {
-            candidates.retain(|at| self.autopilot_look(&tiles[*at].clip).is_some());
+            candidates.retain(|at| stays(&tiles[*at].clip) || self.autopilot_look(&tiles[*at].clip).is_some());
         }
         // a source Autopilot played lately comes back only when nothing else is on offer
         let now = self.start.elapsed().as_secs_f64();
@@ -649,7 +652,7 @@ impl App {
     fn autopilot_reroll(&mut self, show: &Show, section: Section, failed: Vec<(usize, Vec<String>)>) {
         self.jam_round(show);
         self.jam_log(log::Event::AutoReroll { seed: self.jam.seed, failed });
-        self.jam.turn(self.taste.profile.homes(), self.jam_room(show));
+        self.jam.turn(self.taste.profile.homes(), self.jam_room(show), show);
         let ap = &mut self.autopilot;
         (ap.rerolls, ap.rerolled) = (ap.rerolls + 1, true);
         ap.note = Some("Rerolled: nothing fit".into());

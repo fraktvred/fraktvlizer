@@ -87,7 +87,7 @@ impl Engine {
             return;
         }
         let fusable = |step: &Step| match step {
-            Step::Effect(index, None) if EFFECTS[*index].fuses() => Some(*index),
+            Step::Effect(index, None, _) if EFFECTS[*index].fuses() => Some(*index),
             _ => None,
         };
         if !steps.windows(2).any(|pair| fusable(&pair[0].0).is_some() && fusable(&pair[1].0).is_some()) {

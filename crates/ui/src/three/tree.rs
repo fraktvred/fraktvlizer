@@ -680,6 +680,25 @@ impl App {
                     .inner
                     .into()
             }
+            engine::Body::DepthCamera => {
+                crate::widgets::strip(ui, "Depth camera", "live");
+                padded
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        self.device_picker(ui, engine::Feed::Depth, &mut object.device, width);
+                        let about = "How far it shows the colours the Kinect's own colour camera sees: 0 is its Surface's look \
+                                     (white without one), 1 the camera's colours under the Light.";
+                        let fader = own_value(ui, "Colours", about, &mut object.texture, 0.0, shown);
+                        match engine::depth_error(object.device.as_deref()) {
+                            Some(error) => crate::widgets::note(ui, &error),
+                            None => crate::widgets::note(ui, "An Azure Kinect on USB 3: what it sees, made into a surface each frame."),
+                        }
+                        crate::view::stand_in_note(ui, object.device.as_deref());
+                        fader
+                    })
+                    .inner
+                    .into()
+            }
             engine::Body::Shape(name) => {
                 crate::widgets::strip(ui, "Common shape", name);
                 padded.show(ui, |ui| {

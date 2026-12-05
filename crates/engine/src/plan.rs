@@ -73,16 +73,18 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn gpu_passes(&self, height: u32) -> usize {
         let chain = |pass: &Pass| match (&pass.what, &self.steps.get(pass.step)) {
-            (What::Step, Some((Step::Effect(effect, None) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }), _))) => match *effect {
-                effect if bloom::is_bloom(effect) => bloom::passes(height),
-                effect if blur::is_blur(effect) => blur::passes(height),
-                effect if star::is_star(effect) => star::PASSES,
-                effect if neon::is_neon(effect) => neon::passes(height),
-                effect if fm::is_fm(effect) => fm::PASSES,
-                effect if track::is_track(effect) => track::PASSES,
-                _ => 1,
-            },
-            (What::Step, Some((Step::Effect(effect, Some(_)), _))) if trace::is_trace(*effect) => trace::PASSES,
+            (What::Step, Some((Step::Effect(effect, None, _) | Step::IntoPass(_, _, patch::Way::Chain { effect, .. }), _))) => {
+                match *effect {
+                    effect if bloom::is_bloom(effect) => bloom::passes(height),
+                    effect if blur::is_blur(effect) => blur::passes(height),
+                    effect if star::is_star(effect) => star::PASSES,
+                    effect if neon::is_neon(effect) => neon::passes(height),
+                    effect if fm::is_fm(effect) => fm::PASSES,
+                    effect if track::is_track(effect) => track::PASSES,
+                    _ => 1,
+                }
+            }
+            (What::Step, Some((Step::Effect(effect, Some(_), _), _))) if trace::is_trace(*effect) => trace::PASSES,
             _ => 1,
         };
         self.sims.1.len() + self.passes.iter().map(chain).sum::<usize>()
@@ -141,7 +143,7 @@ pub(crate) fn lay_out(
             passes.push(Pass { what: What::ScaleUp, step: index, layer: of, size: full, into, from, clears: false });
         }
         let size = if scale < 1.0 { scaled(full, scale) } else { full };
-        if let Step::Patch(graph, remembers) = step
+        if let Step::Patch(graph, remembers, _) = step
             && let Some(count) = split(*graph)
         {
             // a node's input is copied into its frames before it draws, its own picture after
@@ -217,7 +219,7 @@ pub(crate) fn lay_out(
             | Step::Image(_)
             | Step::Text(_)
             | Step::Patch(..)
-            | Step::Camera
+            | Step::Camera(..)
             | Step::Object(_)
             | Step::PluginSource(_) => {
                 current = 0;
@@ -267,7 +269,7 @@ mod tests {
 
     fn laid(steps: &[(Step, Option<usize>)], halved: &[usize], split: Option<usize>) -> Vec<Pass> {
         let scale = |step: &Step, _: Option<usize>| match step {
-            Step::Generator(index, _) | Step::Effect(index, _) | Step::IntoPass(_, _, patch::Way::Smaller { generator: index })
+            Step::Generator(index, _) | Step::Effect(index, ..) | Step::IntoPass(_, _, patch::Way::Smaller { generator: index })
                 if halved.contains(index) =>
             {
                 0.5
@@ -285,8 +287,8 @@ mod tests {
         let layer = Some(0);
         let steps = [
             (Step::Generator(7, None), layer),
-            (Step::Effect(7, None), layer),
-            (Step::Effect(1, None), layer),
+            (Step::Effect(7, None, None), layer),
+            (Step::Effect(1, None, None), layer),
             (Step::Composite(Blend::Normal, Base::Comp), layer),
         ];
         let passes = laid(&steps, &[7], None);
@@ -311,7 +313,7 @@ mod tests {
     #[test]
     fn the_background_and_a_patch_s_passes_are_passes_of_the_plan() {
         assert_eq!(laid(&[], &[], None).iter().map(|pass| pass.what).collect::<Vec<_>>(), [What::Background]);
-        let steps = [(Step::Patch(1, Vec::new()), Some(0)), (Step::Composite(Blend::Difference, Base::Comp), Some(0))];
+        let steps = [(Step::Patch(1, Vec::new(), None), Some(0)), (Step::Composite(Blend::Difference, Base::Comp), Some(0))];
         let passes = laid(&steps, &[], Some(2));
         let whats: Vec<_> = passes.iter().map(|pass| pass.what).collect();
         assert_eq!(whats, [What::Background, What::PatchPass(0), What::PatchPass(1), What::Step, What::Step]);
@@ -330,7 +332,7 @@ mod tests {
         let steps = [
             (Step::IntoPass(1, 0, patch::Way::Smaller { generator: 7 }), layer),
             (Step::IntoPass(1, 1, patch::Way::Chain { effect: 3, input: patch::Drawn::Pass(0) }), layer),
-            (Step::Patch(1, Vec::new()), layer),
+            (Step::Patch(1, Vec::new(), None), layer),
             (Step::Composite(Blend::Normal, Base::Comp), layer),
         ];
         let passes = laid(&steps, &[7], Some(3));

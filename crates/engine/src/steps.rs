@@ -10,8 +10,9 @@ use super::*;
 pub(crate) enum Step {
     /// A generator, with the frames it keeps if it reads its own last one (`GeneratorDef::memory`).
     Generator(usize, Option<FramesKey>),
-    /// A patch, with what its nodes that keep frames copy into them this render (empty in pictures, as one shader).
-    Patch(u64, Vec<PatchRemember>),
+    /// A patch, with what its nodes that keep frames copy into them this render (empty in pictures, as one shader),
+    /// and the camera its Camera node shows (None: the one Settings chose).
+    Patch(u64, Vec<PatchRemember>, Option<String>),
     /// A source step (an image, a clear for nothing to show) drawn into a layer of the next patch's media
     /// (`Patch::media_layers`) instead of the layer so far.
     IntoMedia(Box<Step>, usize),
@@ -22,11 +23,14 @@ pub(crate) enum Step {
     /// A still picture, by its file's path (`Engine::stills`).
     Image(String),
     Text(TextKey),
-    Camera,
+    /// A clip playing from outside the app, drawn by the camera's pipeline from its feed's texture, of
+    /// its camera or Kinect (None: the default).
+    Camera(crate::Feed, Option<String>),
     /// A 3D clip: the picture its mesh pass drew this frame, by the pass's place (`three/draw.rs`).
     Object(usize),
-    /// An effect, with the frames it keeps if it reads earlier ones.
-    Effect(usize, Option<FramesKey>),
+    /// An effect, with the frames it keeps if it reads earlier ones, and the Kinect it reads the depth of
+    /// (`EffectDef::reads_depth`; None: the first).
+    Effect(usize, Option<FramesKey>, Option<String>),
     /// A run of point-wise effects drawn as one pass (`fused.rs`): its pipeline's key and the effects, in order.
     Fused(u64, Vec<usize>),
     /// An FFGL effect, drawn by its helper (`plugins.rs`).
@@ -66,9 +70,9 @@ impl Step {
             Step::Video((layer, _, _, _)) => format!("Video, layer {}", layer + 1),
             Step::Image(_) => "Image".into(),
             Step::Text(_) => "Text".into(),
-            Step::Camera => "Camera".into(),
+            Step::Camera(feed, _) => feed.name().into(),
             Step::Object(_) => "3D".into(),
-            Step::Effect(index, _) => EFFECTS[*index].name.to_string(),
+            Step::Effect(index, ..) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
             Step::Plugin(_) => "FFGL plugin".into(),
             Step::PluginSource(_) => "FFGL source".into(),
@@ -144,7 +148,7 @@ pub(crate) struct PatchRemember {
 /// The values a clip's gliding parameters (`GeneratorDef::glides`, `EffectDef::glides`) last went to
 /// the shader with, and the `Signals::seconds` of then.
 pub(crate) struct Glide {
-    pub(crate) values: [f32; 12],
+    pub(crate) values: [f32; MOST_VALUES],
     pub(crate) seconds: f32,
 }
 
@@ -153,7 +157,7 @@ pub(crate) struct Glide {
 /// whatever moved it (a slider that snaps, a key, the Agent). A modulated one does not glide: its
 /// shader already morphs along a smooth modulation, and a square LFO's beat-synced flip stays sharp. A new glide, or a clock that went back
 /// or skipped over a second (a pause, a clip not drawn for a while), starts at the value.
-pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; 12], glides: impl Fn(usize) -> bool, seconds: f32) {
+pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; MOST_VALUES], glides: impl Fn(usize) -> bool, seconds: f32) {
     let last = glide.get_or_insert(Glide { values: *all, seconds });
     let dt = seconds - last.seconds;
     let ease = if (0.0..=1.0).contains(&dt) { 1.0 - (-dt / 0.1).exp() } else { 1.0 };
@@ -167,7 +171,7 @@ pub(crate) fn glide(glide: &mut Option<Glide>, all: &mut [f32; 12], glides: impl
 /// Put each gliding parameter (by position) on its nearest step, as the WGSL rounded it before it
 /// morphed: a MIDI knob, the Agent, Dice or an old show can leave one between steps, which would
 /// otherwise rest as a half-morph the value box does not name. Morphs happen only on the way.
-pub(crate) fn on_steps(all: &mut [f32; 12], gliding: impl Fn(usize) -> bool, reading: impl Fn(usize) -> Reading) {
+pub(crate) fn on_steps(all: &mut [f32; MOST_VALUES], gliding: impl Fn(usize) -> bool, reading: impl Fn(usize) -> Reading) {
     for (index, value) in all.iter_mut().enumerate().filter(|(index, _)| gliding(*index)) {
         *value = reading(index).snap(*value);
     }
@@ -251,10 +255,21 @@ impl Engine {
                 .p([param(0), param(2), param(3), text.scrolled(signals.beat)])
                 .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
             self.step(Step::Text(key), values);
-        } else if clip.feed == Some(crate::Feed::Camera) {
-            self.update_camera();
-            let param = |i: usize| clip.params.get(i).map_or(CAMERA_PARAMS[i].1, |param| param.at(signals));
-            self.step(Step::Camera, self.frame.p([param(0), param(1), 0.0, 0.0]));
+        } else if let Some(feed) = clip.feed {
+            let defaults = feed.params();
+            // up to 9: a depth picture's band (`DEPTH_FRAGMENT`) sits past its own values
+            let params: Vec<f32> = (0..defaults.len().max(9))
+                .map(|i| clip.params.get(i).map_or(defaults.get(i).map_or(0.0, |d| d.1), |param| param.at(signals)))
+                .collect();
+            // only a layer's draw chooses the depth camera's mode: a Narrow clip's thumbnail must not switch the stream
+            let mode = self.drawing_for.and_then(|_| crate::depth::mode_asked(feed, &params));
+            self.update_feed(feed, mode, clip.device.as_deref());
+            if feed == crate::Feed::Depth && params[crate::depth::DEPTH_PEOPLE] >= 0.5 {
+                crate::depth::want_people(clip.device.as_deref());
+            }
+            // the depth's Colour, View and People in `u.q[0]`, the band in `u.q[1]` and its tint in `u.own[0]`
+            let values = self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..9]).own(&clip.colours, signals);
+            self.step(Step::Camera(feed, clip.device.clone()), values);
         } else if let Some(patch) = &clip.patch {
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
@@ -265,8 +280,9 @@ impl Engine {
             if remember {
                 graph = self.patch_keeping_frames(slot, graph);
             }
-            if patch.nodes.iter().any(|node| node.kind == crate::CAMERA_NODE) {
-                self.update_camera();
+            let camera = patch.nodes.iter().find(|node| node.kind == crate::CAMERA_NODE).map(|node| node.device.clone());
+            if let Some(camera) = &camera {
+                self.update_feed(crate::Feed::Camera, None, camera.as_deref());
             }
             if remember {
                 // a Video node follows the clip's own play state: its launch, hold and retrigger
@@ -279,7 +295,7 @@ impl Engine {
             if remember {
                 self.patch_way_steps(graph, patch, values, signals);
             }
-            self.step(Step::Patch(graph, remembers), values);
+            self.step(Step::Patch(graph, remembers, camera.flatten()), values);
         } else if let Some((_, file)) = ffgl::parse(&clip.generator) {
             // planned from the first frame, so its helper gets frames to answer; an engine that leaves plugins
             // out (the looks, the 3D view) has nothing to draw for it
@@ -298,8 +314,8 @@ impl Engine {
             {
                 return false;
             }
-            // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`
-            let mut all = [0.0; 12];
+            // the first four go in `u.p`, the rest in `u.q[0]` to `u.q[2]` (`Values::params`)
+            let mut all = [0.0; MOST_VALUES];
             for (slot, (_, default)) in all.iter_mut().zip(GENERATORS[generator].params) {
                 *slot = *default;
             }
@@ -321,7 +337,14 @@ impl Engine {
                 // pictures simulate too: the state is a texture of its own, not a cell of the atlas
                 // turned first: a particle generator's dots pass may turn too (Scope)
                 let values = values.turned(self.turn(generator, slot, &all, signals));
-                self.queue_sim(key, values, &all, remember);
+                let kinect = GENERATORS[generator].reads_depth().then(|| clip.device.clone()).flatten();
+                if GENERATORS[generator].reads_depth() {
+                    self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
+                }
+                if GENERATORS[generator].people_value().is_some_and(|at| all[at] >= 0.5) {
+                    crate::depth::want_people(kinect.as_deref());
+                }
+                self.queue_sim(key, values, &all, remember, kinect);
                 self.step(Step::Generator(generator, Some(key)), values);
             } else if GENERATORS[generator].memory() && remember {
                 // without `remember` (a picture) its frames are `render_pictures`'s to set
@@ -371,13 +394,20 @@ impl Engine {
         if !self.pipelines.ready(Key::Effect(index)) {
             return;
         }
-        // the first four go in `u.p`, up to eight more in `u.q[0]` and `u.q[1]`, as a generator's
-        let mut all = [0.0; 12];
+        let kinect = EFFECTS[index].reads_depth().then(|| effect.device.clone()).flatten();
+        if EFFECTS[index].reads_depth() {
+            self.update_feed(crate::Feed::Depth, None, kinect.as_deref());
+        }
+        // as a generator's (`Values::params`)
+        let mut all = [0.0; MOST_VALUES];
         for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[index].params) {
             *slot = *default;
         }
         for (slot, param) in all.iter_mut().zip(&effect.params) {
             *slot = param.at(signals);
+        }
+        if EFFECTS[index].people_value().is_some_and(|at| all[at] >= 0.5) {
+            crate::depth::want_people(kinect.as_deref());
         }
         let modulated = |at: usize| effect.params.get(at).is_some_and(|param| param.modulation.is_some());
         let gliding = |at: usize| EFFECTS[index].glides(at) && !modulated(at);
@@ -391,12 +421,12 @@ impl Engine {
             let key = (chain, place, index);
             self.carry_into_fade(key);
             let values = self.trace_values(key, values, &all);
-            self.step(Step::Effect(index, Some(key)), values);
+            self.step(Step::Effect(index, Some(key), kinect), values);
             return;
         }
         // without `at` (a picture) a motion effect's frames are `render_pictures`'s to set
         let Some((chain, place)) = at.filter(|_| memory != Memory::None) else {
-            self.step(Step::Effect(index, None), values);
+            self.step(Step::Effect(index, None, kinect), values);
             return;
         };
         let key = (chain, place, index);
@@ -411,9 +441,9 @@ impl Engine {
         // the output after, so `prev` is the effect's own last frame
         if memory == Memory::Input {
             self.step(Step::Remember(key, next), self.frame);
-            self.step(Step::Effect(index, Some(key)), values.frames((kept + 1).min(count), next));
+            self.step(Step::Effect(index, Some(key), kinect), values.frames((kept + 1).min(count), next));
         } else {
-            self.step(Step::Effect(index, Some(key)), values.frames(kept, newest));
+            self.step(Step::Effect(index, Some(key), kinect), values.frames(kept, newest));
             self.step(Step::Remember(key, next), self.frame);
         }
     }
@@ -527,7 +557,7 @@ impl Engine {
             let Some(node) = patch.node(way.node) else { continue };
             let values = match way.way {
                 patch::Way::Chain { effect, .. } if node.kind == EFFECTS[effect].name => {
-                    let mut all = [0.0; 12];
+                    let mut all = [0.0; MOST_VALUES];
                     for (slot, (_, default)) in all.iter_mut().zip(EFFECTS[effect].params) {
                         *slot = *default;
                     }
@@ -591,7 +621,7 @@ impl Engine {
     }
 
     /// `glide` the parameters of the clip or effect at `key`; nothing is kept for one without gliding ones.
-    pub(crate) fn glide(&mut self, key: FramesKey, all: &mut [f32; 12], glides: impl Fn(usize) -> bool, seconds: f32) {
+    pub(crate) fn glide(&mut self, key: FramesKey, all: &mut [f32; MOST_VALUES], glides: impl Fn(usize) -> bool, seconds: f32) {
         if !(0..12).any(&glides) {
             return;
         }

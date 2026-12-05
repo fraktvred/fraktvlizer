@@ -47,7 +47,7 @@ pub(crate) fn nudge(effect: &mut Effect, name: &str, by: f32) -> Option<f32> {
 /// tiles' bloom and glow); Bloom comes in only as a brighter effect an Effects tile picks. A tone
 /// job taken by Invert or HDR boost is left alone. None at 0, and where nothing could move further.
 pub(crate) fn lighten(clip: &mut Clip, light: f32, rng: &mut Rng) -> Option<String> {
-    let def = generator(clip)?;
+    let def = varies(clip)?;
     let lifted = floor_gains(clip);
     if light == 0.0 {
         return lifted.then(|| "Brighter".into());
@@ -216,6 +216,12 @@ pub(crate) const LOOKS: &[(&str, f32, f32)] = &[
     ("Drift", 0.478, 0.478),
     ("Gears", 0.069, 0.069),
     ("Clovers", 0.077, 0.048),
+    // black without a Kinect, as the measuring runs; Jam never offers it (`GeneratorDef::reads_depth`)
+    ("Depth dust", 0.0, 0.0),
+    ("Depth coral", 0.0, 0.0),
+    ("Depth trails", 0.0, 0.0),
+    ("Depth streaks", 0.0, 0.0),
+    ("Depth chrome", 0.0, 0.0),
 ];
 
 /// Every generator's fine detail and motion at its defaults, as Jam's tiles are measured
@@ -310,6 +316,11 @@ pub(crate) const BUSY: &[(&str, f32, f32)] = &[
     ("Drift", 0.187, 0.000),
     ("Gears", 0.208, 0.030),
     ("Clovers", 0.029, 0.005),
+    ("Depth dust", 0.0, 0.0),
+    ("Depth coral", 0.0, 0.0),
+    ("Depth trails", 0.0, 0.0),
+    ("Depth streaks", 0.0, 0.0),
+    ("Depth chrome", 0.0, 0.0),
 ];
 
 /// How busy a generator is next to the others, 0 (the calmest) to 1: the mean of its rank by

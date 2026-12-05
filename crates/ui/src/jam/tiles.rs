@@ -102,7 +102,7 @@ impl App {
         if let Some((_, clip)) = self.jam.played.iter().find(|(layer, _)| Some(*layer) == id) {
             return (clip.clone(), "the last look Jam played on it");
         }
-        if let Some(favourite) = self.favourites.iter().rev().find(|favourite| generator(&favourite.clip).is_some()) {
+        if let Some(favourite) = self.favourites.iter().rev().find(|favourite| varies(&favourite.clip).is_some()) {
             return (Clip { name: None, ..favourite.clip.clone() }, "your newest favourite");
         }
         let armed = GENERATORS.get(self.armed).filter(|armed| !PLAIN.contains(&armed.name));
@@ -343,7 +343,7 @@ impl App {
                 }
                 self.jam.held.retain(|(held, _)| *held != tile);
                 let room = self.jam_room(show);
-                self.jam.turn(self.taste.profile.homes(), room);
+                self.jam.turn(self.taste.profile.homes(), room, show);
                 self.jam.rerolled = None;
                 // what the next tiles start from if the layer plays nothing Jam can vary from now on
                 if let (Some(layer), Some(worked)) = (show.layers.get(self.selected), base(show, self.selected).cloned().or(before)) {
@@ -684,7 +684,7 @@ impl App {
             Some((_, bump, avoid)) => (*bump, avoid.clone()),
             None => (0.0, Vec::new()),
         };
-        self.jam.turn(self.taste.profile.homes(), self.jam_room(show));
+        self.jam.turn(self.taste.profile.homes(), self.jam_room(show), show);
         let dropped = self.jam_drop_queued();
         for name in brought(&base, &turned_down) {
             avoid.retain(|had| *had != name);
@@ -791,13 +791,13 @@ impl App {
 
     /// Classic to Jam: put the clip Jam plays on its layer, so what it jams on is never a guess
     /// (user, 2026-11-23). The picked clip where Jam can vary it; under a picked clip it can't (an
-    /// effect clip, a video…), which plays on, the nearest layer below playing a look it can vary;
+    /// effect clip, a patch…), which plays on, the nearest layer below playing a look it can vary;
     /// else a generator clip the selected layer plays; else the deck's newest Jam clip; else a new
     /// Jam clip of `jam_base`'s look on the selected layer.
     fn jam_enter(&mut self, show: &mut Show) {
         let picked = self.clip_picked.and_then(|at| Some((at, clips::clip(show, at)?)));
         let at = match picked {
-            Some((at, clip)) if generator(clip).is_some() => Some(at),
+            Some((at, clip)) if varies(clip).is_some() => Some(at),
             Some(((layer, _), _)) => {
                 if let Some(below) = (0..layer).rev().find(|&below| base(show, below).is_some()) {
                     (self.selected, self.inspect) = (below, crate::view::Inspect::Layer);

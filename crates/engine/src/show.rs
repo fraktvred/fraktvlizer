@@ -621,6 +621,10 @@ pub struct Effect {
     /// colour sliders choose from; empty keeps the built-in one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colours: Vec<crate::Colour>,
+    /// The Kinect, by serial number, an effect reading the depth draws from (`EffectDef::reads_depth`); None
+    /// is the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 fn on() -> bool {
@@ -643,6 +647,7 @@ impl Effect {
             params: def.params.iter().map(|(_, default)| Param::new(*default)).collect(),
             enabled: true,
             colours: Vec::new(),
+            device: None,
         })
     }
 
@@ -813,6 +818,10 @@ pub struct Clip {
     /// parameters are `CAMERA_PARAMS`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed: Option<crate::Feed>,
+    /// The camera (by name, as `cameras` lists it) or Kinect (by serial number, `kinects`) the feed
+    /// comes from; None is the one chosen in Settings, or the first Kinect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// Its own colours (RGB 0..1, the first `OWN_COLOURS`) in place of the built-in palette its
     /// colour sliders choose from; empty keeps the built-in one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -878,6 +887,7 @@ impl Clip {
             transport: crate::Transport::default(),
             text: None,
             feed: None,
+            device: None,
             colours: Vec::new(),
             object: None,
         }
@@ -915,6 +925,26 @@ impl Clip {
             feed: Some(crate::Feed::Camera),
             params: crate::CAMERA_PARAMS.iter().map(|(_, default)| Param::new(*default)).collect(),
             ..Clip::new("Camera")
+        }
+    }
+
+    /// A clip playing an Azure Kinect's depth, filling the composition, mirrored as the camera.
+    pub fn depth() -> Clip {
+        Clip {
+            feed: Some(crate::Feed::Depth),
+            generator: "Depth".into(),
+            params: crate::DEPTH_PARAMS.iter().map(|(_, default)| Param::new(*default)).collect(),
+            ..Clip::camera()
+        }
+    }
+
+    /// A clip playing an Azure Kinect's infrared picture, as `depth`.
+    pub fn infrared() -> Clip {
+        Clip {
+            feed: Some(crate::Feed::Infrared),
+            generator: "Infrared".into(),
+            params: crate::INFRARED_PARAMS.iter().map(|(_, default)| Param::new(*default)).collect(),
+            ..Clip::camera()
         }
     }
 

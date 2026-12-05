@@ -86,6 +86,7 @@ mod with_a_plugin {
             params: vec![Param::new(0.75), Param::new(0.5), Param::new(0.5)],
             enabled: true,
             colours: Vec::new(),
+            device: None,
         };
         let show = |effects: Vec<Effect>| {
             let mut clip = Clip::new("Solid");

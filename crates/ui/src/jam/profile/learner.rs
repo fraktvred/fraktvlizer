@@ -70,6 +70,9 @@ pub struct Learner {
     /// When this run of the app started (its `Start` line), which tells its votes from another
     /// run's on the same seed: seeds begin again at each start.
     pub(super) began: u64,
+    /// The rounds around a live camera, Kinect or file look, by seed: nothing done with them teaches
+    /// (`untaught`).
+    pub(super) media_rounds: Vec<u64>,
 }
 
 /// The key of a vote's choice: the run, the round's tile and the look voted on.
@@ -311,8 +314,47 @@ impl Learner {
         }
     }
 
+    /// Whether `event` is about a camera, Kinect or file look, which is logged but not learnt from (user,
+    /// 2026-12-04: until a night shows what such picks are worth): a round around one and all done in it,
+    /// and a pick, vote, skip or retag of such a tile in a generator's round, whose other tiles still teach
+    /// (`Round`'s media tiles carry no features). Worked out from the logged looks, so the profile made
+    /// again from the log skips the same lines. A pick of one leaves no last pick, so a Keep, a rating or a
+    /// Back after it teaches nothing either.
+    fn untaught(&mut self, event: &Event) -> bool {
+        let media = |clip: Option<&Clip>| clip.is_some_and(plays_media);
+        let shown = |seed: &u64| self.media_rounds.contains(seed);
+        let tile_media = |seed: &u64, tile: &usize| {
+            self.rounds.get(seed).and_then(|round| round.clips.get(*tile)).is_some_and(|clip| media(clip.as_ref()))
+        };
+        match event {
+            Event::Round { seed, look, .. } => {
+                let untaught = media(look.as_deref());
+                if untaught {
+                    self.media_rounds.push(*seed);
+                }
+                untaught
+            }
+            Event::Pick { seed, tile, clip, .. } | Event::Auto { seed, tile, clip, .. } => {
+                let untaught = shown(seed) || tile_media(seed, tile) || media(clip.as_deref());
+                if untaught {
+                    (self.last, self.auto, self.rated, self.misfit) = (None, None, 0, None);
+                }
+                untaught
+            }
+            Event::Vote { seed, tile, clip, .. } => shown(seed) || tile_media(seed, tile) || media(clip.as_deref()),
+            Event::Drop { seed, clip, .. } => shown(seed) || media(clip.as_deref()),
+            Event::Skip { seed, tile } | Event::Retag { seed, tile, .. } => shown(seed) || tile_media(seed, tile),
+            Event::Reroll { seed } => shown(seed),
+            Event::Favourite { clip, before, .. } => media(clip.as_deref()) || media(before.as_deref()),
+            _ => false,
+        }
+    }
+
     /// Learn from one line of the log.
     pub fn learn(&mut self, line: &Line) {
+        if self.untaught(&line.event) {
+            return;
+        }
         let of_the_pick = matches!(&line.event, Event::Rate { clip, .. } if self.rates_the_pick(clip.as_deref()));
         let profile = &mut self.profile;
         match &line.event {
@@ -352,7 +394,11 @@ impl Learner {
                 let vibes = tiles.iter().map(|tile| Vibe::ALL.into_iter().find(|vibe| vibe.name() == tile.vibe)).collect();
                 // a section the user pinned is the one Autopilot played to, so their picks count for it
                 let section = music.as_ref().and_then(|music| music.pinned.clone().or_else(|| music.section.clone()));
-                let tiles = tiles.iter().map(|tile| of_tile(look.as_ref(), tile, *heat)).collect();
+                // a camera or file tile keeps its place in the eight but teaches nothing, as passed over or picked
+                let of = |tile: &Tile| {
+                    if tile.clip.as_ref().is_some_and(plays_media) { Vec::new() } else { of_tile(look.as_ref(), tile, *heat) }
+                };
+                let tiles = tiles.iter().map(of).collect();
                 self.rounds.insert(*seed, Round { look, heat: *heat, tiles, clips, shapes, section, vibes });
                 return;
             }

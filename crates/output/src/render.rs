@@ -364,6 +364,7 @@ impl Pictures {
         // a 3D clip names its object, which only the show holds
         let objects = [&show.objects[..], &wanted.objects[..]].concat();
         self.thumbnails.set_objects(&objects);
+        self.thumbnails.picture_clock = wanted.video_clock;
         let mut made = Vec::new();
         let batch = self.choose(&show, &wanted, &objects, &mut made);
         let Some(pictures) = self.place(&batch) else { return };

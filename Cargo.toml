@@ -26,3 +26,7 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# the depth decode runs on the CPU every frame: at opt-level 1 it kept three cores busy (2026-12-04)
+[profile.dev.package.kinect]
+opt-level = 3

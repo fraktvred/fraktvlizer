@@ -473,6 +473,9 @@ impl App {
         if prefs.camera != self.prefs.camera {
             engine::choose_camera(prefs.camera.clone());
         }
+        if prefs.people_at_start && !self.prefs.people_at_start {
+            engine::people::load();
+        }
         if prefs.hdr_output != self.prefs.hdr_output
             && let Some(output) = &self.output
         {
@@ -625,7 +628,7 @@ impl App {
         }
     }
 
-    fn look_for_cameras(&mut self) {
+    pub(crate) fn look_for_cameras(&mut self) {
         self.cameras_asked = true;
         let (answer, wake) = (self.cameras.clone(), self.wake.clone());
         let started = std::thread::Builder::new().name("camera list".into()).spawn(move || {

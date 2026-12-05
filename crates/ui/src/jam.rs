@@ -92,9 +92,9 @@ impl Kind {
 
     pub(crate) fn about(self) -> &'static str {
         match self {
-            Kind::Source => "Another generator with the same effects. The corner tile stays in the folder, the edge tile leaves it.",
+            Kind::Source => "Another source, same effects; now and then the show’s camera or a file. The edge tile leaves the folder.",
             Kind::Effects => "Adds an effect, or swaps or drops one of the chain.",
-            Kind::Shape => "Moves the generator’s values: Mutate a little, Dice all the way.",
+            Kind::Shape => "Moves the source’s or the effects’ values: Mutate a little, Dice all the way.",
             Kind::Motion => "Lets the music or an LFO move one value.",
         }
     }
@@ -494,6 +494,9 @@ pub struct Jam {
     /// The last generator look Jam worked from on each layer (by `Layer::id`): where the tiles start
     /// once the layer plays a clip Jam can't vary, such as a picked 3D tile (`App::jam_start`).
     pub played: Vec<(u32, Clip)>,
+    /// The cameras, Kinect feeds and files the show's clips play (`media_in`), which Source tiles may swap
+    /// to: taken with the seed, so a pick landing never changes the eight on offer.
+    pub media: Vec<Clip>,
 }
 
 /// A round as Back or Forward brings it again: the look the tiles were around, their seed, the
@@ -548,6 +551,7 @@ impl Default for Jam {
             rerolled: None,
             strays: Vec::new(),
             played: Vec::new(),
+            media: Vec::new(),
         }
     }
 }
@@ -565,7 +569,21 @@ impl Jam {
         let (bump, avoid) =
             self.strays.iter().find(|(seed, ..)| *seed == self.seed).map_or((0.0, &[][..]), |(_, bump, avoid)| (*bump, &avoid[..]));
         let heat = (heat + bump).min(1.0);
-        variants_in(&self.homes, draw, base, self.seed, heat, colour, light, self.locks, focus, &self.scheme, avoid, &self.room)
+        variants_in(
+            &self.homes,
+            draw,
+            base,
+            self.seed,
+            heat,
+            colour,
+            light,
+            self.locks,
+            focus,
+            &self.scheme,
+            avoid,
+            &self.room,
+            &self.media,
+        )
     }
 
     /// The vote tile `tile` has in the round on offer: 1, -1 or 0 for none.
@@ -593,13 +611,14 @@ impl Jam {
         self.ahead.clear();
     }
 
-    /// A seed no tiles had yet, made with the generators and effects where `homes` puts them and
-    /// what fits in `room`.
-    pub(crate) fn turn(&mut self, homes: Homes, room: Room) {
+    /// A seed no tiles had yet, made with the generators and effects where `homes` puts them, what
+    /// fits in `room` and the media `show` plays.
+    pub(crate) fn turn(&mut self, homes: Homes, room: Room, show: &Show) {
         self.top = self.top.max(self.seed) + 1;
         self.seed = self.top;
         self.homes = homes;
         self.room = room;
+        self.media = media_in(show);
     }
 }
 
@@ -615,6 +634,54 @@ fn generator(clip: &Clip) -> Option<&'static GeneratorDef> {
     crate::plugins::generator(&clip.generator).filter(|_| plain && !clip.fx)
 }
 
+/// What a media look has in place of a generator: no values for Jam to move, so its Shape and
+/// Motion tiles move the chain's (user, 2026-12-04).
+static MEDIA: GeneratorDef = GeneratorDef { name: "", params: &[], look: "", about: "", wgsl: "" };
+
+/// Whether `clip` plays a camera, a Kinect feed, a video, an image or a folder of images: a look Jam
+/// varies though no generator draws it (user, 2026-12-04). Its label is the file's name, so it is
+/// never looked up among the generators.
+pub(crate) fn plays_media(clip: &Clip) -> bool {
+    (clip.feed.is_some() || clip.video.is_some())
+        && clip.patch.is_none()
+        && clip.text.is_none()
+        && clip.shape.is_none()
+        && clip.object.is_none()
+        && !clip.fx
+}
+
+/// What Jam varies `clip` as: its generator, or `MEDIA`; None for a look it can't vary.
+fn varies(clip: &Clip) -> Option<&'static GeneratorDef> {
+    generator(clip).or_else(|| plays_media(clip).then_some(&MEDIA))
+}
+
+/// Whether two looks play the same source: the same generator, or the same feed or file.
+fn same_source(a: &Clip, b: &Clip) -> bool {
+    (&a.generator, &a.video, a.feed, &a.device) == (&b.generator, &b.video, b.feed, &b.device)
+}
+
+/// Each camera, Kinect feed and file the deck shown plays, once, in the deck's order.
+fn media_in(show: &Show) -> Vec<Clip> {
+    let mut media: Vec<Clip> = Vec::new();
+    for clip in show.layers.iter().flat_map(|layer| layer.clips.iter().flatten()).filter(|clip| plays_media(clip)) {
+        if !media.iter().any(|had| same_source(had, clip)) {
+            media.push(clip.clone());
+        }
+    }
+    media
+}
+
+/// `clip` playing `from`'s source with its own chain: the feed or file, its values and how it moves through
+/// it. Values are kept by position, so none go along from the source before.
+fn take_source(clip: &mut Clip, from: &Clip) {
+    clip.generator = from.generator.clone();
+    clip.video = from.video.clone();
+    clip.feed = from.feed;
+    clip.device = from.device.clone();
+    clip.transport = from.transport.clone();
+    clip.params = from.params.clone();
+}
+
 /// Where Jam starts on a layer with nothing to vary, no favourite to start from and Solid or
 /// Gradient armed (`App::jam_start`).
 pub(crate) const START: &str = "Tunnel";
@@ -623,7 +690,7 @@ pub(crate) const START: &str = "Tunnel";
 pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
     let mut names = Vec::new();
     for clip in tiles.iter().map(|tile| &tile.clip) {
-        let source = crate::plugins::generator(&clip.generator).filter(|_| clip.generator != base.generator).map(|def| def.name);
+        let source = generator(clip).filter(|_| clip.generator != base.generator).map(|def| def.name);
         let effects = (clip.effects.iter()).filter(|effect| base.effects.iter().all(|had| had.kind != effect.kind)).filter_map(|effect| {
             let plugin = || engine::ffgl::parse(&effect.kind).map(|_| crate::plugins::interned(&effect.kind));
             EFFECTS.iter().find(|def| def.name == effect.kind).map(|def| def.name).or_else(plugin)
@@ -637,9 +704,9 @@ pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
     names
 }
 
-/// The look Jam works from: the generator clip the layer plays, if it plays one.
+/// The look Jam works from: the generator or media clip the layer plays, if it plays one.
 pub fn base(show: &Show, layer: usize) -> Option<&Clip> {
-    show.layers.get(layer)?.live().filter(|clip| generator(clip).is_some())
+    show.layers.get(layer)?.live().filter(|clip| varies(clip).is_some())
 }
 
 fn folder(name: &str) -> Option<usize> {
@@ -694,7 +761,7 @@ pub fn dropped(look: &Clip, drag: &Drag) -> Option<(Clip, String)> {
 /// the same seed: other tiles of the same kinds and vibes, for the profile to choose among (0 is these).
 #[cfg(test)]
 pub fn variants(base: &Clip, seed: u64, heat: f32, colours: f32, light: f32, locks: [bool; 4], focus: Option<Vibe>) -> Vec<Variant> {
-    variants_in(&Homes::default(), 0, base, seed, heat, colours, light, locks, focus, &[], &[], &Room::default())
+    variants_in(&Homes::default(), 0, base, seed, heat, colours, light, locks, focus, &[], &[], &Room::default(), &[])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -711,6 +778,7 @@ pub fn variants_in(
     scheme: &[scheme::Rgb],
     avoid: &[&'static str],
     room: &Room,
+    media: &[Clip],
 ) -> Vec<Variant> {
     let free: Vec<Kind> = Kind::ALL.into_iter().zip(locks).filter(|(_, locked)| !locked).map(|(kind, _)| kind).collect();
     let free = if free.is_empty() { Kind::ALL.to_vec() } else { free };
@@ -721,6 +789,9 @@ pub fn variants_in(
     let mood = Mood { scheme: !scheme.is_empty() && colours >= scheme::SCHEME_WINS, ..Mood::new(light, colours, &base.generator) };
     // what the tiles before offered, so the next brings something else, and what a Reroll run turned down
     let mut used: Vec<&'static str> = avoid.to_vec();
+    // a camera or a file is left only by a Source tile, never as another kind's extra change, or most of the
+    // eight swapped it away (2026-12-04: 167 of 312 tiles)
+    let also_swaps = !plays_media(base);
     (TILES.iter().enumerate())
         .map(|(tile, (kind, bold))| {
             let vibe = vibes[tile];
@@ -739,32 +810,37 @@ pub fn variants_in(
             // the mood brings other sources in other kinds' tiles too (Light: brighter or darker looks than the live
             // one), on numbers of its own so that the mood at 0 leaves every tile as it was
             let mut swap = Rng(rng.0 ^ 0x6a09_e667_f3bc_c909);
-            let gives_way = kind != Kind::Source && free.contains(&Kind::Source) && swap.next() < mood.gives_way(&base.generator);
+            let gives_way =
+                kind != Kind::Source && also_swaps && free.contains(&Kind::Source) && swap.next() < mood.gives_way(&base.generator);
             let swapped = gives_way
-                .then(|| change(&mut clip, Kind::Source, swap.next() < 0.5, vibe, heat, strict, mood, homes, room, &mut used, &mut swap))
+                .then(|| {
+                    change(&mut clip, Kind::Source, swap.next() < 0.5, vibe, heat, strict, mood, homes, room, media, &mut used, &mut swap)
+                })
                 .flatten();
             // a kind with nothing left to change (nothing strong to reshape, every value moving) hands the tile to
             // another free kind, a new effect first, then the one that always has something
-            let mut label = change(&mut clip, kind, bold, vibe, heat, strict, mood, homes, room, &mut used, &mut rng);
+            let mut label = change(&mut clip, kind, bold, vibe, heat, strict, mood, homes, room, media, &mut used, &mut rng);
             for instead in [Kind::Effects, Kind::Source].into_iter().filter(|other| *other != kind && free.contains(other)) {
                 if label.is_none() {
-                    label = change(&mut clip, instead, bold, vibe, heat, strict, mood, homes, room, &mut used, &mut rng);
+                    label = change(&mut clip, instead, bold, vibe, heat, strict, mood, homes, room, media, &mut used, &mut rng);
                 }
             }
             let mut label =
-                label.or_else(|| change(&mut clip, Kind::Shape, true, vibe, heat, strict, mood, homes, room, &mut used, &mut rng));
+                label.or_else(|| change(&mut clip, Kind::Shape, true, vibe, heat, strict, mood, homes, room, media, &mut used, &mut rng));
             let short = label.clone().or(swapped.clone());
             if let Some(swapped) = swapped {
                 label = Some(label.map_or(swapped.clone(), |own| format!("{own}; {swapped}")));
             }
             // hotter tiles change more kinds besides their own, drawn in a random order
-            let mut others: Vec<Kind> = free.iter().copied().filter(|other| *other != kind).collect();
+            let mut others: Vec<Kind> =
+                free.iter().copied().filter(|other| *other != kind && (also_swaps || *other != Kind::Source)).collect();
             for at in (1..others.len()).rev() {
                 others.swap(at, ((rng.next() * (at + 1) as f32) as usize).min(at));
             }
             let more = MORE_CHANGES.iter().filter(|from| heat >= **from).count();
             for second in others.into_iter().take(more) {
-                if let Some(more) = change(&mut clip, second, rng.next() < 0.5, vibe, heat, strict, mood, homes, room, &mut used, &mut rng)
+                if let Some(more) =
+                    change(&mut clip, second, rng.next() < 0.5, vibe, heat, strict, mood, homes, room, media, &mut used, &mut rng)
                 {
                     label = Some(label.map_or(more.clone(), |first| format!("{first}; {more}")));
                 }
@@ -793,7 +869,7 @@ pub fn variants_in(
             // a tile that kept the live source gets its tone moved, on numbers of its own; one with another source
             // has its light in that source's look
             let mut lit = Rng(rng.0 ^ 0x2127_599b_f432_5c37);
-            let kept = clip.generator == base.generator;
+            let kept = same_source(&clip, base);
             if let Some(way) = lighten(&mut clip, if kept { light } else { 0.0 }, &mut lit) {
                 label = Some(label.map_or(way.clone(), |changed| format!("{changed}; {way}")));
             }
@@ -818,7 +894,10 @@ pub fn land(show: &mut Show, layer: usize, clip: Clip, now: &Signals) -> Result<
         // replaced in place, it stays the Jam clip it was ("Jam 2" stays "Jam 2")
         clip.name = lane.clips[column].as_ref().and_then(|old| old.name.clone());
         // the same slot goes on playing, which `clips::start_fades` takes for no change: the transition starts here
-        let transition = lane.transition_to(Some(&clip));
+        let mut transition = lane.transition_to(Some(&clip));
+        if lane.clips[column].as_ref().is_some_and(|old| carries_on(old, &clip)) {
+            transition = clips::without_difference(transition);
+        }
         let old = lane.clips[column].replace(clip);
         // picked again while a transition still runs: it goes on from the picture as it is, not from where it was headed
         let running = lane.fade.take();
@@ -846,6 +925,12 @@ pub(crate) fn without_strobe(clip: &mut Clip) -> bool {
 
 fn is_jam(clip: &Clip) -> bool {
     jam_number(clip).is_some()
+}
+
+/// Whether Jam clip `is`, coming in over `was`, plays on from the same camera or the same place in
+/// the same file (user, 2026-12-04: a pick that keeps the video carries on, it never starts it again).
+pub(crate) fn carries_on(was: &Clip, is: &Clip) -> bool {
+    is_jam(is) && plays_media(is) && same_source(was, is)
 }
 
 /// Which Jam clip `clip` is: "Jam" the first, "Jam 2" the second and so on (user, 2026-11-23:

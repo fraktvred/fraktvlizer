@@ -114,7 +114,8 @@ fn kind_icon(object: &Object) -> crate::icons::Icon {
         | engine::Body::File(_)
         | engine::Body::Model(_)
         | engine::Body::Crazy { .. }
-        | engine::Body::Generative { .. } => crate::icons::Icon::Cube,
+        | engine::Body::Generative { .. }
+        | engine::Body::DepthCamera => crate::icons::Icon::Cube,
     }
 }
 
@@ -127,6 +128,7 @@ fn short_kind(object: &Object) -> String {
         engine::Body::Shape(_) => "common shape".into(),
         engine::Body::Crazy { .. } => "abstract shape".into(),
         engine::Body::Generative { .. } => "generative".into(),
+        engine::Body::DepthCamera => "live".into(),
         engine::Body::Text { .. } => "3D text".into(),
         engine::Body::Model(_) => "object".into(),
         engine::Body::File(path) | engine::Body::Svg { path, .. } => {
@@ -141,6 +143,7 @@ fn kind(object: &Object) -> String {
         engine::Body::Shape(shape) => format!("{shape}, common shape"),
         engine::Body::Crazy { name, .. } => format!("{name}, abstract shape"),
         engine::Body::Generative { name, .. } => format!("{name}, generative"),
+        engine::Body::DepthCamera => "An Azure Kinect's depth, live".into(),
         engine::Body::Model(name) => format!("{name}, object"),
         engine::Body::File(path) => {
             std::path::Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned())

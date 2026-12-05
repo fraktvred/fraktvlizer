@@ -10,11 +10,13 @@ use egui_kittest::kittest::Queryable;
 mod app;
 mod benchmark_dialog;
 mod capture_tab;
+mod depth_band;
 mod jam;
 mod mappings;
 mod output_tab;
 mod package_dialog;
 mod patch_tab;
+mod people_dialog;
 mod perform;
 mod widgets;
 

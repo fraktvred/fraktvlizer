@@ -180,8 +180,14 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     // generators that keep a state of their own (`GeneratorDef::simulates`, Life's `prev`)
     ("Simulations", Color32::from_rgb(0x9a, 0xd8, 0xe8), &["Brian's Brain", "Flow field", "Fluid", "Life", "Reaction diffusion", "Swarm"]),
     ("Custom", OUT, &["Countdown", "Image", "Patch", "Shader", "Text"]),
-    // what comes in from outside the app; a depth camera's channels join the camera here
+    // what comes in from outside the app
     ("Live", LIVE, &["Camera"]),
+    // what an Azure Kinect sees, the feeds and the generators drawn from them (user, 2026-12-05: a folder of their own)
+    (
+        "Kinect",
+        Color32::from_rgb(0x5c, 0xe0, 0xa8),
+        &["Depth", "Depth chrome", "Depth coral", "Depth dust", "Depth streaks", "Depth trails", "Infrared"],
+    ),
 ];
 /// The browser's folders of effects and their swatches, in the order everywhere (browser, patch
 /// library, Add effect menus); the shape effects are a folder of their own after these.
@@ -275,9 +281,9 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
         ],
     ),
     // made for a live camera (Live › Camera), useful on any picture
-    ("Camera", LIVE, &["Edges", "Movement", "Thermal"]),
+    ("Camera", LIVE, &["Depth lines", "Edges", "Movement", "Thermal"]),
     // the only effects that make a layer see-through (`EffectDef::keys`)
-    ("Key", Color32::from_rgb(0xa0, 0xa8, 0xb8), &["Brightness key", "Chroma key"]),
+    ("Key", Color32::from_rgb(0xa0, 0xa8, 0xb8), &["Brightness key", "Chroma key", "Depth mask"]),
 ];
 /// How far a row inside a folder sits to the right of one outside.
 pub(crate) const IN_FOLDER: f32 = 14.0;

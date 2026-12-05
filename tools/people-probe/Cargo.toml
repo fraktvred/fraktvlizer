@@ -1,0 +1,24 @@
+[package]
+name = "people-probe"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Tries RF-DETR-Seg as a people mask on the Azure Kinect's infrared and on colour pictures, before it goes into the app"
+
+# A workspace of its own: the app's builds and tests never fetch ONNX Runtime for this prototype.
+[workspace]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+kinect = { path = "../../crates/kinect" }
+ort = "=2.0.0-rc.15"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["coreml"] }
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
+
+[profile.dev]
+opt-level = 2

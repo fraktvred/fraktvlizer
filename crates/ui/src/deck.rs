@@ -470,7 +470,9 @@ impl App {
         let (mut spots, mut mapped) = (Vec::new(), None);
         // shortcut: group parameters are not mapping targets (group indices change as groups come and go); give groups ids if that is
         // wanted
-        crate::view::chain(ui, "Group effects", &mut group.effects, &signals, width, None, &mut spots, &mut mapped);
+        let mut band = self.depth_band();
+        crate::view::chain(ui, "Group effects", &mut group.effects, &signals, width, None, &mut spots, &mut mapped, &mut band);
+        self.ask_depth_band(band);
         // in the frame its button was clicked, never later out of the blue
         self.find_plugin(show);
     }
@@ -543,6 +545,7 @@ impl App {
         let background =
             background.map(|channel| crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: None, channel });
         let (mut spots, mut mapped) = (Vec::new(), background);
+        let mut band = self.depth_band();
         crate::view::chain(
             ui,
             "Effects",
@@ -552,7 +555,9 @@ impl App {
             Some(&|effect, param| crate::controls::Target::CompositionEffect { effect, param }),
             &mut spots,
             &mut mapped,
+            &mut band,
         );
+        self.ask_depth_band(band);
         self.find_plugin(show);
         for (rect, target) in spots {
             self.map_spot(ui, rect, target, show);

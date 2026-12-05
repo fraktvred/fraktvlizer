@@ -413,6 +413,38 @@ struct DotV { @builtin(position) pos: vec4f, @location(0) corner: vec2f, @locati
     return vec4f(p.colour * fall * fall * min(3.0 * (1.0 - u.opacity), 1.0), 1.0);
 }";
 
+/// `PARTICLE_DRAW` for a particle generator that says where each dot was (`GeneratorDef::streaks`, its
+/// `particle_from(state, index)`): each dot drawn as a line from there to where it is, so a fast dot leaves an unbroken
+/// line in the trail instead of a row of beads. Round at the dot's end only: the next frame's line starts where this
+/// one ends, and two round ends there doubled up into a bead; one that hardly moved is a round dot.
+pub(crate) const PARTICLE_STREAK_DRAW: &str = "
+struct StreakV {
+    @builtin(position) pos: vec4f, @location(0) corner: vec2f, @location(1) colour: vec3f, @location(2) @interpolate(flat) half: f32
+}
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> StreakV {
+    let size = textureDimensions(hist);
+    let s = textureLoad(hist, vec2u(i % size.x, i / size.x), 0, 0);
+    let d = particle(s, i);
+    // in screen heights, as a dot
+    let a = particle_from(s, i) * vec2f(u.aspect, 1.0);
+    let b = d.at * vec2f(u.aspect, 1.0);
+    let span = length(b - a);
+    let along = select(vec2f(1.0, 0.0), (b - a) / span, span > 1e-6);
+    // half the line's length in dot radii
+    let half = 0.5 * span / max(d.size, 1e-9);
+    var corners = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
+    let c = vec2f(corners[v].x * (half + 1.0), corners[v].y);
+    let at = ((a + b) * 0.5 + (along * c.x + vec2f(-along.y, along.x) * c.y) * d.size) / vec2f(u.aspect, 1.0);
+    return StreakV(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), c, d.colour, half);
+}
+@fragment fn fs(p: StreakV) -> @location(0) vec4f {
+    // cut off where the line starts once it is longer than a dot: the last line's round end covers that
+    let open = p.half > 0.5 && p.corner.x < -p.half;
+    let off = vec2f(max(abs(p.corner.x) - p.half, 0.0), p.corner.y);
+    let fall = select(max(1.0 - dot(off, off), 0.0), 0.0, open);
+    return vec4f(p.colour * fall * fall * min(3.0 * (1.0 - u.opacity), 1.0), 1.0);
+}";
+
 /// `PARTICLE_DRAW`'s trail weight, which a beam (`GeneratorDef::beam`) leaves out: its brightest dot wins.
 pub(crate) const PARTICLE_TRAIL_WEIGHT: &str = " * min(3.0 * (1.0 - u.opacity), 1.0)";
 
@@ -615,25 +647,103 @@ pub(crate) const GLYPHS: &str = "
 @group(2) @binding(1) var glyph_smp: sampler;
 fn text_glyph(px: vec2f) -> f32 { return textureSampleLevel(glyph_tex, glyph_smp, px / vec2f(textureDimensions(glyph_tex)), 0.0).r; }";
 
-/// The camera's newest frame in group 1 (black before the first), and `camera(uv, fill, mirror)`
-/// to place it: Fill crops it to the composition's shape, else it fits with black bars. Read at
-/// level 0, so a patch node may call it anywhere. In every patch's shader, for the Camera node.
-pub(crate) const CAMERA: &str = "
-@group(1) @binding(0) var cam_tex: texture_2d<f32>;
-@group(1) @binding(1) var cam_smp: sampler;
-fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
-    let size = vec2f(textureDimensions(cam_tex));
+/// Where `uv` of the composition falls on a camera's picture of `size`: Fill crops it to the
+/// composition's shape, else it fits with black bars; outside 0..1 where it shows nothing.
+macro_rules! feed_place {
+    () => {
+        "
+fn feed_place(uv: vec2f, size: vec2f, fill: f32, mirror: f32) -> vec2f {
     let wider = size.x / size.y / u.aspect;
     var p = uv - 0.5;
     p.x = select(p.x, -p.x, mirror > 0.5);
-    p = p * select(vec2f(1.0, wider), vec2f(1.0 / wider, 1.0), (wider > 1.0) == (fill > 0.5)) + 0.5;
-    let inside = all(p >= vec2f(0.0)) && all(p <= vec2f(1.0));
-    return select(vec3f(0.0), textureSampleLevel(cam_tex, cam_smp, p, 0.0).rgb, inside);
-}";
+    return p * select(vec2f(1.0, wider), vec2f(1.0 / wider, 1.0), (wider > 1.0) == (fill > 0.5)) + 0.5;
+}
+fn feed_shows(p: vec2f) -> bool { return all(p >= vec2f(0.0)) && all(p <= vec2f(1.0)); }"
+    };
+}
+
+/// The camera's newest frame in group 1 (black before the first), and `camera(uv, fill, mirror)`
+/// to place it (`feed_place`). Read at level 0, so a patch node may call it anywhere. In every
+/// patch's shader, for the Camera node.
+pub(crate) const CAMERA: &str = concat!(
+    feed_place!(),
+    "
+@group(1) @binding(0) var cam_tex: texture_2d<f32>;
+@group(1) @binding(1) var cam_smp: sampler;
+fn camera(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
+    let p = feed_place(uv, vec2f(textureDimensions(cam_tex)), fill, mirror);
+    return select(vec3f(0.0), textureSampleLevel(cam_tex, cam_smp, p, 0.0).rgb, feed_shows(p));
+}"
+);
+
+/// The depth camera's picture (`depth.rs` `packed`) in group 2, for an effect that reads it
+/// (`EffectDef::reads_depth`), and `depth_at(uv, fill, mirror)` placed as a Depth clip with that
+/// Fill and Mirror places it: x the distance as a share of `DEPTH_RANGE_M`, y the share of the
+/// pixels around that were measured (1 inside a silhouette, 0 outside it), z 1 where the people finder
+/// says a person stands (`person_in`; everywhere while it has no mask, so People falls back to Near / Far).
+pub(crate) fn depth_read() -> String {
+    concat!(
+        feed_place!(),
+        "
+@group(2) @binding(0) var depth_tex: texture_2d<f32>;
+@group(2) @binding(1) var depth_smp: sampler;
+fn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec3f {
+    let p = feed_place(uv, vec2f(textureDimensions(depth_tex)), fill, mirror);
+    let c = select(vec4f(0.0), textureSampleLevel(depth_tex, depth_smp, p, 0.0), feed_shows(p));
+    let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
+    return vec3f(depth, c.b, select(0.0, 1.0, person_in(c, depth)));
+}"
+    )
+    .to_string()
+        + &crate::depth::people_wgsl()
+}
+
+/// `depth_read` for a simulation's step (`GeneratorDef::reads_depth`): in group 1, since its state is in group 2.
+pub(crate) fn depth_read_for_steps() -> String {
+    let read = depth_read().replace("@group(2)", "@group(1)");
+    assert_eq!(read.matches("@group(1)").count(), 2, "depth_read's bindings moved");
+    read
+}
+
+/// `depth_at` in a patch, which binds no depth picture: nothing measured, so a Depth mask node passes
+/// its input on (a key effect in a patch draws its `fx` alone).
+pub(crate) const DEPTH_STUB: &str = "\nfn depth_at(uv: vec2f, fill: f32, mirror: f32) -> vec3f { return vec3f(0.0); }";
 
 /// A camera clip: `u.p` is Fill and Mirror (`CAMERA_PARAMS`).
 pub(crate) const CAMERA_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(camera(v.uv, u.p.x, u.p.y), 1.0); }";
+
+/// A depth clip (`depth.rs` `packed`): `u.p` is Fill, Mirror, Near and Far, `u.q[0]` Colour, View
+/// and People (`DEPTH_PARAMS`). Placed as the camera is; grey from Near (white) to Far (black), black where under
+/// half the pixels around have a reading, so a silhouette's edge stays sharp, and with People on black but
+/// for people (`person_in`, with `people_wgsl` beside it). Above Colour 0 the hue runs half round `vivid`
+/// from Near (at Colour) to Far, dimming to a quarter. Reads the picture itself, not through `camera`, for
+/// the people mask in its alpha. Past its own values a band (`u.q[0].w` to `u.q[1].x`, shares of
+/// `DEPTH_RANGE_M`), which only the inspector's Near / Far preview sets (`DepthBand` in the UI): with one,
+/// what lies in it is tinted `u.own[0]` and the rest dimmed, so what a source's Near and Far cut away still shows.
+pub(crate) const DEPTH_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f {
+    let p = feed_place(v.uv, vec2f(textureDimensions(cam_tex)), u.p.x, u.p.y);
+    let c = select(vec4f(0.0), textureSampleLevel(cam_tex, cam_smp, p, 0.0), feed_shows(p));
+    let depth = (c.r + c.g / 255.0) / max(c.b, 1e-4);
+    let near = clamp((u.p.w - depth) / max(u.p.w - u.p.z, 1e-4), 0.0, 1.0);
+    let coloured = vivid(u.q[0].x + 0.5 * (1.0 - near)) * mix(0.25, 1.0, near);
+    let inside = depth >= u.q[0].w && depth <= u.q[1].x;
+    let banded = select(vec3f(near) * 0.3, mix(vec3f(near), u.own[0].rgb, 0.6), inside);
+    let shown = select(select(vec3f(near), coloured, u.q[0].x > 0.005), banded, u.q[1].x > 0.0);
+    let person = u.q[0].z < 0.5 || person_in(c, depth);
+    return vec4f(select(vec3f(0.0), shown, c.b > 0.5 && person), 1.0);
+}";
+
+/// An infrared clip (`depth.rs` `packed_infrared`): `u.p` is Fill, Mirror and Gain
+/// (`INFRARED_PARAMS`). The square root of the infrared against a white level Gain sets, 1 (Gain 0)
+/// down to 1/64 of `INFRARED_RANGE` (Gain 1), so dim rooms read.
+pub(crate) const INFRARED_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f {
+    let c = camera(v.uv, u.p.x, u.p.y);
+    let share = c.r + c.g / 255.0;
+    return vec4f(vec3f(sqrt(clamp(share * exp2(6.0 * u.p.z), 0.0, 1.0))), 1.0);
+}";
 
 /// A text clip: its rasterized lines placed on the composition. `u.p` is size, x, y and how far
 /// a scroll has gone; `u.mode` the `Motion`; `u.opacity` the flash; `u.q[0]` the colour and the

@@ -400,6 +400,9 @@ impl App {
                     if node.kind == engine::OBJECT_NODE {
                         object_block(ui, node, &objects, past_room);
                     }
+                    if node.kind == engine::CAMERA_NODE {
+                        self.device_picker(ui, engine::Feed::Camera, &mut node.device, width);
+                    }
                     let is_ramp = node.kind == engine::RAMP_NODE;
                     if is_ramp {
                         let (act, mapped) = super::ramp::ramp_block(ui, node, &mut self.ramp_stop, &signals, width);

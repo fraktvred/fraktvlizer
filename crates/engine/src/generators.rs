@@ -105,9 +105,46 @@ impl GeneratorDef {
         self.wgsl.contains("fn sim(")
     }
 
+    /// A simulation whose steps read the depth camera (`depth_at`): `depth_read` in group 1, which a simulation's
+    /// step has free; its picture and dots passes get `DEPTH_STUB`.
+    pub fn reads_depth(&self) -> bool {
+        self.wgsl.contains("depth_at(")
+    }
+
+    /// Where its People switch sits among its values, for one that reads the depth: on, the stream runs the people
+    /// finder (`depth::want_people`).
+    pub fn people_value(&self) -> Option<usize> {
+        self.params.iter().position(|(name, _)| *name == "People").filter(|_| self.reads_depth())
+    }
+
     /// A simulation whose state is particles, one a texel, drawn as dots by `particle` (`PARTICLE_DRAW` in the engine).
     pub fn particles(&self) -> bool {
         self.wgsl.contains("fn particle(")
+    }
+
+    /// A particle generator whose dots are drawn as lines from where `particle_from` says each was
+    /// (`PARTICLE_STREAK_DRAW` in the engine), so a fast dot leaves an unbroken line (Depth streaks).
+    pub fn streaks(&self) -> bool {
+        self.wgsl.contains("fn particle_from(")
+    }
+
+    /// The height of a simulation's state that is no particles: `SIM_HEIGHT`, but twice that for Depth coral, whose
+    /// Grain goes finer than the others' patterns (user, 2026-12-04: too blotchy, no room for detail). Heavier.
+    pub(crate) fn sim_height(&self) -> u32 {
+        match self.name {
+            "Depth coral" => crate::frames::SIM_HEIGHT * 2,
+            _ => crate::frames::SIM_HEIGHT,
+        }
+    }
+
+    /// A particle generator's state, one particle a texel: Depth dust's is twice `PARTICLE_STATE` each way, of which
+    /// its Density puts a share in play (`in_play` in its WGSL), so Density can be played without a new state, which
+    /// would start every dot afresh (user, 2026-12-04: playable).
+    pub(crate) fn particle_state(&self) -> (u32, u32) {
+        match self.name {
+            "Depth dust" => (crate::frames::PARTICLE_STATE.0 * 2, crate::frames::PARTICLE_STATE.1 * 2),
+            _ => crate::frames::PARTICLE_STATE,
+        }
     }
 
     /// Passes in one step of a simulation, each told its place in `u.last.w`: a fluid's step is an
@@ -135,6 +172,8 @@ impl GeneratorDef {
             "Swarm" => 0.08,
             // a tube's phosphor: 1.4 * Trail² seconds
             "Scope" => 1.4 * params[4] * params[4],
+            // Trail: 0.2 to 4 seconds
+            "Depth streaks" => 0.2 + 3.8 * params[2],
             _ => 0.0,
         }
     }
@@ -145,8 +184,10 @@ impl GeneratorDef {
         match self.name {
             // Speed: 120 + 840 * p.y steps a second
             "Reaction diffusion" => 120.0 + 840.0 * params[1],
+            // Speed: 120 + 840 * p.w steps a second
+            "Depth coral" => 120.0 + 840.0 * params[3],
             // dt = 1.0 / 60.0
-            "Flow field" | "Swarm" | "Fluid" => 60.0,
+            "Flow field" | "Swarm" | "Fluid" | "Depth trails" => 60.0,
             // its state is unused (every dot is a function of its number and the clock)
             "Scope" => 1.0,
             _ => 60.0,
@@ -171,6 +212,8 @@ impl GeneratorDef {
             }
             // turn_so_far(u.p.z * 0.45)
             "Scope" => Some(params[2] * 0.45),
+            // Spin: u.q[0].x * 1.6 radians a beat
+            "Depth chrome" => Some(params[4] * 1.6),
             _ => None,
         }
     }
@@ -211,6 +254,20 @@ impl GeneratorDef {
     /// whole (quoted beside it): change one, change both.
     pub fn reading(&self, index: usize) -> Reading {
         let steps = match (self.name, index) {
+            // as the Depth mask's: Near and Far in metres, Fill and Mirror off or on
+            ("Depth dust", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth dust", 13..=15) => Steps::names(&["Off", "On"]),
+            // u.q[1].y * 2 - 1: rising below 0, falling above
+            ("Depth dust", 9) => return Reading::Range { min: -1.0, max: 1.0 },
+            ("Depth coral", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth coral", 2) => Steps::names(&["Coral", "Maze", "Spots", "Fingerprint"]),
+            ("Depth coral", 9..=11) => Steps::names(&["Off", "On"]),
+            ("Depth trails", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth trails", 7..=9) => Steps::names(&["Off", "On"]),
+            ("Depth streaks", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth streaks", 8..=10) => Steps::names(&["Off", "On"]),
+            ("Depth chrome", 0 | 1) => return Reading::Range { min: 0.0, max: crate::DEPTH_RANGE_M },
+            ("Depth chrome", 7..=9) => Steps::names(&["Off", "On"]),
             // 4 + floor(q * 12 + 0.5) at rest; it glides, and the WGSL morphs between steps
             ("Tunnel", 4) => Steps::round(12.0, 4.0, 1.0),
             // 1 + floor(p * 8)
@@ -1557,6 +1614,160 @@ pub const GENERATORS: &[GeneratorDef] = &[
          keeps unlit tiles showing.",
         wgsl: include_str!("generators/clovers.wgsl"),
     },
+    // Depth dust (user, 2026-12-04, from a TouchDesigner patch of theirs): values are guesses, untried in the app
+    GeneratorDef {
+        name: "Depth dust",
+        params: &[
+            // the depth kit's order: range, the dots, the dust's motion, Colour, then the camera's setup with People last
+            // (user, 2026-12-04, on an unreleased branch, so saved clips were not moved over; values are guesses)
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Density", 0.5),
+            ("Size", 0.3),
+            ("Variety", 0.0),
+            ("Perspective", 0.5),
+            ("Shrink", 0.0),
+            ("Life", 0.5),
+            ("Drift", 0.4),
+            ("Fall", 0.5),
+            ("Shed", 0.3),
+            // Kick on every depth generator (user, 2026-12-05; saved clips not moved over, the branch is unreleased)
+            ("Kick", 0.3),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Glowing white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
+         on a dance floor); where someone moves away, the dots they leave stay behind and drift off as swirling dust, \
+         fading. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Density how many \
+         dots, 16 thousand at 0 to 260 thousand at 1, smoothly, so it can be played; Size of each dot, nearer ones \
+         bigger; Variety how much the dots' sizes differ; Perspective how much bigger nearer dots are, 0 all alike; \
+         Shrink how much the dust shrinks as it fades; Life how long the dust lasts, 0.5 to 10 seconds, 1 for ever; \
+         Drift how fast the dust swirls, and the bass pushes it; Fall 0.5 none, down to 0 the dust rises like smoke, up \
+         to 1 it falls like sand; Shed how much dust comes off people who stand still, more on the beat (0 only when \
+         they move); Kick makes the dots swell and flare on the beat (0 none); Colour 0 white, up to 1 neon colours by \
+         depth; Fill and Mirror place the depth as a Depth clip with \
+         the same values does; People on keeps only people between Near and Far (walls, tables and the booth stay \
+         dark), once the people finder runs. Heavy on the GPU, at high Density most of all.",
+        about: "Dots on whoever an Azure Kinect sees between *Near* and *Far*, left behind as drifting dust when they \
+         move.",
+        wgsl: include_str!("generators/depth_dust.wgsl"),
+    },
+    // Depth coral (user, 2026-12-04): Reaction diffusion grown from the bodies; values are guesses, untried in the app
+    GeneratorDef {
+        name: "Depth coral",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Pattern", 0.0),
+            ("Speed", 0.5),
+            ("Decay", 0.5),
+            // Grain and Perspective guesses; People last, as Depth dust (user, 2026-12-04, saved clips not moved over)
+            ("Grain", 0.17),
+            ("Perspective", 0.5),
+            ("Kick", 0.3),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Organic white patterns, coral, a maze, spots or fingerprint whorls, growing over whatever an Azure Kinect \
+         depth camera sees between Near and Far (people on a dance floor), on black, shaded by the body's shape. Black \
+         without a depth camera or until someone is in range. Near and Far in metres (0 to 6); Pattern Coral, Maze, \
+         Spots or Fingerprint; Speed how fast it grows; Decay 0 creeps on from the dancers until the frame is full, \
+         higher keeps it to them and lets it die back where they have left, within seconds at 0.5; Grain how coarse the \
+         pattern is, 0 finest; Perspective how much coarser it is on nearer parts, 0 alike; Kick drops a burst of new \
+         growth on the body and flashes the pattern on the beat (0 none); Colour 0 white, up to 1 neon \
+         colours by distance, nearer parts brighter; Fill and Mirror place the depth as a Depth clip with the same \
+         values does; People on grows only from people, once the people finder runs. Heavy on the GPU.",
+        about: "Coral, maze, spot or whorl patterns growing out of whoever an Azure Kinect sees between *Near* and *Far*.",
+        wgsl: include_str!("generators/depth_coral.wgsl"),
+    },
+    // Depth trails (user, 2026-12-04): Depth dust's idea with line trails instead of dots; values are guesses, untried
+    GeneratorDef {
+        name: "Depth trails",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Spacing", 0.3),
+            ("Life", 0.3),
+            ("Drift", 0.4),
+            ("Kick", 0.3),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Thin white lines on black tracing whatever an Azure Kinect depth camera sees between Near and Far (people \
+         on a dance floor): the outline and contour lines round the body's shape; every move leaves streaks of fading \
+         lines behind it that drift off, so dancing draws long swirling trails, and a body standing still shows dimmer \
+         lines. Black without a depth camera or with nobody in range. Near and Far in metres (0 to 6); Spacing how far \
+         apart the contour lines are, about 2 cm to half a metre; Life how long the trails last, 0.2 to 4 seconds; \
+         Drift how fast the trails flow away, and the bass pushes them; Kick on the beat draws a still body's lines \
+         full and throws the trails off faster (0 none); Colour 0 white, up to 1 neon colours by \
+         distance; Fill and Mirror place the depth as a Depth clip with the same values does; People on traces only \
+         people, once the people finder runs.",
+        about: "Line trails tracing every move of whoever an Azure Kinect sees between *Near* and *Far*.",
+        wgsl: include_str!("generators/depth_trails.wgsl"),
+    },
+    // Depth streaks (user, 2026-12-04): dots on the body that become lines as it moves; values are guesses, untried
+    GeneratorDef {
+        name: "Depth streaks",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Trail", 0.25),
+            ("Size", 0.3),
+            ("Reach", 0.5),
+            ("Density", 0.5),
+            ("Kick", 0.3),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Fine white dots on black covering whatever an Azure Kinect depth camera sees between Near and Far (people \
+         on a dance floor); when someone moves, the dots follow them and draw thin lines along the move, so dancing \
+         leaves a mass of streaks that fade. Black without a depth camera or with nobody in range. Near and Far in \
+         metres (0 to 6); Trail how long the lines last, 0.2 to 4 seconds; Size how thick the dots and lines are; \
+         Reach how much of the body round a dot it follows, and how fast a move; Density how many dots, 4 thousand \
+         at 0 to 32 thousand at 1, \
+         smoothly, so it can be played; Kick throws the dots out from the body on the beat, up to 0.1 screen heights, \
+         drawing a burst of lines as they snap back, and thickens them (0 none); \
+         Colour 0 white, up to 1 neon colours; Fill and Mirror place the \
+         depth as a Depth clip with the same values does; People on keeps only people, once the people finder runs. \
+         Heavy on the GPU.",
+        about: "Dots on whoever an Azure Kinect sees between *Near* and *Far* that turn into lines as they move.",
+        wgsl: include_str!("generators/depth_streaks.wgsl"),
+    },
+    // Depth chrome (user, 2026-12-05: people chrome, like the Terminator, all shiny); values are guesses, untried
+    GeneratorDef {
+        name: "Depth chrome",
+        params: &[
+            ("Near", crate::DEPTH_PARAMS[2].1),
+            ("Far", crate::DEPTH_PARAMS[3].1),
+            ("Smooth", 0.4),
+            ("Shine", 0.6),
+            ("Spin", 0.25),
+            ("Kick", 0.3),
+            ("Colour", 0.0),
+            ("Fill", 1.0),
+            ("Mirror", 1.0),
+            ("People", 0.0),
+        ],
+        look: "Whoever an Azure Kinect depth camera sees between Near and Far (people on a dance floor) as polished \
+         chrome on black, liquid metal like the T-1000: rounded silver bodies mirroring a bright sky, a dark floor, a \
+         hard horizon line and softboxes that sweep across them. Black without a depth camera or with nobody in range. \
+         Near and Far in metres (0 to 6); Smooth how far the rounding reaches in from the outline, and how much of the \
+         camera's noise it smooths away; Shine 0 soft satin, 1 a hard mirror; Spin how fast the reflected room turns, \
+         0 still, 1 a quarter turn a beat; Kick sends a ripple through the metal and flares it on the beat (0 none); \
+         Colour 0 silver, up to 1 tinted neon metal by distance; Fill and Mirror \
+         place the depth as a Depth clip with the same values does; People on keeps only people, once the people \
+         finder runs. Heavy on the GPU.",
+        about: "Whoever an Azure Kinect sees between *Near* and *Far* as shiny liquid chrome.",
+        wgsl: include_str!("generators/depth_chrome.wgsl"),
+    },
 ];
 
 #[cfg(test)]
@@ -1593,6 +1804,18 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "saved clips would lose these (renamed, removed or values moved):\n{}", lost.join("\n"));
+    }
+
+    /// Values past the twelfth land in `u.q[2]`, which a patch node rewrites (`named_params`) but a fused chain does
+    /// not: a generator may have up to `MOST_VALUES`, an effect 12.
+    #[test]
+    fn only_generators_use_q2() {
+        for def in GENERATORS {
+            assert!(def.params.len() <= crate::MOST_VALUES, "{} has too many values", def.name);
+        }
+        for def in EFFECTS {
+            assert!(def.params.len() <= 12 && !def.wgsl.contains("u.q[2]"), "{} reads past 12 values", def.name);
+        }
     }
 
     // a rename would silently draw it at full size again; one that keeps frames keeps them at full size

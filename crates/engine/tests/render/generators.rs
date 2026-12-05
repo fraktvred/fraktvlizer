@@ -429,3 +429,201 @@ fn own_colours_replace_the_built_in_palette() {
     white.clips[0].as_mut().unwrap().effects.push(colourise);
     near(centre(&mut e, vec![white]), 64);
 }
+
+/// Depth trails: a body in range is outlined, the lines it leaves when it moves away stay a while and fade over Life,
+/// and a Kinect that sees nothing draws nothing.
+#[test]
+fn depth_trails_leave_lines_behind_a_move() {
+    // a body 1 m away on the left or the right quarter of an 8 × 4 depth picture
+    let body = |left: bool| {
+        let quarter: Vec<u16> = (0..32).map(|at| if if left { at % 8 < 2 } else { at % 8 >= 6 } { 1000 } else { 0 }).collect();
+        engine::put_test_depth((8, 4), &quarter, Some("test kinect for trails"))
+    };
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for trails"));
+    // lit pixels in the left half and in all of the picture after running from `from` to `to` seconds on `e`
+    let lit = |e: &mut engine::Engine, device: &str, (from, to): (f32, f32), name: &str| {
+        let mut clip = Clip::new("Depth trails");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        // Mirror off
+        clip.params[8] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let trails = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Trails", 1) }]);
+        for frame in (from * 30.0) as usize..(to * 30.0) as usize {
+            let seconds = frame as f32 / 30.0;
+            e.render(&trails, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("trails {name}.png")), &pixels);
+        }
+        let width = PREVIEW_SIZE.0 as usize;
+        let lit = |pixel: &[u8]| pixel[0] > 60;
+        let left = pixels.chunks(4).enumerate().filter(|(at, pixel)| at % width < width / 2 && lit(pixel)).count();
+        (left, pixels.chunks(4).filter(|pixel| lit(pixel)).count())
+    };
+    body(true);
+    let mut e = engine();
+    let (standing, _) = lit(&mut e, "test kinect for trails", (0.0, 1.0), "standing");
+    body(false);
+    let (just_left, _) = lit(&mut e, "test kinect for trails", (1.0, 1.2), "just moved");
+    let (long_gone, _) = lit(&mut e, "test kinect for trails", (1.2, 8.0), "long after");
+    let (_, none) = lit(&mut engine(), "test kinect seeing nothing for trails", (0.0, 1.0), "seeing nothing");
+    println!("trails in the left half:{standing} standing, {just_left} just after, {long_gone} long after; {none} seeing nothing");
+    assert!(standing > 20, "an outline on the body: {standing}");
+    assert!(just_left > 20, "lines left behind by the move: {just_left}");
+    assert!(long_gone == 0 && none == 0, "faded {long_gone}, seeing nothing {none}");
+}
+
+/// Depth streaks: dots on a body that moves across the picture leave lines along its way, which fade over Trail; a
+/// Kinect that sees nothing draws nothing.
+#[test]
+fn depth_streaks_draw_lines_along_a_move() {
+    // a body 1 m away, 4 of a 32 × 16 depth picture's columns wide, its left edge at column `at`
+    let body = |at: usize| {
+        let block: Vec<u16> = (0..32 * 16).map(|i| if (at..at + 4).contains(&(i % 32)) { 1000 } else { 0 }).collect();
+        engine::put_test_depth((32, 16), &block, Some("test kinect for streaks"))
+    };
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for streaks"));
+    let streaks = |device: &str| {
+        let mut clip = Clip::new("Depth streaks");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        // Mirror off
+        clip.params[9] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Streaks", 1) }];
+        Show { width: 1280, height: 720, ..show(layers) }
+    };
+    // 720p: at `engine()`'s 64 × 36 the lines blur into a wash
+    let engine = || {
+        let (device, queue) = gpu();
+        Engine::new(device, queue, 1280, 720)
+    };
+    // lit pixels in the middle fifth across, which the body crosses, as drawn last on `e`
+    let middle = |e: &mut engine::Engine, name: &str| {
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("streaks {name}.png")), &pixels);
+        }
+        let width = PREVIEW_SIZE.0 as usize;
+        pixels.chunks(4).enumerate().filter(|(at, pixel)| (at % width) * 5 / width == 2 && pixel[0] > 60).count()
+    };
+    let mut e = engine();
+    let shown = streaks("test kinect for streaks");
+    let mut frame = 0;
+    let mut run = |e: &mut engine::Engine, frames: usize| {
+        for _ in 0..frames {
+            let seconds = frame as f32 / 30.0;
+            e.render(&shown, seconds, &Signals { seconds, ..Signals::default() });
+            frame += 1;
+        }
+    };
+    body(2);
+    run(&mut e, 30);
+    let before = middle(&mut e, "before");
+    // one column every second frame, as a quick step across (about 1.5 screen heights a second)
+    for at in 3..=26 {
+        body(at);
+        run(&mut e, 2);
+    }
+    let crossed = middle(&mut e, "just crossed");
+    run(&mut e, 300);
+    let faded = middle(&mut e, "long after");
+    let mut empty = engine();
+    let nothing = streaks("test kinect seeing nothing for streaks");
+    for frame in 0..30 {
+        let seconds = frame as f32 / 30.0;
+        empty.render(&nothing, seconds, &Signals { seconds, ..Signals::default() });
+    }
+    let none = middle(&mut empty, "seeing nothing");
+    println!("streaks in the middle: {before} before, {crossed} just crossed, {faded} long after; {none} seeing nothing");
+    assert!(before == 0 && crossed > 50, "lines along the move: {before} before, {crossed} after");
+    assert!(faded == 0 && none == 0, "faded {faded}, seeing nothing {none}");
+}
+
+/// Depth streaks' Kick: with the beat running, a body standing still throws its dots out on every beat and they draw
+/// lines off it, where at Kick 0 only the dots on it show (user, 2026-12-05: the kick barely showed).
+#[test]
+fn depth_streaks_kick_throws_lines_off_a_still_body() {
+    let block: Vec<u16> = (0..32 * 16).map(|i| if (12..20).contains(&(i % 32)) { 1000 } else { 0 }).collect();
+    engine::put_test_depth((32, 16), &block, Some("test kinect for streaks kick"));
+    let lit = |kick: f32| {
+        let mut clip = Clip::new("Depth streaks");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        clip.params[6] = Param::new(kick);
+        // Mirror off
+        clip.params[9] = Param::new(0.0);
+        clip.device = Some("test kinect for streaks kick".into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Streaks", 1) }];
+        let shown = Show { width: 1280, height: 720, ..show(layers) };
+        let (device, queue) = gpu();
+        let mut e = Engine::new(device, queue, 1280, 720);
+        // 2 beats a second; read just after the fourth beat
+        for frame in 0..62 {
+            let seconds = frame as f32 / 30.0;
+            e.render(&shown, seconds, &Signals { seconds, beat: seconds * 2.0, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("streaks kick {kick}.png")), &pixels);
+        }
+        pixels.chunks(4).filter(|pixel| pixel[0] > 60).count()
+    };
+    let (still, kicked) = (lit(0.0), lit(1.0));
+    println!("streaks kick: {still} lit at Kick 0, {kicked} at Kick 1");
+    assert!(kicked as f32 > still as f32 * 1.5, "lines off the body on the beat: {still} then {kicked}");
+}
+
+/// Depth chrome: a body in range is drawn as metal, light and dark reflections across it (not one flat grey), the
+/// background black; a Kinect that sees nothing draws nothing.
+#[test]
+fn depth_chrome_shades_a_body_as_metal() {
+    // a round body 1 m away in the middle of a 32 × 16 depth picture, its middle a little nearer
+    let round: Vec<u16> = (0..32 * 16)
+        .map(|i| {
+            let (x, y) = ((i % 32) as f32 - 15.5, ((i / 32) as f32 - 7.5) * 2.0);
+            let r = (x * x + y * y).sqrt();
+            if r < 10.0 { 1000 - (100.0 * (1.0 - r / 10.0)) as u16 } else { 0 }
+        })
+        .collect();
+    engine::put_test_depth((32, 16), &round, Some("test kinect for chrome"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for chrome"));
+    let pixels = |device: &str, name: &str| {
+        let mut clip = Clip::new("Depth chrome");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        // Mirror off
+        clip.params[8] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let layers = vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Chrome", 1) }];
+        let chrome = Show { width: 1280, height: 720, ..show(layers) };
+        let (device, queue) = gpu();
+        let mut e = Engine::new(device, queue, 1280, 720);
+        for frame in 0..20 {
+            let seconds = frame as f32 / 30.0;
+            e.render(&chrome, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("chrome {name}.png")), &pixels);
+        }
+        pixels
+    };
+    let body = pixels("test kinect for chrome", "body");
+    let (width, height) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+    let at = |x: usize, y: usize| body[(y * width + x) * 4] as u32;
+    let corner = at(2, 2);
+    // the body's grey along a row through its middle: a mirror shows bright and dark, a flat shade would not
+    let row: Vec<u32> = (width * 3 / 10..width * 7 / 10).map(|x| at(x, height / 2)).collect();
+    let (dark, bright) = (*row.iter().min().unwrap(), *row.iter().max().unwrap());
+    let none = pixels("test kinect seeing nothing for chrome", "seeing nothing").chunks(4).filter(|p| p[0] > 10).count();
+    println!("chrome: corner {corner}, across the body {dark} to {bright}; {none} lit seeing nothing");
+    assert!(corner == 0, "black off the body: {corner}");
+    assert!(bright > 150 && bright - dark > 60, "reflections across the body: {dark} to {bright}");
+    assert_eq!(none, 0, "seeing nothing");
+}

@@ -66,6 +66,12 @@ pub const TEXTS: &[Text] = &[
         &[("Click", "Play"), ("Drag onto a clip", "Add its effects"), ("Drag from Effects", "Make one")],
     ),
     (
+        "people",
+        "People finder",
+        "Finds people in the Kinect's infrared for *People*. Until it runs, People keeps everything between Near and Far.",
+        &[("Click", "Download it")],
+    ),
+    (
         "missing",
         "Missing file",
         "The file is not where the show expects it. In the *Media manager*, point it at the file or search a folder for it.",
@@ -1288,6 +1294,55 @@ pub const TEXTS: &[Text] = &[
     ("set-credit", "3D object", "Comes with the app, made by someone else under this licence. *Source* opens where it came from.", &[]),
     ("set-font-credit", "Font", "Comes with the app under the SIL Open Font License. *Source* opens the licence.", &[]),
     ("set-ffmpeg-credit", "ffmpeg", "Plays and records video. Releases bring their own copy, under its own licence.", &[]),
+    (
+        "set-people-credit",
+        "People finder",
+        "Finds people in the Kinect's picture for *People*. The model is downloaded once, in Settings › Kinect.",
+        &[],
+    ),
+    (
+        "set-kinects",
+        "Kinect",
+        "The Azure Kinects plugged in. Each one plugged into a USB 3 port gets its own group here, with its serial number.",
+        &[],
+    ),
+    (
+        "set-kinect-depth",
+        "Depth",
+        "How the Kinect's depth comes, for Depth, Infrared and the depth generators. It opens while a clip draws it.",
+        &[],
+    ),
+    (
+        "set-kinect-test",
+        "Test",
+        "Runs the Kinect's depth and colour camera for 8 s, as clips would, and says whether both came at full rate.",
+        &[],
+    ),
+    (
+        "set-kinect-colour",
+        "Colour camera",
+        "How the Kinect's colour camera comes, for Camera clips and the 3D depth camera's colours.",
+        &[],
+    ),
+    (
+        "set-kinect-usb",
+        "Lost on USB",
+        "Frames are lost between the Kinect and the computer. Try a port on another USB controller, plugged in directly, then replug.",
+        &[],
+    ),
+    (
+        "set-people",
+        "Model",
+        "RF-DETR-Seg Nano finds people in the Kinect's infrared for *People*, in the dark too. Until it runs, People keeps Near to Far.",
+        &[],
+    ),
+    (
+        "set-people-start",
+        "Load at start",
+        "Loads the people finder when the app starts, so People cuts out at once instead of after a few seconds.",
+        &[],
+    ),
+    ("set-onnx-credit", "ONNX Runtime", "Runs the people finder's model. Built into the app, under its own licence.", &[]),
     (
         "set-syphon-credit",
         "Syphon",

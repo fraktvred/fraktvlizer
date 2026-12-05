@@ -835,7 +835,13 @@ fn ffgl_plugins_show_in_the_browser_and_their_effect_cards() {
         clip.effects.push(engine::Effect::new(&engine::ffgl::kind("Kaleido Pro", "KaleidoPro.bundle")).expect("a plugin found"));
         let missing = engine::ffgl::kind("Plasma", "Plasma.bundle");
         assert_eq!(engine::Effect::new(&missing), None, "a plugin not found makes no new effect");
-        clip.effects.push(engine::Effect { kind: missing, params: vec![engine::Param::new(0.5)], enabled: true, colours: Vec::new() });
+        clip.effects.push(engine::Effect {
+            kind: missing,
+            params: vec![engine::Param::new(0.5)],
+            enabled: true,
+            colours: Vec::new(),
+            device: None,
+        });
         show.layers[0].clips[0] = Some(clip);
         show.layers[0].playing = Some(0);
     });

@@ -50,6 +50,7 @@ mod meta;
 mod package;
 mod params;
 mod patch;
+mod people;
 mod plugins;
 mod profile;
 mod settings;
@@ -266,6 +267,10 @@ struct App {
     pending: Vec<deck::Act>,
     /// A deck whose delete waits for a yes, since clips from it are on the output.
     deleting_deck: Option<usize>,
+    /// The people finder's download dialog (`people.rs`).
+    people: people::Asking,
+    /// Settings › Kinect's test, running or with its verdict.
+    kinect_test: Option<settings::kinect_page::KinectTest>,
     /// Snapshot pictures by (patch's slot, B), copies of its thumbnail at Store. shortcut: not saved, so a loaded show's snapshots have
     /// none until stored again; save them beside the show if that bites.
     snapshot_pictures: HashMap<(clips::Slot, bool), (wgpu::Texture, egui::TextureId)>,
@@ -529,6 +534,8 @@ impl App {
             inspect: view::Inspect::Layer,
             pending: Vec::new(),
             deleting_deck: None,
+            people: people::Asking::default(),
+            kinect_test: None,
             cut: false,
             snapshot_pictures: HashMap::new(),
             tempo: Default::default(),
@@ -804,6 +811,7 @@ impl App {
         self.layout_tend();
         self.layout_dialog(ui.ctx());
         self.venue_dialog(ui.ctx(), &mut edit.setup);
+        self.people_dialog(ui.ctx());
         if self.quitting {
             // a take or a save still being written finishes first, said in the status bar (a GIF takes seconds)
             if self.capture.recorder.busy() {

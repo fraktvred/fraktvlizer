@@ -1,0 +1,18 @@
+[package]
+name = "people"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fraktvlizer's people finder: RF-DETR-Seg on the Azure Kinect's infrared, for a people mask on the depth"
+
+# ONNX Runtime, linked statically (its prebuilt library is fetched on the first build); the GPU where it has a way
+# there: CoreML on a Mac, DirectML on Windows, the CPU elsewhere
+[dependencies]
+ort = "=2.0.0-rc.15"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["coreml"] }
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }

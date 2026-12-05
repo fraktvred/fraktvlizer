@@ -268,7 +268,8 @@ pub(super) fn schema() -> String {
 /// The schema without its descriptions, for the command line: Windows caps a command line at
 /// 32767 characters and escapes every quote in it, which the full schema passed (os error 206,
 /// 2026-11-14). The full one goes in the brief, which is a file. A float's "format" goes too: it
-/// checks nothing (a JSON number has no width), and the strobe's fields passed the cap (2026-11-22).
+/// checks nothing (a JSON number has no width), and the strobe's fields passed the cap (2026-11-22);
+/// so do defaults.
 pub(super) fn bare(schema: &str) -> String {
     fn strip(value: &mut serde_json::Value) {
         match value {
@@ -282,6 +283,12 @@ pub(super) fn bare(schema: &str) -> String {
                 let width = |format: &str| ["float", "double", "uint", "uint8", "uint16", "uint32", "uint64"].contains(&format);
                 if map.get("format").and_then(|format| format.as_str()).is_some_and(width) {
                     map.remove("format");
+                }
+                // a default checks nothing either: a field left out is filled in when the show is read
+                // (2026-12-04, the Infrared feed passed the cap). Only beside a schema's "type", since a
+                // field named "default" in a "properties" map is a schema object and stays
+                if map.get("type").is_some_and(|ty| ty.is_string() || ty.is_array()) {
+                    map.remove("default");
                 }
                 map.values_mut().for_each(strip);
             }

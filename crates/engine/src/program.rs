@@ -35,6 +35,9 @@ pub fn choose_ffmpeg(path: Option<PathBuf>) {
 pub enum Program {
     Ffmpeg,
     Claude,
+    /// Downloads the people finder's model (`people::download`): part of macOS, Windows 10 and later, and
+    /// nearly every Linux, so the app carries no HTTP client of its own.
+    Curl,
     /// This program again, as an FFGL plugin's helper (`ffgl::HOST_FLAG`).
     Itself,
 }
@@ -44,6 +47,7 @@ impl Program {
         match self {
             Program::Ffmpeg => "ffmpeg",
             Program::Claude => "claude",
+            Program::Curl => "curl",
             Program::Itself => "fraktvlizer",
         }
     }
@@ -51,7 +55,7 @@ impl Program {
     fn version_flag(self) -> &'static str {
         match self {
             Program::Ffmpeg => "-version",
-            Program::Claude | Program::Itself => "--version",
+            Program::Claude | Program::Curl | Program::Itself => "--version",
         }
     }
 }
@@ -93,6 +97,7 @@ pub fn missing(program: Program) -> String {
         }
         Program::Claude => "The agent needs Claude Code installed, signed in and on the PATH (the `claude` program)".to_string(),
         Program::Ffmpeg => "This needs ffmpeg, which is neither beside the app nor on the PATH".to_string(),
+        Program::Curl => "The download needs curl, which is not on the PATH".to_string(),
         Program::Itself => "The app could not start itself again to run a plugin".to_string(),
     }
 }

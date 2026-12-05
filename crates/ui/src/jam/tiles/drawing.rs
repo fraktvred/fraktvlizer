@@ -248,6 +248,10 @@ impl App {
         let label = Rect::from_min_max(Pos2::new(rect.left(), picture.bottom()), rect.max);
         painter.rect_filled(label, 0.0, GROUND);
         let column = show.layers.get(self.selected).and_then(|layer| layer.playing);
+        // a tile of a video plays by the live clip's clock, so it shows the file where the output is; with nothing
+        // live, a tile bringing one in plays it from the app's start
+        let clock = show.layers.get(self.selected).and_then(|layer| layer.clock);
+        self.wanted.borrow_mut().video_clock = Some(clock.unwrap_or(engine::Clock { beat: 0.0, seconds: 0.0, at: None }));
         match (live, column) {
             (Some(clip), Some(column)) => {
                 let progress = crate::transitions::incoming(show, self.selected, column, &self.signals());
@@ -293,7 +297,7 @@ impl App {
                 let at = picture.center() - galley.size() / 2.0;
                 let at = Pos2::new(at.x, at.y.max(picture.top() + 4.0));
                 painter.with_clip_rect(picture).galley(at, galley, MUTE);
-                // a video, text or 3D clip may be live: Jam just can't vary it
+                // a text or 3D clip may be live: Jam just can't vary it
                 let plays = show.layers.get(self.selected).is_some_and(|layer| layer.live().is_some());
                 let said = if plays { "Live, but not a look Jam can vary" } else { "Nothing live" };
                 let at = Pos2::new(label.left() + 6.0, label.center().y);

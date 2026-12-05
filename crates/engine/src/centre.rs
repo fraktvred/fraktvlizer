@@ -144,7 +144,9 @@ pub(crate) fn centred<'a>(steps: impl IntoIterator<Item = &'a Step>, values: &[V
         }
         let readers: Vec<usize> = (at + 1..steps.len())
             .take_while(|after| matches!(steps[*after], Step::Effect(..) | Step::Fused(..) | Step::Remember(..)))
-            .filter(|after| matches!(steps[*after], Step::Effect(effect, _) if EFFECTS[*effect].centres()) && values[*after].is_on_object())
+            .filter(|after| {
+                matches!(steps[*after], Step::Effect(effect, ..) if EFFECTS[*effect].centres()) && values[*after].is_on_object()
+            })
             .collect();
         if !readers.is_empty() {
             found.push((at, readers));

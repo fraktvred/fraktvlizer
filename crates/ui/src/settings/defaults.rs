@@ -47,6 +47,7 @@ const DEFAULTS: &[(Category, &str, Reset)] = &[
     (Category::Inputs, "set-osc", |to, from| to.osc_port = from.osc_port),
     (Category::Inputs, "set-osc-from", |to, from| to.osc_local = from.osc_local),
     (Category::Inputs, "set-camera-size", |to, from| to.camera_height = from.camera_height),
+    (Category::Kinect, "set-people-start", |to, from| to.people_at_start = from.people_at_start),
     (Category::Phone, "set-phone", |to, from| to.phone = from.phone),
     (Category::Autopilot, "set-auto-heat", |to, from| to.autopilot.heat_from_music = from.autopilot.heat_from_music),
     (Category::Autopilot, "set-auto-colour", |to, from| to.autopilot.colour_from_music = from.autopilot.colour_from_music),

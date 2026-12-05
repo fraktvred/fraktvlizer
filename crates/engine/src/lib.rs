@@ -8,6 +8,12 @@ mod bloom;
 mod blur;
 mod camera;
 mod centre;
+mod cloud;
+mod depth;
+pub use depth::{
+    DEPTH_ABOUT, DEPTH_PARAMS, DEPTH_RANGE_M, GpuDecode, INFRARED_ABOUT, INFRARED_PARAMS, KinectState, depth_error, depth_view_elsewhere,
+    keep_kinect_going, kinect_stands_in, kinect_states, kinects, put_test_cloud, put_test_depth, put_test_infrared, put_test_people,
+};
 mod colour;
 pub use colour::{Colour, hsb_of, rgb_of};
 pub mod completion;
@@ -34,6 +40,7 @@ mod object;
 mod param_texts;
 pub use param_texts::{param_about, preset_param_about};
 mod patch;
+pub mod people;
 mod picture;
 mod pictures;
 mod pipelines;
@@ -78,7 +85,7 @@ pub fn set_beats_per_bar(beats: u32) {
     BEATS_PER_BAR.store(beats.clamp(2, 16), std::sync::atomic::Ordering::Relaxed);
 }
 
-pub use camera::{CAMERA_PARAMS, Feed, camera_error, cameras, choose_camera, choose_camera_size, put_test_frame};
+pub use camera::{CAMERA_PARAMS, Feed, Flow, camera_error, cameras, choose_camera, choose_camera_size, put_test_frame};
 use draw::*;
 use drawn_cache::DrawnCache;
 pub use effects::{EFFECTS, EffectDef, Memory, PAST_FRAMES, PAST_WIDTH};
@@ -121,7 +128,7 @@ pub use three::not_drawn;
 pub use timing::Timing;
 pub use transition::{Crossfade, Crossfader, Fade, MOST_UNDER, Side, Transition, TransitionKind, morph, morph_object};
 pub use transport::{AtEnd, Clock, Direction, Transport};
-use values::Values;
+use values::{MOST_VALUES, Values};
 pub use video::{probe, still};
 pub use wgsl::*;
 
@@ -330,6 +337,11 @@ pub struct Engine {
     /// started. A video stops when no clip plays it, so it starts over when
     /// its clip is played again.
     videos: HashMap<VideoKey, Option<Video>>,
+    /// The clock a video drawn as a picture plays by (`render_pictures`): the live clip's on Jam's
+    /// layer, so its tiles show the file where the output is. None draws no video as a picture.
+    pub picture_clock: Option<Clock>,
+    /// The players the last `render_pictures` kept, so the next drops those no picture plays.
+    picture_videos: Vec<VideoKey>,
     /// Draw runs of point-wise effects as one pass; off only to compare in tests.
     fuse_effects: bool,
     /// The frames of effects that read earlier ones, kept while the effect is drawn every frame.
@@ -360,9 +372,18 @@ pub struct Engine {
     folders: HashMap<String, (Instant, Vec<String>)>,
     image_pipeline: wgpu::RenderPipeline,
     camera_pipeline: wgpu::RenderPipeline,
-    /// The camera's newest frame this engine uploaded (0 for none), and its texture in group 1,
+    depth_pipeline: wgpu::RenderPipeline,
+    infrared_pipeline: wgpu::RenderPipeline,
+    /// The default camera's newest frame this engine uploaded (0 for none), and its texture in group 1,
     /// bound for camera clips and every patch.
     camera: (u64, wgpu::Texture, wgpu::BindGroup),
+    /// The first Kinect's newest depth picture this engine uploaded, as `camera`, bound for depth clips
+    /// and the Depth mask.
+    depth: (u64, wgpu::Texture, wgpu::BindGroup),
+    /// The first Kinect's infrared, as `depth`, bound for infrared clips.
+    infrared: (u64, wgpu::Texture, wgpu::BindGroup),
+    /// As those, for clips that name their camera or Kinect (`Clip::device`), by feed and device.
+    devices: DrawnCache<(Feed, String), (u64, wgpu::Texture, wgpu::BindGroup)>,
     /// The Text nodes' glyph atlas (`text::glyph_atlas`) in group 2, bound for every patch.
     glyphs: wgpu::BindGroup,
     dim_pipeline: wgpu::RenderPipeline,
@@ -436,6 +457,15 @@ impl Engine {
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{IMAGE_FRAGMENT}")), WORK_FORMAT, None);
         let camera_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{CAMERA_FRAGMENT}")), WORK_FORMAT, None);
+        let depth_source = format!("{VERTEX}{UNIFORM}{CAMERA}{}{DEPTH_FRAGMENT}", depth::people_wgsl());
+        let depth_pipeline = pipeline(&device, &source_layout, &shader(&device, &depth_source), WORK_FORMAT, None);
+        let infrared_pipeline = pipeline(
+            &device,
+            &source_layout,
+            &shader(&device, &format!("{VERTEX}{UNIFORM}{CAMERA}{INFRARED_FRAGMENT}")),
+            WORK_FORMAT,
+            None,
+        );
         let video_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{VIDEO_FRAGMENT}")), WORK_FORMAT, None);
         let hap_pipeline =
@@ -499,6 +529,8 @@ impl Engine {
             ..Default::default()
         });
         let camera = camera_texture(&device, &blit_bind_layout, &sampler, (1, 1));
+        let depth = camera_texture(&device, &blit_bind_layout, &sampler, (1, 1));
+        let infrared = camera_texture(&device, &blit_bind_layout, &sampler, (1, 1));
         let patch_dummy = target(&device, (1, 1), WORK_FORMAT, "patch dummy").1;
         let patch_dummy_ring = target(&device, (1, 1), PREVIEW_FORMAT, "patch dummy ring")
             .0
@@ -598,6 +630,8 @@ impl Engine {
             patch_dummy,
             patch_dummy_ring,
             videos: HashMap::new(),
+            picture_clock: None,
+            picture_videos: Vec::new(),
             fuse_effects: true,
             frames: DrawnCache::default(),
             plugins: DrawnCache::default(),
@@ -615,7 +649,12 @@ impl Engine {
             folders: HashMap::new(),
             image_pipeline,
             camera_pipeline,
+            depth_pipeline,
+            infrared_pipeline,
             camera,
+            depth,
+            infrared,
+            devices: DrawnCache::default(),
             glyphs,
             blit_pipelines: HashMap::new(),
             video_pipeline,
@@ -744,12 +783,12 @@ fn a_memory_generator_gets_the_clock_of_its_last_frame() {
 fn a_gliding_parameter_eases_to_a_new_step() {
     let mut kept = None;
     let gliding = |index: usize| index == 0;
-    let mut all = [0.25; 12];
+    let mut all = [0.25; MOST_VALUES];
     glide(&mut kept, &mut all, gliding, 10.0);
     assert_eq!(all[0], 0.25);
     let mut last = 0.25;
     for frame in 1..=30 {
-        let mut all = [0.5; 12];
+        let mut all = [0.5; MOST_VALUES];
         glide(&mut kept, &mut all, gliding, 10.0 + frame as f32 / 60.0);
         assert!(all[0] > last && all[0] <= 0.5, "frame {frame}: {} after {last}", all[0]);
         assert_eq!(all[1], 0.5);
@@ -758,10 +797,10 @@ fn a_gliding_parameter_eases_to_a_new_step() {
     assert!(last > 0.49, "settled within half a second: {last}");
     // between two steps it rests on the nearer one: Corridor's Grid at 0.4 is 3.8 lines, so 4
     let corridor = GENERATORS.iter().find(|def| def.name == "Corridor").unwrap();
-    let mut all = [0.4; 12];
+    let mut all = [0.4; MOST_VALUES];
     on_steps(&mut all, |index| corridor.glides(index), |index| corridor.reading(index));
     assert_eq!((all[1] * 7.0 + 1.0, all[0]), (4.0, 0.4));
-    let mut all = [1.0; 12];
+    let mut all = [1.0; MOST_VALUES];
     glide(&mut kept, &mut all, gliding, 13.0);
     assert_eq!(all[0], 1.0);
 }

@@ -8,6 +8,7 @@ mod about;
 mod carry;
 mod computer;
 mod defaults;
+pub(crate) mod kinect_page;
 mod plugins;
 mod show;
 
@@ -34,8 +35,9 @@ const NAV_WIDTH: f32 = 184.0;
 /// window keeps one size from category to category (it scrolls only where the screen is shorter).
 /// 465 since Theme came (2026-11-23); 555 since the Info View folds (2026-11-24): the list keeps
 /// About in sight with Phone remote's page, and the views show what the 112-point box hid: the
-/// category list's own height (509), so no taller (user, 2026-11-24: 640 left an empty band).
-const PANE_HEIGHT: f32 = 555.0;
+/// category list's own height (509), so no taller (user, 2026-11-24: 640 left an empty band). 580 since
+/// Kinect came (2026-12-04): one row more in the list; 605 with Plugins beside it.
+const PANE_HEIGHT: f32 = 605.0;
 const ROW_HEIGHT: f32 = 30.0;
 /// The footer's room for Reset page and Done, right of the Info View.
 const FOOTER_BUTTONS: f32 = 200.0;
@@ -55,6 +57,7 @@ pub enum Category {
     Output,
     AudioTempo,
     Inputs,
+    Kinect,
     Plugins,
     Phone,
     Jam,
@@ -68,13 +71,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 16] = [
+    pub const ALL: [Category; 17] = [
         Category::General,
         Category::Interface,
         Category::Theme,
         Category::Output,
         Category::AudioTempo,
         Category::Inputs,
+        Category::Kinect,
         Category::Plugins,
         Category::Phone,
         Category::Jam,
@@ -95,6 +99,7 @@ impl Category {
             Category::Output => "Output",
             Category::AudioTempo => "Audio & tempo",
             Category::Inputs => "Inputs",
+            Category::Kinect => "Kinect",
             Category::Plugins => "Plugins",
             Category::Phone => "Phone remote",
             Category::Jam => "Jam",
@@ -117,6 +122,7 @@ impl Category {
             Category::Output => "How the output windows draw on this computer's displays and GPU.",
             Category::AudioTempo => "Where the bands listen, and how Tap and Auto find the tempo.",
             Category::Inputs => "Control and pictures coming in from other programs and devices.",
+            Category::Kinect => "Azure Kinect depth cameras, and the model that finds people for the People switch.",
             Category::Plugins => "FFGL effects other people build, from the folders Resolume reads and your own.",
             Category::Phone => "Play Jam and the picked clip from a phone's browser on this Wi-Fi.",
             Category::Jam => "How Jam learns your taste, and how much it uses it.",
@@ -139,6 +145,7 @@ impl Category {
             Category::Output => "projector screen display hdr gpu vsync tearing latency",
             Category::AudioTempo => "bpm beat kick sound microphone",
             Category::Inputs => "midi osc controller camera webcam network",
+            Category::Kinect => "azure depth infrared people person body model onnx download point cloud",
             Category::Plugins => "ffgl freeframe resolume effects folder bundle",
             Category::Phone => "phone companion remote qr pairing code wifi hotspot",
             Category::Jam => "taste tiles steer learn",
@@ -375,6 +382,7 @@ impl App {
             Category::Output => self.output_settings(ui, rows, &mut prefs, show),
             Category::AudioTempo => self.audio_settings(ui, rows, &mut prefs),
             Category::Inputs => self.input_settings(ui, rows, &mut prefs),
+            Category::Kinect => self.kinect_settings(ui, rows, &mut prefs),
             Category::Plugins => self.plugin_settings(ui, rows, &mut prefs),
             Category::Phone => self.phone_settings(ui, rows, &mut prefs),
             Category::Jam => self.jam_settings(ui, rows),
@@ -554,6 +562,17 @@ impl Rows {
         if self.words.is_empty() {
             ui.add_space(14.0);
             ui.label(group_label(text));
+            ui.add_space(4.0);
+        }
+    }
+
+    /// A group's heading with a tag beside it (a Kinect's serial number), as `heading`.
+    fn heading_tagged(&mut self, ui: &mut Ui, text: &str, tag: &str) {
+        if self.words.is_empty() {
+            ui.add_space(14.0);
+            let response = ui.label(group_label(text));
+            let at = Pos2::new(response.rect.right() + 8.0, response.rect.center().y);
+            crate::widgets::tag(ui.painter(), at, Align2::LEFT_CENTER, tag);
             ui.add_space(4.0);
         }
     }
@@ -769,6 +788,26 @@ fn status(ui: &mut Ui, text: &str, colour: egui::Color32) {
     ui.painter().circle_filled(dot.center(), 3.5, colour);
     let text_colour = if colour == RED || colour == ORANGE { colour } else { DIM };
     ui.add(egui::Label::new(egui::RichText::new(text).font(body(12.0)).color(text_colour)).truncate());
+}
+
+/// A light and a line of text on the left, filling the row up to `buttons` (a label, and whether it is risky and
+/// red) at its right end, cut with "…" where they meet; which button was clicked, by place.
+fn status_and_buttons(ui: &mut Ui, text: &str, colour: egui::Color32, buttons: &[(&str, bool)]) -> Option<usize> {
+    let mut clicked = None;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // right to left, so the last button first
+        for (at, (label, risky)) in buttons.iter().enumerate().rev() {
+            let button = Button::new(label);
+            if if *risky { button.danger() } else { button }.show(ui).clicked() {
+                clicked = Some(at);
+            }
+        }
+        let rest = ui.available_rect_before_wrap();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            status(ui, text, colour)
+        });
+    });
+    clicked
 }
 
 /// A count and what it counts (`3 shows`) as one line: the number in mono, the words in body, as

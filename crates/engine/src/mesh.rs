@@ -164,8 +164,9 @@ fn transported(points: &[V3], closed: bool) -> (Vec<V3>, Vec<V3>) {
 /// A model's corners for `Mesh::add_indexed`: positions, normals if it has them, texture coordinates if it has them.
 pub(crate) type Corners<'a> = (&'a [V3], Option<&'a [V3]>, Option<&'a [[f32; 2]]>);
 
-/// Triangles with a normal per corner, built up and then flattened into vertex floats.
-#[derive(Default)]
+/// Triangles with a normal per corner, built up and then flattened into vertex floats. Cloned only for the
+/// depth camera's cloud, built once a frame and uploaded by every engine that draws it.
+#[derive(Default, Clone)]
 pub(crate) struct Mesh {
     triangles: Vec<[(V3, V3); 3]>,
     /// Each triangle's node slot.
@@ -189,6 +190,7 @@ pub(crate) struct Mesh {
 
 /// A mesh's bytes for upload: every triangle's three vertices (`faces`), its lines, and the same
 /// triangles drawn by `indices` into `corners`, each vertex once.
+#[derive(Clone)]
 pub(crate) struct Bytes {
     pub(crate) faces: Vec<u8>,
     pub(crate) lines: Vec<u8>,
@@ -391,6 +393,15 @@ impl Mesh {
             let layer = if uvs.is_some() { look.layer } else { -1.0 };
             self.paints.push(Paint { uv: [uv(0), uv(1), uv(2)], layer, ..look });
         }
+    }
+
+    /// One triangle of (position, normal) corners in node slot 0, `colour` its base colour (white: none, as a
+    /// shape's): the depth camera's cloud (`cloud.rs`), a frame's grid at a time.
+    pub(crate) fn add_coloured(&mut self, corners: [(V3, V3); 3], colour: [f32; 3]) {
+        self.paints.resize(self.triangles.len(), UNPAINTED);
+        self.triangles.push(corners);
+        self.nodes.push(0);
+        self.paints.push(Paint { colour, ..UNPAINTED });
     }
 
     /// Triangle `index`'s paint.

@@ -434,8 +434,13 @@ mod tests {
     fn a_plugin_found_under_another_name_is_followed_through_the_show() {
         let old = ffgl::kind("Kaleido", "Kaleido.bundle");
         let other = ffgl::kind("Kaleido", "Kaleido Other.bundle");
-        let effect =
-            |kind: &str| engine::Effect { kind: kind.into(), params: vec![engine::Param::new(0.3)], enabled: true, colours: Vec::new() };
+        let effect = |kind: &str| engine::Effect {
+            kind: kind.into(),
+            params: vec![engine::Param::new(0.3)],
+            enabled: true,
+            colours: Vec::new(),
+            device: None,
+        };
         let mut show = engine::Show::new();
         show.effects = vec![effect(&old), effect("Blur")];
         let source = engine::Clip { effects: vec![effect(&old)], ..engine::Clip::new(&old) };

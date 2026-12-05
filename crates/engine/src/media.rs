@@ -85,20 +85,69 @@ impl Engine {
         }
     }
 
-    /// Upload the camera's newest frame if this engine does not have it yet; black while there is none.
-    pub(crate) fn update_camera(&mut self) {
-        let frame = camera::newest();
+    /// Upload `feed`'s newest frame if this engine does not have it yet; black while there is none.
+    /// A frame already on the GPU is bound instead, once: it is filled in place.
+    /// The depth camera's feeds ask for `mode` (None: whichever runs). `which` is the camera or Kinect
+    /// (None: the default).
+    pub(crate) fn update_feed(&mut self, feed: crate::Feed, mode: Option<kinect::Mode>, which: Option<&str>) {
+        use crate::camera::Pixels;
+        let frame = feed.newest_frame(&self.device, &self.queue, mode, which);
         let (serial, size) = frame.as_ref().map_or((0, (1, 1)), |frame| (frame.serial, frame.size));
-        if serial == self.camera.0 {
+        let slot = match (which, feed) {
+            (Some(which), _) => {
+                let key = (feed, which.to_string());
+                self.devices.mark(&key);
+                self.devices.entry(key).or_insert_with(|| camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, (1, 1)))
+            }
+            (None, crate::Feed::Camera) => &mut self.camera,
+            (None, crate::Feed::Depth) => &mut self.depth,
+            (None, crate::Feed::Infrared) => &mut self.infrared,
+        };
+        if serial == slot.0 {
             return;
         }
-        if (self.camera.1.width(), self.camera.1.height()) != size {
-            self.camera = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
+        let pixels = frame.map_or_else(|| Pixels::Rgba(std::sync::Arc::new(vec![0; 4])), |frame| frame.pixels);
+        let rgba = match pixels {
+            Pixels::Rgba(rgba) => rgba,
+            Pixels::Texture(texture) => {
+                if slot.1 != texture {
+                    let bind = blit_bind(&self.device, &self.blit_bind_layout, &texture.create_view(&Default::default()), &self.sampler);
+                    (slot.1, slot.2) = (texture, bind);
+                }
+                slot.0 = serial;
+                return;
+            }
+        };
+        // a picture the depth decode fills is not this engine's to upload into
+        if (slot.1.width(), slot.1.height()) != size || !slot.1.usage().contains(wgpu::TextureUsages::COPY_DST) {
+            *slot = camera_texture(&self.device, &self.blit_bind_layout, &self.sampler, size);
         }
-        self.camera.0 = serial;
-        let pixels = frame.map_or_else(|| std::sync::Arc::new(vec![0; 4]), |frame| frame.rgba);
+        slot.0 = serial;
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None };
-        self.queue.write_texture(self.camera.1.as_image_copy(), &pixels, layout, self.camera.1.size());
+        self.queue.write_texture(slot.1.as_image_copy(), &rgba, layout, slot.1.size());
+    }
+
+    /// The pipeline that draws a clip of `feed`.
+    pub(crate) fn feed_pipeline(&self, feed: crate::Feed) -> &wgpu::RenderPipeline {
+        match feed {
+            crate::Feed::Camera => &self.camera_pipeline,
+            crate::Feed::Depth => &self.depth_pipeline,
+            crate::Feed::Infrared => &self.infrared_pipeline,
+        }
+    }
+
+    /// `feed`'s texture of the camera or Kinect `which` (None: the default) in group 1.
+    pub(crate) fn feed_bind(&self, feed: crate::Feed, which: Option<&str>) -> &wgpu::BindGroup {
+        if let Some(which) = which
+            && let Some(slot) = self.devices.get(&(feed, which.to_string()))
+        {
+            return &slot.2;
+        }
+        match feed {
+            crate::Feed::Camera => &self.camera.2,
+            crate::Feed::Depth => &self.depth.2,
+            crate::Feed::Infrared => &self.infrared.2,
+        }
     }
 
     /// Start playing the video file at `path`; its texture comes with its first frame.

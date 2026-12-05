@@ -167,6 +167,10 @@ pub struct Wanted {
     pub source: Option<usize>,
     /// Clips that are in no slot (Jam's tiles), each drawn alone under (`CLIP_SLOT`, its number).
     pub clips: Vec<(usize, Clip)>,
+    /// The clock a video among `clips` plays by: the live clip's on Jam's layer, so its tiles show the
+    /// file where the output is, all of one file from one decoder (`Engine::picture_clock`). None draws
+    /// no video among them.
+    pub video_clock: Option<engine::Clock>,
     /// Numbers of `clips` that stand still (Settings › Thumbnails): drawn once, and again only when
     /// their clip or its object changes, as `stills` are.
     pub still_clips: Vec<usize>,

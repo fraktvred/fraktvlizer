@@ -531,6 +531,10 @@ pub struct Node {
     /// as a 3D clip's does. Not in `shape_hash`, as `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<u32>,
+    /// The camera a Camera node shows (`CAMERA_NODE`), by name as `cameras` lists it; None is the one Settings
+    /// chose. A patch shows one camera: its first Camera node's. Not in `shape_hash`, as `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 /// One parameter of a node.
@@ -570,7 +574,8 @@ impl Node {
             TEXT_NODE => "FRAKTVRED".into(),
             _ => String::new(),
         };
-        let mut node = Node { id, kind: kind.into(), pos, ports: Vec::new(), code, bypass: false, name: None, path: None, object: None };
+        let mut node =
+            Node { id, kind: kind.into(), pos, ports: Vec::new(), code, bypass: false, name: None, path: None, object: None, device: None };
         node.sync();
         node
     }

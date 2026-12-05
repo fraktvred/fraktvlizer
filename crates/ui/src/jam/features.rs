@@ -60,7 +60,7 @@ pub fn parts(look: &Clip) -> Vec<String> {
         let moved = params.iter().zip(names).filter_map(|(param, (name, _))| Some((param.modulation.as_ref()?, name)));
         moved.map(|(modulation, name)| format!("mod:{}>{owner}.{name}", source_name(modulation.source))).collect()
     };
-    if let Some(def) = crate::plugins::generator(&look.generator) {
+    if let Some(def) = generator(look) {
         out.extend(modulated(def.name, def.params, &look.params));
     }
     for effect in &look.effects {
@@ -136,7 +136,7 @@ fn motion(before: &Clip, after: &Clip, out: &mut Vec<String>) {
             }
         }
     };
-    if let Some(def) = crate::plugins::generator(&after.generator) {
+    if let Some(def) = generator(after) {
         let was = if after.generator == before.generator { &before.params[..] } else { &[] };
         moved(def.name, "source", def.params, was, &after.params);
     }

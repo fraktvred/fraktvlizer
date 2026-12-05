@@ -341,7 +341,7 @@ fn text_clips_draw_place_flash_and_scroll() {
 fn the_camera_fills_fits_and_mirrors() {
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     // twice as wide as high, a little wider than the 16:9 composition: left half red, right half blue
-    engine::put_test_frame((4, 2), [red, red, blue, blue, red, red, blue, blue].concat());
+    engine::put_test_frame((4, 2), [red, red, blue, blue, red, red, blue, blue].concat(), None);
     let mut e = engine();
     // red channel at (x, y) of the preview, 0..1 across it
     let mut red_at = |clip: Clip, x: f32, y: f32| {
@@ -372,6 +372,659 @@ fn the_camera_fills_fits_and_mirrors() {
     let patched = Clip { patch: Some(patch), ..Clip::patch() };
     near(red_at(patched.clone(), 0.2, 0.5), 0);
     near(red_at(patched, 0.8, 0.5), 255);
+}
+
+/// A depth clip draws its frame grey from Near (white) to Far (black), and black where nothing was
+/// measured. The frame is put in by hand, so no Kinect opens.
+#[test]
+fn depth_is_grey_from_near_to_far() {
+    put_half_at_one_metre();
+    let mut e = engine();
+    let mut grey_at = |near: f32, far: f32, x: f32| {
+        let mut clip = Clip::depth();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        clip.params = vec![Param::new(1.0), Param::new(0.0), metres(near), metres(far)];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Depth", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    // 1 m halfway between 0.5 and 1.5 m is mid grey, as sRGB-encoded values are drawn
+    near(grey_at(0.5, 1.5, 0.2), 128);
+    near(grey_at(1.0, 1.5, 0.2), 255);
+    near(grey_at(0.25, 1.0, 0.2), 0);
+    near(grey_at(0.5, 1.5, 0.8), 0);
+}
+
+/// Above Colour 0 a depth clip draws its depth in colours, and still black where nothing was measured.
+#[test]
+fn depth_colour_runs_through_hues() {
+    put_half_at_one_metre();
+    let mut e = engine();
+    let mut rgb_at = |colour: f32, x: f32| {
+        let mut clip = Clip::depth();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        clip.params = vec![Param::new(1.0), Param::new(0.0), metres(0.5), metres(1.5), Param::new(colour), Param::new(0.0)];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Depth", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let at = ((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + (x * (PREVIEW_SIZE.0 - 1) as f32) as u32) * 4) as usize;
+        [pixels[at] as i32, pixels[at + 1] as i32, pixels[at + 2] as i32]
+    };
+    let [r, g, b] = rgb_at(0.0, 0.2);
+    assert!(r == g && g == b, "Colour 0 is grey: {r} {g} {b}");
+    let [r, g, b] = rgb_at(0.3, 0.2);
+    assert!(r.max(g).max(b) - r.min(g).min(b) > 60, "Colour 0.3 is a colour: {r} {g} {b}");
+    assert_eq!(rgb_at(0.3, 0.8), [0, 0, 0]);
+}
+
+/// An infrared clip draws the square root of the infrared against Gain's white level: 2048 is white
+/// at the default Gain (white at 2048), a little over a third at Gain 0 (white at 16384).
+#[test]
+fn infrared_is_brighter_with_gain() {
+    engine::put_test_infrared((2, 1), &[2048, 2048], None);
+    let mut e = engine();
+    let mut red_at = |gain: f32| {
+        let mut clip = Clip::infrared();
+        clip.params[2] = Param::new(gain);
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Infrared", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    near(red_at(0.5), 255);
+    near(red_at(0.0), 90);
+}
+
+/// The depth frame both depth tests draw, the same in each, since the newest depth frame is the
+/// process's: the left half 1 m away, the right half no reading.
+fn put_half_at_one_metre() {
+    engine::put_test_depth((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], None);
+}
+
+/// Clips naming two cameras, and two Kinects, each draw their own's picture, side by side with the
+/// default's. Made-up names, so no real device answers.
+#[test]
+fn clips_draw_the_camera_and_kinect_they_name() {
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    engine::put_test_frame((2, 1), [red, red].concat(), Some("test camera red"));
+    engine::put_test_frame((2, 1), [blue, blue].concat(), Some("test camera blue"));
+    engine::put_test_infrared((2, 1), &[2048, 2048], Some("test kinect bright"));
+    engine::put_test_infrared((2, 1), &[0, 0], Some("test kinect dark"));
+    let mut e = engine();
+    let mut red_at_centre = |clip: Clip| {
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Live", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    let on = |clip: Clip, device: &str| Clip { device: Some(device.into()), ..clip };
+    near(red_at_centre(on(Clip::camera(), "test camera red")), 255);
+    near(red_at_centre(on(Clip::camera(), "test camera blue")), 0);
+    near(red_at_centre(on(Clip::infrared(), "test kinect bright")), 255);
+    near(red_at_centre(on(Clip::infrared(), "test kinect dark")), 0);
+    // a Kinect named but not plugged in: the first stands in (the infrared every test puts in is bright)
+    engine::put_test_infrared((2, 1), &[2048, 2048], None);
+    assert!(engine::kinect_stands_in(Some("test kinect from another gig")));
+    assert!(!engine::kinect_stands_in(Some("test kinect dark")));
+    near(red_at_centre(on(Clip::infrared(), "test kinect from another gig")), 255);
+    // a patch's Camera node, by the camera it names
+    let camera_patch = |device: &str| {
+        let mut patch = Patch::starter();
+        patch.nodes.retain(|node| node.kind == OUTPUT);
+        let node = patch.add(engine::CAMERA_NODE, [0.0; 2]);
+        patch.nodes.iter_mut().find(|n| n.id == node).unwrap().device = Some(device.into());
+        let output = patch.nodes[0].id;
+        patch.connect(node, output, 0);
+        Clip { patch: Some(patch), ..Clip::patch() }
+    };
+    near(red_at_centre(camera_patch("test camera red")), 255);
+    near(red_at_centre(camera_patch("test camera blue")), 0);
+}
+
+/// A Depth mask reads the Kinect it names: over white, a black layer stays where that Kinect sees something
+/// between Near and Far, and the white shows where another sees nothing.
+#[test]
+fn a_depth_mask_reads_the_kinect_it_names() {
+    engine::put_test_depth((2, 1), &[1000, 1000], Some("test kinect at one metre"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing"));
+    let mut e = engine();
+    let mut red_at_centre = |device: &str| {
+        let mut mask = Effect::new("Depth mask").unwrap();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        mask.params = vec![metres(0.5), metres(1.5), Param::new(0.0), Param::new(1.0), Param::new(0.0)];
+        mask.device = Some(device.into());
+        let solid = |level: f32, effects: Vec<Effect>| {
+            let mut clip = Clip::new("Solid");
+            clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+            clip.effects = effects;
+            Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+        };
+        e.render(&show(vec![solid(1.0, vec![]), solid(0.0, vec![mask])]), 0.0, &Signals::default());
+        e.read_preview()[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + PREVIEW_SIZE.0 / 2) * 4) as usize] as i32
+    };
+    near(red_at_centre("test kinect at one metre"), 0);
+    near(red_at_centre("test kinect seeing nothing"), 255);
+}
+
+/// Depth lines over white: a floor sloping away from 0.6 to 1.4 m shows lines and gaps between them; a Kinect seeing
+/// nothing leaves it black.
+#[test]
+fn depth_lines_draw_contours_where_the_kinect_sees_something() {
+    engine::put_test_depth((4, 1), &[600, 870, 1130, 1400], Some("test kinect sloping floor"));
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for lines"));
+    let mut e = engine();
+    let mut row = |device: &str| {
+        let mut lines = Effect::new("Depth lines").unwrap();
+        // Near 0.5 m, Far 1.5 m, Spacing, Width, no Scroll, no Kick, Fill on, Mirror off
+        let values = [0.5 / 6.0, 1.5 / 6.0, 0.3, 0.2, 0.0, 0.0, 1.0, 0.0];
+        lines.params = values.iter().map(|value| Param::new(*value)).collect();
+        lines.device = Some(device.into());
+        let mut clip = Clip::new("Solid");
+        clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(1.0)];
+        clip.effects = vec![lines];
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        (0..w).map(|x| pixels[((h / 2) * w + x) * 4]).collect::<Vec<u8>>()
+    };
+    let sloping = row("test kinect sloping floor");
+    let (lit, dark) = (sloping.iter().filter(|r| **r > 200).count(), sloping.iter().filter(|r| **r < 30).count());
+    assert!(lit > 4 && dark > sloping.len() / 4, "lines and gaps across the floor: {lit} lit, {dark} dark");
+    assert!(row("test kinect seeing nothing for lines").iter().all(|r| *r < 5), "black without a reading");
+}
+
+/// The inspector's Near / Far preview: a Depth clip of the whole reach with a band past its own values tints what lies
+/// in the band (a person at 1 m, the left half) and dims the rest (a wall at 3 m) without cutting it away.
+#[test]
+fn a_depth_band_tints_what_is_in_it_and_dims_the_rest() {
+    engine::put_test_depth((2, 1), &[1000, 3000], Some("test kinect for the band"));
+    let mut e = engine();
+    let mut clip = Clip::depth();
+    // Fill, Mirror off, Near 0, Far all, Colour, View, People, then the band 0.5 to 1.5 m
+    let values = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5 / 6.0, 1.5 / 6.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.colours = vec![engine::Colour::from([1.0, 0.0, 0.0])];
+    clip.device = Some("test kinect for the band".into());
+    e.render(&show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Band", 1) }]), 0.0, &Signals::default());
+    let pixels = e.read_preview();
+    let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+    let at = |x: usize| &pixels[((h / 2) * w + x) * 4..][..3];
+    let (person, wall) = (at(w / 4), at(w * 3 / 4));
+    assert!(person[0] > person[1] + 60, "the person tinted: {person:?}");
+    assert!(wall[0] > 5 && wall[0] == wall[1] && wall[0] < 120, "the wall dimmed grey, not cut: {wall:?}");
+}
+
+/// Depth coral grows a pattern out of a body in range and stays black where the Kinect sees nothing.
+#[test]
+fn depth_coral_grows_out_of_a_body() {
+    // a dome on the left half, 0.9 m in its middle to 1.3 m at its rim, so the light has a slope to follow
+    let body = |near: u16| {
+        let dome: Vec<u16> = (0..32)
+            .map(|at| {
+                let (x, y) = ((at % 8) as f32, (at / 8) as f32);
+                let off = ((x - 1.5).powi(2) + (y - 1.5).powi(2)).sqrt() / 2.2;
+                if x < 4.0 && near > 0 { near + (400.0 * off.min(1.0)) as u16 } else { 0 }
+            })
+            .collect();
+        engine::put_test_depth((8, 4), &dome, Some("test kinect for coral"))
+    };
+    engine::put_test_depth((2, 1), &[0, 0], Some("test kinect seeing nothing for coral"));
+    // the lit pixels of a Depth coral on `device` after running from `from` to `to` seconds on `e`
+    let lit = |e: &mut engine::Engine, device: &str, (from, to): (f32, f32), name: &str| {
+        let mut clip = Clip::new("Depth coral");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        // Mirror off; Kick 0, since the test's beat stands still at its start, where a kick drops a burst every step
+        clip.params[10] = Param::new(0.0);
+        clip.params[7] = Param::new(0.0);
+        clip.device = Some(device.into());
+        let coral = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Coral", 1) }]);
+        for frame in (from * 30.0) as usize..(to * 30.0) as usize {
+            let seconds = frame as f32 / 30.0;
+            e.render(&coral, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = e.read_preview();
+        // with `FRAKTVLIZER_SHOT`, the pictures to look at
+        if let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") {
+            save_shot(std::path::Path::new(&dir).join(format!("coral {name}.png")), &pixels);
+        }
+        pixels.chunks(4).filter(|pixel| pixel[0] > 100).count()
+    };
+    body(900);
+    let mut e = engine();
+    let early = lit(&mut e, "test kinect for coral", (0.0, 0.4), "at 0.4 s");
+    let later = lit(&mut e, "test kinect for coral", (0.4, 8.0), "at 8 s");
+    body(0);
+    let gone = lit(&mut e, "test kinect for coral", (8.0, 30.0), "22 s after");
+    let none = lit(&mut engine(), "test kinect seeing nothing for coral", (0.0, 2.0), "seeing nothing");
+    println!("coral: {early} lit at 0.4 s, {later} at 8 s, {gone} 22 s after the body left, {none} seeing nothing");
+    assert!(early > 100 && none == 0, "lit pixels with a body {early}, without {none}");
+    assert!(later as f32 > early as f32 * 1.3, "it grows: {early} then {later}");
+    assert!((gone as f32) < later as f32 * 0.5, "and dies back once the body has gone: {later} then {gone}");
+}
+
+/// Depth dust: dots cover what stands between Near and Far (the left half) and nothing else; once it has gone, the
+/// dots it left stay a while and drift, then fade away over Life.
+#[test]
+fn depth_dust_covers_a_body_and_drifts_off_after_it() {
+    let kinect = "test kinect for depth dust";
+    let half = |depth: u16| engine::put_test_depth((4, 2), &[depth, depth, 0, 0, depth, depth, 0, 0], Some(kinect));
+    half(1000);
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+    // Near, Far, Density, Size, Variety, Perspective, Shrink, Life 0 (half a second), Drift, no Fall, Shed 0, Kick 0,
+    // Colour, Fill on, Mirror off, People off
+    let values = [0.5, 1.5, 0.5, 0.3, 0.0, 0.5, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    (clip.params[0], clip.params[1]) = (metres(0.5), metres(1.5));
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    // the mean red of the columns from `from` to `to` (shares of the width)
+    let mut lit = |seconds: f32, from: f32, to: f32| {
+        e.render(&dust, seconds, &Signals::default());
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let columns = (from * w as f32) as usize..(to * w as f32) as usize;
+        let sum: usize = (0..h).flat_map(|y| columns.clone().map(move |x| (y * w + x) * 4)).map(|at| pixels[at] as usize).sum();
+        (sum as f32 / (h * columns.len()) as f32, pixels)
+    };
+    lit(0.0, 0.0, 0.5);
+    let (body, on_body) = lit(0.1, 0.05, 0.45);
+    let (beside, _) = lit(0.15, 0.55, 0.95);
+    assert!(body > 20.0 && beside < 1.0, "dots on the body {body}, beside it {beside}");
+    half(0);
+    let (left, drifted) = lit(0.3, 0.05, 0.45);
+    assert!(left > 5.0, "the dust stays a while: {left}");
+    assert_ne!(drifted, on_body, "and drifts");
+    let (gone, _) = lit(1.5, 0.0, 1.0);
+    assert!(gone < 0.5, "and is gone after its Life: {gone}");
+}
+
+/// Depth dust's Density: a body covered at Density 1 lights more of the picture than at 0; moved while it plays, the
+/// dots stay (no fresh start, which would leave a frame dark); Variety and Shrink at their ends still draw.
+#[test]
+fn depth_dust_density_sets_how_many_dots_and_can_be_played() {
+    let kinect = "test kinect for density";
+    engine::put_test_depth((2, 1), &[1000, 1000], Some(kinect));
+    let (mut e, mut seconds) = (engine(), 0.0);
+    let mut lit = |density: f32, variety: f32, frames: usize| {
+        let mut clip = Clip::new("Depth dust");
+        clip.params[0] = Param::new(0.5 / engine::DEPTH_RANGE_M);
+        clip.params[1] = Param::new(1.5 / engine::DEPTH_RANGE_M);
+        // Mirror off, Shed 0, Kick 0; Density, Variety, Shrink
+        clip.params[14] = Param::new(0.0);
+        clip.params[10] = Param::new(0.0);
+        clip.params[11] = Param::new(0.0);
+        (clip.params[2], clip.params[4], clip.params[6]) = (Param::new(density), Param::new(variety), Param::new(1.0));
+        clip.device = Some(kinect.into());
+        let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+        for _ in 0..frames {
+            seconds += 1.0 / 30.0;
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        e.read_preview().chunks(4).filter(|pixel| pixel[0] > 40).count()
+    };
+    let sparse = lit(0.0, 0.0, 4);
+    // one frame after each move: no dark frame of a fresh start
+    let (dense, back, varied) = (lit(1.0, 0.0, 1), lit(0.5, 0.0, 1), lit(0.5, 1.0, 1));
+    assert!(dense > sparse * 2, "lit at Density 0 {sparse}, at 1 {dense}");
+    assert!(back > sparse && back < dense, "at 0.5, a frame after 1: {back}");
+    assert!(varied > 0, "with Variety and Shrink: {varied}");
+}
+
+/// Depth dust's Shed and Fall: a body standing still in the top half sheds dust that falls into the bottom half; with
+/// Shed 0 the bottom half stays dark.
+#[test]
+fn depth_dust_sheds_off_a_still_body_and_lets_it_fall() {
+    let kinect = "test kinect for shedding";
+    engine::put_test_depth((4, 2), &[1000, 1000, 1000, 1000, 0, 0, 0, 0], Some(kinect));
+    let mut e = engine();
+    let mut bottom = |shed: f32| {
+        let mut clip = Clip::new("Depth dust");
+        // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life, Drift, Fall all the way, Shed,
+        // Colour, Fill on, Mirror off, People off
+        let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.3, 1.0, shed, 0.0, 0.0, 1.0, 0.0, 0.0];
+        clip.params = values.iter().map(|value| Param::new(*value)).collect();
+        clip.device = Some(kinect.into());
+        let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+        for frame in 0..90 {
+            let seconds = shed * 100.0 + frame as f32 / 30.0;
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+        }
+        let pixels = &e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let sum: usize = (h * 6 / 10..h).flat_map(|y| (0..w).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+        sum as f32 / (w * (h - h * 6 / 10)) as f32
+    };
+    let (still, shed) = (bottom(0.0), bottom(1.0));
+    assert!(still < 0.5 && shed > 2.0, "below the body: Shed 0 {still}, Shed 1 {shed}");
+}
+
+/// Depth dust with Shed on: a body that comes back where its own dust is still falling (an arm moved down the way
+/// it went up) is covered again at once, not only once that dust has died a Life later (user, 2026-12-04).
+#[test]
+fn depth_dust_covers_a_body_that_comes_back_over_its_own_trail() {
+    let kinect = "test kinect for coming back";
+    let top = |depth: u16| engine::put_test_depth((4, 2), &[depth, depth, depth, depth, 0, 0, 0, 0], Some(kinect));
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life 0.5 (about 5 s), Drift, Fall all the
+    // way, a little Shed, Colour, Fill on, Mirror off, People off
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.3, 1.0, 0.01, 0.0, 0.0, 1.0, 0.0, 0.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    let mut top_lit = |from: f32, to: f32| {
+        let mut seconds = from;
+        while seconds < to {
+            e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+            seconds += 1.0 / 30.0;
+        }
+        let pixels = &e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let sum: usize = (0..h * 4 / 10).flat_map(|y| (0..w).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+        sum as f32 / (w * (h * 4 / 10)) as f32
+    };
+    top(1000);
+    let covered = top_lit(0.0, 0.5);
+    // gone for a second: its dust falls a third of the way down, still alive
+    top(0);
+    let left = top_lit(0.5, 1.5);
+    top(1000);
+    let back = top_lit(1.5, 1.6);
+    assert!(left < covered * 0.5, "the dust fell away: {covered} then {left}");
+    assert!(back > covered * 0.7, "covered again at once: {covered}, back {back}");
+}
+
+/// With a Kinect plugged in and the people finder's model in `FRAKTVLIZER_MODELS`: Depth dust with People on for 60 s
+/// (the first load on a Mac compiles the model for CoreML, 30 to 50 s)
+/// at 1280×720, as the output draws it, printing the frames a second (the model shares the GPU) and what the finder
+/// says, and writing the last frame as `people.png` to `FRAKTVLIZER_SHOT`. Run alone, by name, with `--ignored
+/// --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3 and the people finder's model"]
+fn depth_dust_finds_people_on_a_real_kinect() {
+    engine::people::set_folder(std::env::var("FRAKTVLIZER_MODELS").expect("FRAKTVLIZER_MODELS").into());
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 4 m, the rest as it starts, Narrow's reach, People on
+    let values = [0.5 / 6.0, 4.0 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.5, 0.4, 0.5, 0.3, 0.0, 0.0, 1.0, 1.0, 1.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    let dust =
+        Show { width: 1280, height: 720, ..show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]) };
+    let start = std::time::Instant::now();
+    let (mut frames, mut last_state) = (0, None);
+    while start.elapsed().as_secs_f32() < 60.0 {
+        let seconds = start.elapsed().as_secs_f32();
+        e.render(&dust, seconds, &Signals { seconds, ..Signals::default() });
+        e.read_preview();
+        frames += 1;
+        let state = engine::people::state();
+        if last_state.as_ref() != Some(&state) {
+            println!("{seconds:.1} s: {state:?}");
+            last_state = Some(state);
+        }
+        if frames % 60 == 0 {
+            println!("{seconds:.1} s: {:.1} fps so far", frames as f32 / seconds);
+        }
+    }
+    println!("{frames} frames in 60 s: {:.1} fps; {:?}", frames as f32 / 60.0, engine::depth_error(None));
+    let dir = std::path::PathBuf::from(std::env::var("FRAKTVLIZER_SHOT").expect("FRAKTVLIZER_SHOT"));
+    save_shot(dir.join("people.png"), &e.read_preview());
+}
+
+/// Depth dust with People on: of a wall at 1 m across the whole picture only the person the people finder found
+/// (the left half) turns to dots; a mask whose middle depth the depth no longer has (a wall the person just left)
+/// counts for nobody; and without a mask People falls back to Near / Far.
+#[test]
+fn depth_dust_with_people_keeps_only_the_people() {
+    let kinect = "test kinect for people";
+    let wall = || engine::put_test_depth((4, 2), &[1000; 8], Some(kinect));
+    let mut e = engine();
+    let mut clip = Clip::new("Depth dust");
+    // Near 0.5 m, Far 1.5 m, Density, Size, Variety, Perspective, Shrink, Life 0, Drift, Fall, Shed, Colour, Fill on,
+    // Mirror off, People on
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.5, 0.3, 0.0, 0.5, 0.0, 0.0, 0.5, 0.5, 0.3, 0.0, 0.0, 1.0, 0.0, 1.0];
+    clip.params = values.iter().map(|value| Param::new(*value)).collect();
+    clip.device = Some(kinect.into());
+    let dust = show(vec![Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Dust", 1) }]);
+    // the mean red of the left and the right half, after a few frames from `start`
+    let mut halves = |start: f32| {
+        for frame in 0..4 {
+            e.render(&dust, start + frame as f32 * 0.05, &Signals::default());
+        }
+        let pixels = e.read_preview();
+        let (w, h) = (PREVIEW_SIZE.0 as usize, PREVIEW_SIZE.1 as usize);
+        let pixels = &pixels;
+        let mean = |from: usize, to: usize| {
+            let sum: usize = (0..h).flat_map(|y| (from..to).map(move |x| pixels[(y * w + x) * 4] as usize)).sum();
+            sum as f32 / (h * (to - from)) as f32
+        };
+        (mean(w / 20, w * 9 / 20), mean(w * 11 / 20, w * 19 / 20))
+    };
+    wall();
+    let (left, right) = halves(0.0);
+    assert!(left > 20.0 && right > 20.0, "no mask: the whole wall {left} {right}");
+    engine::put_test_people((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], Some(kinect));
+    wall();
+    let (left, right) = halves(10.0);
+    assert!(left > 20.0 && right < 1.0, "the person {left}, the rest {right}");
+    engine::put_test_people((4, 2), &[2000; 8], Some(kinect));
+    wall();
+    let (left, right) = halves(20.0);
+    assert!(left < 1.0 && right < 1.0, "a mask 1 m off the depth counts for nobody: {left} {right}");
+}
+
+/// The Depth clip and the Depth mask with People on, over a wall at 1 m with a person on its left half: the clip
+/// draws only the person; a black layer masked over white stays black only on the person, white shows round them.
+#[test]
+fn the_depth_clip_and_mask_with_people_keep_only_the_people() {
+    let kinect = "test kinect for people in clips";
+    engine::put_test_people((4, 2), &[1000, 1000, 0, 0, 1000, 1000, 0, 0], Some(kinect));
+    engine::put_test_depth((4, 2), &[1000; 8], Some(kinect));
+    let mut e = engine();
+    let mut red_at = |layers: Vec<Layer>, x: f32| {
+        e.render(&show(layers), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    // Fill on, Mirror off, Near 0.5 m, Far 2 m, grey, Wide, People on
+    let mut depth = Clip::depth();
+    let values = [1.0, 0.0, 0.5 / 6.0, 2.0 / 6.0, 0.0, 0.0, 1.0];
+    depth.params = values.iter().map(|value| Param::new(*value)).collect();
+    depth.device = Some(kinect.into());
+    let clip_layer = || Layer { clips: vec![Some(depth.clone())], playing: Some(0), ..Layer::new("Depth", 1) };
+    assert!(red_at(vec![clip_layer()], 0.2) > 50, "the clip draws the person");
+    near(red_at(vec![clip_layer()], 0.8), 0);
+    let mut mask = Effect::new("Depth mask").unwrap();
+    // Near 0.5 m, Far 1.5 m, Softness 0, Fill on, Mirror off, People on
+    let values = [0.5 / 6.0, 1.5 / 6.0, 0.0, 1.0, 0.0, 1.0];
+    mask.params = values.iter().map(|value| Param::new(*value)).collect();
+    mask.device = Some(kinect.into());
+    let solid = |level: f32, effects: Vec<Effect>| {
+        let mut clip = Clip::new("Solid");
+        clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+        clip.effects = effects;
+        Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+    };
+    near(red_at(vec![solid(1.0, vec![]), solid(0.0, vec![mask.clone()])], 0.2), 0);
+    near(red_at(vec![solid(1.0, vec![]), solid(0.0, vec![mask])], 0.8), 255);
+}
+
+/// A black layer with a Depth mask over white: black stays where something is between Near and
+/// Far, the white below shows where it is nearer, farther or not measured.
+#[test]
+fn a_depth_mask_keeps_what_lies_between_near_and_far() {
+    put_half_at_one_metre();
+    let mut e = engine();
+    let mut red_at = |near: f32, far: f32, x: f32| {
+        let mut mask = Effect::new("Depth mask").unwrap();
+        let metres = |m: f32| Param::new(m / engine::DEPTH_RANGE_M);
+        // Softness 0, Fill on, Mirror off
+        mask.params = vec![metres(near), metres(far), Param::new(0.0), Param::new(1.0), Param::new(0.0)];
+        let solid = |level: f32, effects: Vec<Effect>| {
+            let mut clip = Clip::new("Solid");
+            clip.params = vec![Param::new(0.0), Param::new(0.0), Param::new(level)];
+            clip.effects = effects;
+            Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Solid", 1) }
+        };
+        e.render(&show(vec![solid(1.0, vec![]), solid(0.0, vec![mask])]), 0.0, &Signals::default());
+        let pixels = e.read_preview();
+        let px = (x * (PREVIEW_SIZE.0 - 1) as f32) as u32;
+        pixels[((PREVIEW_SIZE.1 / 2 * PREVIEW_SIZE.0 + px) * 4) as usize] as i32
+    };
+    near(red_at(0.5, 1.5, 0.2), 0);
+    near(red_at(0.5, 1.5, 0.8), 255);
+    near(red_at(1.2, 2.0, 0.2), 255);
+    near(red_at(0.25, 0.8, 0.2), 255);
+}
+
+/// With a Kinect plugged in: a depth clip starts the stream and draws a picture, the stream stops
+/// once nothing draws it, and starts again. Run alone, by name, with `--ignored --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3"]
+fn a_kinect_streams_stops_when_idle_and_starts_again() {
+    let mut e = engine();
+    let layer = Layer { clips: vec![Some(Clip::depth())], playing: Some(0), ..Layer::new("Depth", 1) };
+    let depth = show(vec![layer]);
+    let mut lit_within = |seconds: u64| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(seconds) {
+            e.render(&depth, 0.0, &Signals::default());
+            if e.read_preview().chunks(4).any(|p| p[0] > 0) {
+                return Some(start.elapsed());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        None
+    };
+    let first = lit_within(10).unwrap_or_else(|| panic!("no depth picture: {:?}", engine::depth_error(None)));
+    println!("first picture after {first:?}");
+    // nothing draws it for longer than the idle time: the stream ends, then a draw starts it again
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let again = lit_within(10).unwrap_or_else(|| panic!("no picture after the restart: {:?}", engine::depth_error(None)));
+    println!("picture again after {again:?}");
+    assert_eq!(engine::depth_error(None), None);
+}
+
+/// With a Kinect plugged in: a Narrow depth clip switches the stream to the narrow mode and draws, and
+/// an Infrared clip beside it draws from the same stream. Run alone, by name, with `--ignored --nocapture`.
+#[test]
+#[ignore = "needs an Azure Kinect on USB 3"]
+fn a_kinect_streams_narrow_and_infrared() {
+    let mut e = engine();
+    let mut depth = Clip::depth();
+    depth.params[5] = Param::new(1.0);
+    let lit_within = |e: &mut Engine, show: &Show, seconds: u64| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(seconds) {
+            e.render(show, 0.0, &Signals::default());
+            if e.read_preview().chunks(4).filter(|p| p[0] > 0).count() > 50 {
+                return Some(start.elapsed());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        None
+    };
+    let narrow = show(vec![Layer { clips: vec![Some(depth)], playing: Some(0), ..Layer::new("Depth", 1) }]);
+    let first = lit_within(&mut e, &narrow, 10).unwrap_or_else(|| panic!("no narrow depth picture: {:?}", engine::depth_error(None)));
+    println!("narrow depth after {first:?}");
+    // a Wide clip shown meanwhile gets the narrow picture, and the inspector says so
+    let wide: Vec<f32> = engine::DEPTH_PARAMS.iter().map(|(_, default)| *default).collect();
+    assert_eq!(engine::depth_view_elsewhere(engine::Feed::Depth, &wide, None), Some("Narrow"));
+    let infrared = show(vec![Layer { clips: vec![Some(Clip::infrared())], playing: Some(0), ..Layer::new("Infrared", 1) }]);
+    let lit = lit_within(&mut e, &infrared, 10).unwrap_or_else(|| panic!("no infrared picture: {:?}", engine::depth_error(None)));
+    println!("infrared after {lit:?}");
+    assert_eq!(engine::depth_error(None), None);
+}
+
+/// The depth decode's shaders build on this GPU and run: a frame of zeros with a zero uniform (an image
+/// of no pixels) decodes to no readings.
+#[test]
+fn the_depth_decode_builds_and_runs() {
+    let (device, queue) = gpu();
+    let mode = kinect::Mode::WfovBinned;
+    let pixels = mode.size().0 * mode.size().1;
+    let tables = kinect::gpu::Tables { mode, per_pixel: vec![[0.0; 4]; pixels], lookup: vec![0.0; 1024 + 384] };
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut decode = engine::GpuDecode::new(&device, &queue, &tables);
+    let params = kinect::gpu::FrameParams {
+        uniform: [0; kinect::gpu::UNIFORM_BYTES],
+        rotate: std::sync::Arc::new(vec![0.0; pixels * 6]),
+        rotation_built: 0,
+    };
+    decode.decode(&device, &queue, &vec![0; mode.frame_bytes()], &params);
+    let (depth, ir) = decode.read(&device, &queue).unwrap();
+    assert!(pollster::block_on(scope.pop()).is_none());
+    assert!(depth.iter().chain(&ir).all(|&v| v == 0));
+}
+
+/// The GPU decode against the CPU decode on a capture (`kinect`'s `matches_dk_link` says how to make one;
+/// kept out of the repository, it shows a room). With `FRAKTVLIZER_SHOT=<dir>` it also writes the last
+/// frame's GPU depth as `depth.png`, 0.25 m white to 3 m black.
+///
+/// `KINECT_GOLD=<dir> KINECT_MODE=wfov_2x2binned cargo test -p engine --test render the_gpu_decode_matches_the_cpu_decode -- --ignored --nocapture`
+#[test]
+#[ignore = "needs a capture in KINECT_GOLD"]
+fn the_gpu_decode_matches_the_cpu_decode() {
+    let dir = std::path::PathBuf::from(std::env::var("KINECT_GOLD").expect("KINECT_GOLD"));
+    let mode = match std::env::var("KINECT_MODE").as_deref() {
+        Ok("nfov_unbinned") => kinect::Mode::NfovUnbinned,
+        _ => kinect::Mode::WfovBinned,
+    };
+    let block = std::fs::read(dir.join("calibration_block.bin")).unwrap();
+    let json = std::fs::read_to_string(dir.join("calibration.json")).unwrap();
+    let (mut cpu, mut gpu_side) = (kinect::Decoder::new(mode, &block, &json).unwrap(), kinect::Decoder::new(mode, &block, &json).unwrap());
+    let (device, queue) = gpu();
+    let mut decode = engine::GpuDecode::new(&device, &queue, &gpu_side.gpu_tables().expect("a mode the shader decodes"));
+    let (width, height) = mode.size();
+    let (mut depth, mut ir) = (vec![0u16; width * height], vec![0u16; width * height]);
+    let mut frame = 0;
+    let mut last = Vec::new();
+    while let Ok(raw) = std::fs::read(dir.join(format!("raw_{frame}.bin"))) {
+        cpu.decode(&raw, &mut depth, &mut ir).unwrap();
+        let params = gpu_side.follow(&raw).unwrap();
+        let started = std::time::Instant::now();
+        decode.decode(&device, &queue, &raw, &params);
+        let (gpu_depth, gpu_ir) = decode.read(&device, &queue).unwrap();
+        let took = started.elapsed();
+        let both = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0).count();
+        let either = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 || b != 0).count();
+        let close = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0 && a.abs_diff(b) <= 1).count();
+        let exact = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a == b).count();
+        let farthest = depth.iter().zip(&gpu_depth).filter(|&(&a, &b)| a != 0 && b != 0).map(|(&a, &b)| a.abs_diff(b)).max().unwrap_or(0);
+        let ir_close = ir.iter().zip(&gpu_ir).filter(|&(&a, &b)| a.abs_diff(b) <= 1).count();
+        let share = |n: usize, of: usize| 100.0 * n as f64 / of.max(1) as f64;
+        println!(
+            "frame {frame}: {took:.1?} with readback, exact {:.3}%, valid in both {both} of {either} ({:.3}%), within 1 mm {:.3}% \
+             (farthest {farthest} mm), IR within 1 {:.3}%",
+            share(exact, depth.len()),
+            share(both, either),
+            share(close, both),
+            share(ir_close, ir.len()),
+        );
+        // a pixel on a gate's edge may fall either side of it, and one on the de-alias table's edge into the next wrap
+        assert!(share(both, either) >= 99.5 && share(close, both) >= 99.9 && share(ir_close, ir.len()) >= 99.9);
+        last = gpu_depth;
+        frame += 1;
+    }
+    assert!(frame > 0, "no raw_0.bin in {}", dir.display());
+    if let Some(shot) = std::env::var_os("FRAKTVLIZER_SHOT") {
+        let grey = |mm: u16| if mm == 0 { 0 } else { (255.0 * (3000.0 - mm as f32) / 2750.0).clamp(0.0, 255.0) as u8 };
+        let rgba: Vec<u8> = last.iter().flat_map(|&mm| [grey(mm), grey(mm), grey(mm), 255]).collect();
+        engine::save_picture(&std::path::Path::new(&shot).join("depth.png"), (width as u32, height as u32), &rgba).unwrap();
+        // and as the depth camera's cloud, turned a little so its depth shows (seen through a pinhole, not the lens)
+        engine::put_test_cloud((width, height), &last);
+        let mut object = engine::Object::depth_camera();
+        object.placement[4].value = 0.6;
+        let layer = Layer { clips: vec![Some(Clip::of_object(&object))], playing: Some(0), ..Layer::new("3D", 1) };
+        let mut e = Engine::new(device.clone(), queue.clone(), 1280, 720);
+        e.render(&Show { width: 1280, height: 720, objects: vec![object], ..show(vec![layer]) }, 1.0, &Signals::default());
+        save_shot(std::path::Path::new(&shot).join("cloud.png"), &e.read_preview());
+    }
 }
 
 /// Key effects make their layer see-through where they key, so the layer below shows; effects

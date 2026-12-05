@@ -50,6 +50,105 @@ pub(crate) fn mappable(response: &egui::Response, target: Target, spots: &mut Ve
     });
 }
 
+/// The camera or Kinect `device` that something reading `feed` draws from: the default, or one found. Listed
+/// only while open: `cameras` as ffmpeg found them (None: still looking), Kinects by USB, which opens none.
+/// Only devices that can give `feed` are offered.
+pub(crate) fn device_menu(
+    ui: &mut Ui,
+    feed: engine::Feed,
+    device: &mut Option<String>,
+    cameras: Option<Vec<String>>,
+    width: f32,
+) -> egui::Response {
+    let kinect = !matches!(feed, engine::Feed::Camera);
+    let (label, default) = if kinect { ("Kinect", "First Kinect") } else { ("Camera", "Camera in Settings") };
+    let current = device.clone().unwrap_or_else(|| default.into());
+    let mut chosen = None;
+    let response = crate::widgets::picker(ui, label, &current, width, |ui| {
+        if crate::menu::choice(ui, default, "", device.is_none()) {
+            chosen = Some(None);
+        }
+        let found = if kinect { Some(engine::kinects()) } else { cameras };
+        match found {
+            None => crate::menu::disabled(ui, "Looking…", "", "ffmpeg is listing the cameras."),
+            Some(names) if names.is_empty() => {
+                crate::menu::disabled(ui, &format!("No {} found", label.to_lowercase()), "", "None is connected.")
+            }
+            Some(names) => {
+                for name in names {
+                    if crate::menu::choice(ui, &name, "", device.as_ref() == Some(&name)) {
+                        chosen = Some(Some(name));
+                    }
+                }
+            }
+        }
+    });
+    if let Some(name) = chosen {
+        *device = name;
+    }
+    response
+}
+
+/// In the warning colour, when the Kinect `device` is not plugged in and the first one stands in for it
+/// (`engine::kinect_stands_in`): not what the show asks.
+pub(crate) fn stand_in_note(ui: &mut Ui, device: Option<&str>) {
+    if engine::kinect_stands_in(device) {
+        let text = "This Kinect is not plugged in: showing the first one.";
+        ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
+    }
+}
+
+/// The picture number (under `output::CLIP_SLOT`) of the depth band preview; far above every other lone picture.
+const DEPTH_BAND: usize = 1 << 19;
+
+/// The inspector's Near / Far preview for a source reading the depth (Depth dust and coral, Depth mask and lines),
+/// whose own picture is black until someone stands in range: while its Near or Far is dragged, a Depth picture of
+/// the whole reach with that band tinted and the rest dimmed, so the walls Far must stay short of show at soundcheck
+/// too. A lone clip picture, never on the output and never in the show.
+pub(crate) struct DepthBand {
+    /// The Depth clip to draw this frame, set by the source whose Near or Far is dragged.
+    pub asked: Option<Clip>,
+    /// The picture as drawn last.
+    pub shown: Option<(egui::TextureId, Rect)>,
+}
+
+impl DepthBand {
+    /// Under a source's values: asks for the preview while `near_far` (its Near and Far rows) is dragged, and
+    /// shows it. `values` are the source's own with their `names`, read by name so every source fits.
+    fn under(
+        &mut self,
+        ui: &mut Ui,
+        near_far: Option<egui::Response>,
+        names: &[&str],
+        values: &[f32],
+        device: &Option<String>,
+        width: f32,
+    ) {
+        // only while held: shown on hover it pushed everything below in and out as the pointer crossed the rows
+        if !near_far.is_some_and(|rows| rows.dragged()) {
+            return;
+        }
+        let value = |name: &str| names.iter().position(|had| *had == name).and_then(|at| values.get(at)).copied().unwrap_or(0.0);
+        let mut clip = Clip::depth();
+        // Fill, Mirror, the whole reach (Near 0, Far all of it), Colour off, View as runs, People, then the band
+        let shown = [value("Fill"), value("Mirror"), 0.0, 1.0, 0.0, 0.0, value("People"), value("Near"), value("Far")];
+        clip.params = shown.iter().map(|value| Param::new(*value)).collect();
+        let tint = focus();
+        clip.colours = vec![engine::Colour::from([tint.r(), tint.g(), tint.b()].map(|channel| channel as f32 / 255.0))];
+        clip.device = device.clone();
+        self.asked = Some(clip);
+        ui.add_space(4.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), Sense::hover());
+        crate::widgets::thumbnail(ui, rect, self.shown, Color32::WHITE);
+    }
+}
+
+/// The Near and Far rows' responses together, for `DepthBand::under`, when a source has both.
+fn near_far(rows: &[(&str, egui::Response)]) -> Option<egui::Response> {
+    let row = |name: &str| rows.iter().find(|(had, _)| *had == name).map(|(_, response)| response.clone());
+    Some(row("Near")?.union(row("Far")?))
+}
+
 /// An effect chain: each effect in a card (drag the grip to reorder, the dot turns it on and off),
 /// then "+ Add effect". `target` names a parameter for mapping.
 #[allow(clippy::too_many_arguments)]
@@ -62,6 +161,7 @@ pub(crate) fn chain(
     target: Option<&dyn Fn(usize, usize) -> Target>,
     spots: &mut Vec<(Rect, Target)>,
     mapped: &mut Option<Target>,
+    band: &mut DepthBand,
 ) {
     let chain_id = Id::unique(("chain", title));
     ui.push_id(title, |ui| {
@@ -125,7 +225,12 @@ pub(crate) fn chain(
                             effect.params.push(engine::Param::new(*default));
                         }
                         let def = EFFECTS.iter().find(|def| def.name == effect.kind);
+                        if def.is_some_and(|def| def.reads_depth()) {
+                            device_menu(ui, engine::Feed::Depth, &mut effect.device, None, inner);
+                            stand_in_note(ui, effect.device.as_deref());
+                        }
                         let live: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
+                        let mut rows = Vec::new();
                         for (p, (param_ref, (name, default))) in effect.params.iter_mut().zip(defaults).enumerate() {
                             let about = crate::params::about_value(&effect.kind, p, engine::about(&effect.kind));
                             let reading = def.map_or(Reading::Plain, |def| def.reading(p));
@@ -138,6 +243,12 @@ pub(crate) fn chain(
                             if let Some(target) = target {
                                 mappable(&response, target(index, p), spots, mapped);
                             }
+                            rows.push((*name, response));
+                        }
+                        if def.is_some_and(|def| def.reads_depth()) {
+                            let names: Vec<&str> = defaults.iter().map(|(name, _)| *name).collect();
+                            let values: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
+                            band.under(ui, near_far(&rows), &names, &values, &effect.device, inner);
                         }
                         if let Some(info) = &plugin_info {
                             plugin_values(ui, (title, index), &mut effect.params, info, signals, inner, |response, p| {
@@ -308,6 +419,27 @@ impl App {
         }
     }
 
+    /// `device_menu` for a Live clip, the 3D depth camera or a patch's Camera node, the cameras listed by ffmpeg
+    /// on a thread (`look_for_cameras`, asked again at each click).
+    pub(crate) fn device_picker(&mut self, ui: &mut Ui, feed: engine::Feed, device: &mut Option<String>, width: f32) {
+        let cameras = engine::lock(&self.cameras).clone();
+        if device_menu(ui, feed, device, cameras, width).clicked() && matches!(feed, engine::Feed::Camera) {
+            self.look_for_cameras();
+        }
+    }
+
+    /// A `DepthBand` for an inspector this frame, with the picture as drawn last.
+    pub(crate) fn depth_band(&self) -> DepthBand {
+        DepthBand { asked: None, shown: self.shown_picture((output::CLIP_SLOT, DEPTH_BAND)) }
+    }
+
+    /// Asks for the band's picture when a source's Near or Far was dragged this frame.
+    pub(crate) fn ask_depth_band(&self, band: DepthBand) {
+        if let Some(clip) = band.asked {
+            self.wanted.borrow_mut().clips.push((DEPTH_BAND, clip));
+        }
+    }
+
     pub(crate) fn inspector_params(
         &mut self,
         ui: &mut Ui,
@@ -318,6 +450,7 @@ impl App {
     ) {
         let signals = self.signals();
         let width = ui.available_width();
+        let mut band = self.depth_band();
         let layer = &mut show.layers[selected];
         let top = ui.cursor().top();
         if let Some((column, clip)) =
@@ -331,21 +464,45 @@ impl App {
                 *mapped = Some(Target::Colour { layer: Some(selected), column: Some(column), effect: None, colour: None, channel });
             }
         }
-        if let Some((column, clip)) =
-            layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.feed.is_some())
-        {
-            section_named(ui, "Camera", &clip.title());
-            for (index, (name, default)) in engine::CAMERA_PARAMS.iter().enumerate() {
+        if let Some((column, clip, feed)) = layer.playing.and_then(|column| {
+            let clip = layer.clips.get_mut(column)?.as_mut()?;
+            let feed = clip.feed?;
+            Some((column, clip, feed))
+        }) {
+            section_named(ui, feed.name(), &clip.title());
+            self.device_picker(ui, feed, &mut clip.device, width);
+            for (index, (name, default)) in feed.params().iter().enumerate() {
                 // a clip saved with fewer parameters gets them at their defaults
                 if clip.params.len() <= index {
                     clip.params.push(engine::Param::new(*default));
                 }
-                let response = crate::params::param(ui, ("camera", index), name, &mut clip.params[index], *default, &signals, width);
+                let read = (*default, feed.reading(index), feed.about().unwrap_or(""));
+                let response = crate::params::param_read(ui, (feed.name(), index), name, &mut clip.params[index], read, &signals, width);
                 mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
             }
-            match engine::camera_error() {
-                Some(error) => crate::widgets::note(ui, &error),
-                None => crate::widgets::note(ui, "The camera chosen in File › Settings… › Camera."),
+            let device = clip.device.as_deref();
+            match (feed.error(device), feed) {
+                (Some(error), _) => crate::widgets::note(ui, &error),
+                (None, engine::Feed::Camera) if device.is_none() => crate::widgets::note(ui, "The camera chosen in Settings › Inputs."),
+                (None, engine::Feed::Camera) => {}
+                (None, engine::Feed::Depth | engine::Feed::Infrared) => crate::widgets::note(
+                    ui,
+                    "An Azure Kinect on USB 3. Wide reaches 0.25 to 2.9 m, Narrow 0.5 to 3.9 m. Each Kinect sends one \
+                     View at a time: while any layer plays a Narrow clip of it, its clips all show Narrow.",
+                ),
+            }
+            if !matches!(feed, engine::Feed::Camera) {
+                stand_in_note(ui, device);
+            }
+            if matches!(feed, engine::Feed::Camera) && Button::new("Camera settings").quiet().show(ui).clicked() {
+                (self.settings_open, self.settings_category) = (true, crate::settings::Category::Inputs);
+            }
+            // the rule above, when it bites this clip (a Wide one shown Narrow; the other way round lasts only while the
+            // stream switches): say so in the warning colour, as other things that are not what the show asks
+            let values: Vec<f32> = clip.params.iter().map(|param| param.value).collect();
+            if engine::depth_view_elsewhere(feed, &values, clip.device.as_deref()) == Some("Narrow") {
+                let text = "Showing Narrow: another layer plays a Narrow clip of this Kinect, which sends one View at a time.";
+                ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
             }
         }
         if let Some((column, clip)) = layer
@@ -480,12 +637,17 @@ impl App {
                 .find(|def| def.name == clip.generator && !clip.fx && clip.patch.is_none() && clip.video.is_none() && clip.object.is_none())
             {
                 section_named(ui, "Clip", &title);
+                if def.reads_depth() {
+                    self.device_picker(ui, engine::Feed::Depth, &mut clip.device, width);
+                    stand_in_note(ui, clip.device.as_deref());
+                }
                 // a clip saved before generators had parameters gets them the first time it is inspected
                 for (index, (_, default)) in def.params.iter().enumerate().skip(clip.params.len()) {
                     clip.params.insert(index, Param::new(*default));
                 }
                 // live values, so a modulated mode switch dims and frees its sliders as it plays
                 let live: Vec<f32> = clip.params.iter().map(|param| param.at(&signals)).collect();
+                let mut rows = Vec::new();
                 for (index, (param_ref, (name, default))) in clip.params.iter_mut().zip(def.params).enumerate() {
                     let response = ui
                         .add_enabled_ui(!def.idle(index, &live), |ui| {
@@ -501,6 +663,12 @@ impl App {
                         })
                         .inner;
                     mappable(&response, Target::ClipParam { layer: selected, column, param: index }, spots, mapped);
+                    rows.push((*name, response));
+                }
+                if def.reads_depth() {
+                    let names: Vec<&str> = def.params.iter().map(|(name, _)| *name).collect();
+                    let values: Vec<f32> = clip.params.iter().map(|param| param.at(&signals)).collect();
+                    band.under(ui, near_far(&rows), &names, &values, &clip.device, width);
                 }
                 if def.takes_colours()
                     && let Some((colour, channel)) = crate::params::colours_row(ui, "clip colours", &mut clip.colours, &signals)
@@ -535,6 +703,7 @@ impl App {
                 Some(&|effect, param| Target::ClipEffect { layer: selected, column, effect, param }),
                 spots,
                 mapped,
+                &mut band,
             );
         }
         // a line between what belongs to the clip and what to the layer, while a clip shows any; with
@@ -563,6 +732,8 @@ impl App {
             Some(&|effect, param| Target::LayerEffect { layer: selected, effect, param }),
             spots,
             mapped,
+            &mut band,
         );
+        self.ask_depth_band(band);
     }
 }

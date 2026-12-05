@@ -258,7 +258,7 @@ impl Engine {
 
     /// The values of a Scope trace's pass at `key` for this frame, after taking in a finished read and starting
     /// the next: the trail's fade, the path's length and the pen's head (`Values::trace`).
-    pub(crate) fn trace_values(&mut self, key: FramesKey, values: Values, all: &[f32; 12]) -> Values {
+    pub(crate) fn trace_values(&mut self, key: FramesKey, values: Values, all: &[f32; MOST_VALUES]) -> Values {
         if !self.traces.contains_key(&key) {
             let trace = self.new_trace();
             self.traces.insert(key, trace);

@@ -70,6 +70,7 @@ pub fn effect(file: &str, info: &PluginInfo) -> crate::Effect {
         params: info.params.iter().map(|param| crate::Param::new(param.default)).collect(),
         enabled: true,
         colours: Vec::new(),
+        device: None,
     }
 }
 

@@ -143,6 +143,13 @@ pub struct Object {
     /// they did; a new model starts at 1.
     #[serde(default = "untextured", skip_serializing_if = "is_untextured")]
     pub texture: Param,
+    /// The depth camera's Kinect, by serial number (`kinects`); None is the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// The depth camera's People, its own value after Colours: at 0.5 and up its cloud holds only the people the
+    /// people finder found (`depth::newest_cloud`). Off where a file leaves it out.
+    #[serde(default = "untextured", skip_serializing_if = "is_untextured")]
+    pub people: Param,
 }
 
 fn untextured() -> Param {
@@ -193,6 +200,9 @@ pub enum Body {
     /// they are plain numbers (as Bevel is); Drift is a value (modulated, mapped, shown in Perform):
     /// how far its parts turn on a slow fixed-rate path, 0 holds it still.
     Generative { name: String, seed: f32, density: f32, swirl: f32, drift: Param },
+    /// An Azure Kinect's depth as a cloud of points joined into a surface, made again each frame
+    /// (`cloud.rs`).
+    DepthCamera,
 }
 
 impl Body {
@@ -203,7 +213,7 @@ impl Body {
             Body::Svg { path, .. } if path == crate::LOGO => None,
             Body::File(path) | Body::Svg { path, .. } => Some(path),
             Body::Text { font, .. } if !crate::FONTS.contains(&font.as_str()) => Some(font),
-            Body::Shape(_) | Body::Model(_) | Body::Text { .. } | Body::Crazy { .. } | Body::Generative { .. } => None,
+            Body::Shape(_) | Body::Model(_) | Body::Text { .. } | Body::Crazy { .. } | Body::Generative { .. } | Body::DepthCamera => None,
         }
     }
 }
@@ -247,6 +257,8 @@ impl Object {
             shown: Vec::new(),
             subdivision: 0.0,
             texture: untextured(),
+            device: None,
+            people: untextured(),
         }
     }
 
@@ -279,6 +291,11 @@ impl Object {
         Object { body, ..Object::shape(name) }
     }
 
+    /// An Azure Kinect's depth as a cloud of points (`Body::DepthCamera`).
+    pub fn depth_camera() -> Object {
+        Object { body: Body::DepthCamera, ..Object::shape("Depth camera") }
+    }
+
     /// The bundled model `name` (one of `BUNDLED`), showing its own colours.
     pub fn model(name: &str) -> Object {
         Object { body: Body::Model(name.into()), texture: Param::new(1.0), ..Object::shape(name) }
@@ -302,7 +319,7 @@ impl Object {
         match &mut self.body {
             Body::File(path) | Body::Svg { path, .. } => *path = new.into(),
             Body::Text { font, .. } if !crate::FONTS.contains(&font.as_str()) => *font = new.into(),
-            Body::Shape(_) | Body::Model(_) | Body::Text { .. } | Body::Crazy { .. } | Body::Generative { .. } => {}
+            Body::Shape(_) | Body::Model(_) | Body::Text { .. } | Body::Crazy { .. } | Body::Generative { .. } | Body::DepthCamera => {}
         }
     }
 
@@ -319,13 +336,17 @@ impl Object {
             Body::Crazy { shape, .. } if index == DEPTH_VALUE => Some((name, 0.5, shape)),
             Body::Generative { drift, .. } if index == DEPTH_VALUE => Some((name, 0.3, drift)),
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some((name, 1.0, &mut self.texture)),
+            // white until asked: the colours need the Kinect's own colour camera as the Camera source
+            Body::DepthCamera if index == DEPTH_VALUE => Some((name, 0.0, &mut self.texture)),
+            Body::DepthCamera if index == DEPTH_VALUE + 1 => Some((name, 0.0, &mut self.people)),
             _ => None,
         }
     }
 
-    /// Whether its body can have colours of its own (a model file's materials), which Texture shows.
+    /// Whether its body can have colours of its own (a model file's materials, the depth camera's colour
+    /// camera), which Texture (the depth camera's Colours) shows.
     pub fn textured(&self) -> bool {
-        matches!(self.body, Body::File(_) | Body::Model(_))
+        matches!(self.body, Body::File(_) | Body::Model(_) | Body::DepthCamera)
     }
 
     /// The name of its own value `index`: Placement's, then Depth (text, an SVG), Shape (a crazy shape), Drift
@@ -339,14 +360,17 @@ impl Object {
             Body::Crazy { .. } if index == DEPTH_VALUE => Some("Shape"),
             Body::Generative { .. } if index == DEPTH_VALUE => Some("Drift"),
             Body::File(_) | Body::Model(_) if index == DEPTH_VALUE => Some("Texture"),
+            Body::DepthCamera if index == DEPTH_VALUE => Some("Colours"),
+            Body::DepthCamera if index == DEPTH_VALUE + 1 => Some("People"),
             _ => None,
         }
     }
 
     /// How many own values it has: `PLACEMENT`'s, and Depth for text or an SVG, Shape for a crazy shape,
-    /// Drift for Generative, Texture for a model file.
+    /// Drift for Generative, Texture for a model file, Colours and People for the depth camera.
     pub fn own_values(&self) -> usize {
         match self.body {
+            Body::DepthCamera => DEPTH_VALUE + 2,
             Body::Text { .. } | Body::Svg { .. } | Body::Crazy { .. } | Body::Generative { .. } | Body::File(_) | Body::Model(_) => {
                 DEPTH_VALUE + 1
             }
@@ -505,7 +529,7 @@ impl Show {
                     drift.mend();
                     [seed, density, swirl].into_iter().for_each(finite);
                 }
-                Body::Shape(_) | Body::File(_) | Body::Model(_) => {}
+                Body::Shape(_) | Body::File(_) | Body::Model(_) | Body::DepthCamera => {}
             }
             object.subdivision = if object.subdivision.is_finite() { object.subdivision.clamp(0.0, MOST_SUBDIVISION).round() } else { 0.0 };
             object.placement.truncate(PLACEMENT.len());

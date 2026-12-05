@@ -15,6 +15,11 @@ pub(crate) const CENTRE_AT: usize = LAST_AT;
 // a copy into a buffer starts on a whole texel of its format (16 bytes for Rgba32Float); the stride is 256
 const _: () = assert!((CENTRE_AT * 4).is_multiple_of(16));
 
+/// How many values a generator may have: `u.p` and `u.q[0]` to `u.q[2]`, as a patch node gets them. An effect keeps
+/// to 12, since a fused chain rewrites `u.p`, `u.q[0]` and `u.q[1]` alone (`only_generators_use_q2`). It was 12 for
+/// clips until 2026-12-04, which silently left Tunnel lines' thirteenth value (Hole) at 0 on a clip.
+pub(crate) const MOST_VALUES: usize = 16;
+
 /// One pass's values, as they go into the uniform buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct Values(pub(crate) [f32; UNIFORM_FLOATS]);
@@ -56,9 +61,9 @@ impl Values {
         self
     }
 
-    /// A generator's or effect's parameters by position: the first four in `u.p`, eight more in
-    /// `u.q[0]` and `u.q[1]`.
-    pub(crate) fn params(self, all: &[f32; 12]) -> Values {
+    /// A generator's or effect's parameters by position: the first four in `u.p`, the rest in `u.q[0]`,
+    /// `u.q[1]` and `u.q[2]`.
+    pub(crate) fn params(self, all: &[f32; MOST_VALUES]) -> Values {
         self.p([all[0], all[1], all[2], all[3]]).q(&all[4..])
     }
 
@@ -235,7 +240,7 @@ mod tests {
         assert_eq!(read(frame.sim_step(false, 4, 3)), (1.0, 4.0));
         assert_eq!(frame.sim_step(false, 4, 3).0[LAST_AT + 3], 1.0);
         // parameters, colours and the turn leave them alone
-        let mut all = [0.0; 12];
+        let mut all = [0.0; MOST_VALUES];
         all[5] = 0.7;
         let drawn = frame.params(&all).own(&[crate::Colour::from([1.0, f32::NAN, 2.0])], &crate::Signals::default()).turned(Some(9.0));
         assert_eq!(read(drawn), (1.0, 0.0));
