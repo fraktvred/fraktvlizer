@@ -59,7 +59,7 @@ fn main() {
                 Some("narrow") => kinect::Mode::NfovUnbinned,
                 Some(other) => panic!("{other}: wide or narrow"),
             };
-            // every frame (1) gives a sequence the creature probe can play
+            // every frame (1) gives a sequence the creature probe (branch `depth-dream`) can play
             let every = args.get(5).map_or(15, |s| s.parse().expect("every is a number"));
             live(&mut session, &out, seconds, mode, every)
         }
@@ -143,7 +143,7 @@ fn find(session: &mut Session, picture: &Picture) -> ort::Result<People> {
 
 /// The Kinect's infrared live through the model for `seconds`: its time a frame, and every `every`th frame saved (the
 /// picture with its mask, the infrared and depth as `grab` writes them, to run again from the files, and the mask
-/// snapped to the depth as `mask_N.pgm`, 65535 for a person, for `tools/creature-probe`).
+/// snapped to the depth as `mask_N.pgm`, 65535 for a person, for the creature probe on the `depth-dream` branch).
 fn live(session: &mut Session, out: &Path, seconds: u64, mode: kinect::Mode, every: usize) {
     let mut device = kinect::Kinect::open(None).unwrap_or_else(|e| panic!("{e}"));
     let json = device.calibration_json().unwrap_or_else(|e| panic!("{e}"));

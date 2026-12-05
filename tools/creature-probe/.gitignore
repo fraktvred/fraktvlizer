@@ -1,4 +1,0 @@
-# the pictures and videos it writes, and the models when HF_HOME points here
-out/
-out.log
-models/
