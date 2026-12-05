@@ -46,7 +46,8 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
             if let (WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_), Some(control)) = (&event, self.control_id) {
                 return self.control.window_event(event_loop, control, event);
             }
-            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+            // a press may be a strip button asking the setup for a change (`output_strip_asks`)
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::MouseInput { .. })
                 && let Some(context) = self.context.get()
             {
                 context.request_repaint();

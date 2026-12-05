@@ -363,6 +363,34 @@ impl App {
         }
     }
 
+    /// Applies what the output windows' strips asked (`output::StripAsk`) to the frame's setup,
+    /// which only the UI writes, so each is an Output undo step like the same click in Output.
+    pub(crate) fn output_strip_asks(&mut self, setup: &mut output::Setup) {
+        let Some(output) = &self.output else { return };
+        let (asks, names) = {
+            let mut output = output.borrow_mut();
+            (output.take_asks(), output.display_names().to_vec())
+        };
+        for ask in asks {
+            if setup.show_mode {
+                self.say(Err("Show mode locks the output setup: turn it off in Output to change a screen.".into()));
+                continue;
+            }
+            match ask {
+                output::StripAsk::OnTop(index) => {
+                    if let Some(screen) = setup.screens.get_mut(index) {
+                        screen.on_top = !screen.on_top;
+                    }
+                }
+                output::StripAsk::FullScreen(index, display) => {
+                    if let Some(screen) = setup.screens.get_mut(index) {
+                        screen.send_to(Some(display), &names);
+                    }
+                }
+            }
+        }
+    }
+
     /// Snaps each plain output window (Send to › Window, user 2026-12-05) once its move or resize
     /// settles, as a floating window is. Its place is not kept: that is the system's, as before.
     fn snap_outputs(&mut self, ctx: &egui::Context, around: &Around, outputs: &[(usize, Rect)]) {

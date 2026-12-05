@@ -39,8 +39,13 @@ pub struct Output {
     hide_cursor: AtomicBool,
     /// Per window, whether `sync` last hid the pointer over it.
     cursor_hidden: HashMap<WindowId, bool>,
-    /// Where the pointer last was over each window, in its pixels: a press there moves or resizes it.
-    pointers: HashMap<WindowId, winit::dpi::PhysicalPosition<f64>>,
+    /// The pointer over each plain window, by screen index: the render thread draws its strip
+    /// (`strip.rs`), and a press there moves or resizes the window or presses a strip button.
+    hovers: crate::strip::SharedHovers,
+    /// What the strips asked of the setup since the UI last took it (`take_asks`).
+    asks: Vec<crate::StripAsk>,
+    /// For Fit window, the composition's shape.
+    show: SharedShow,
     /// Each output window's size as a window before it last went fullscreen, and when it came back
     /// from fullscreen (`RESTORING`), to put that size back (see `window_event`).
     windowed: HashMap<WindowId, (winit::dpi::LogicalSize<f64>, Option<Instant>)>,
@@ -74,7 +79,10 @@ impl Output {
             closing: Vec::new(),
             opening_failed: None,
             changes,
-            threaded: Some((receiver, show, preview, preview_ready, signals, editing)),
+            threaded: Some((receiver, show.clone(), preview, preview_ready, signals, editing)),
+            hovers: Default::default(),
+            asks: Vec::new(),
+            show,
             monitors: Vec::new(),
             primary: None,
             displays: Vec::new(),
@@ -83,7 +91,6 @@ impl Output {
             hdr: Arc::new(AtomicBool::new(false)),
             hide_cursor: AtomicBool::new(false),
             cursor_hidden: HashMap::new(),
-            pointers: HashMap::new(),
             windowed: HashMap::new(),
             capture: Default::default(),
             lights: Default::default(),
@@ -151,8 +158,8 @@ impl Output {
             if let Some((window, _)) = self.windows.last() {
                 self.windowed.remove(&window.id());
                 self.cursor_hidden.remove(&window.id());
-                self.pointers.remove(&window.id());
             }
+            engine::lock(&self.hovers).remove(&(self.windows.len() - 1));
             self.closing.extend(self.windows.pop().map(|(window, _)| window));
             let _ = self.changes.send(Change::Close);
         }
@@ -239,6 +246,10 @@ impl Output {
             let hide = hide_cursor && shown.0.is_some();
             if self.cursor_hidden.insert(window.id(), hide) != Some(hide) {
                 window.set_cursor_visible(!hide);
+            }
+            // a window filling a display never shows a strip
+            if shown.0.is_some() || shown.1 {
+                engine::lock(&self.hovers).remove(&index);
             }
         }
     }
@@ -370,14 +381,15 @@ impl Output {
     /// out of reach, so nothing may submit from another thread until it is done.
     pub fn start(&mut self) {
         if let Some((receiver, show, preview, preview_ready, signals, editing)) = self.threaded.take() {
-            let (gpu, setup, hdr, capture, lights) =
-                (self.gpu.clone(), self.setup.clone(), self.hdr.clone(), self.capture.clone(), self.lights.clone());
+            let (gpu, setup, hovers, hdr, capture, lights) =
+                (self.gpu.clone(), self.setup.clone(), self.hovers.clone(), self.hdr.clone(), self.capture.clone(), self.lights.clone());
             // both threads tell the window; a mutex because the callback need not be `Sync`
             let preview_ready = Arc::new(Mutex::new(preview_ready));
             let (previews, ready) = (preview.clone(), preview_ready.clone());
             // run once: `render_loop` takes what it is handed, and a stopped worker never runs it again
-            let mut once =
-                Some(move || render_loop(gpu, receiver, show, (setup, editing, hdr, capture, lights), preview, preview_ready, signals));
+            let mut once = Some(move || {
+                render_loop(gpu, receiver, show, (setup, editing, hovers, hdr, capture, lights), preview, preview_ready, signals)
+            });
             engine::worker::named(RENDER, engine::worker::After::Stop)
                 .stuck_after(STUCK)
                 .on_stop(move |_| {
@@ -403,22 +415,24 @@ impl Output {
     }
 
     pub fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
-        if let WindowEvent::CursorMoved { position, .. } = event {
-            self.pointers.insert(id, *position);
-        }
-        // a plain window has no frame: a press near an edge resizes it, anywhere else moves it
-        if let WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button: winit::event::MouseButton::Left, .. } = event
-            && let Some((window, (None, ..))) = self.windows.iter().find(|(window, _)| window.id() == id)
-            && let Some(at) = self.pointers.get(&id)
-        {
-            let size = window.inner_size();
-            let reach = EDGE * window.scale_factor();
-            // winit can't start a resize on macOS, where the system resizes a borderless resizable
-            // window at its edges itself; there the press does nothing (a move would fight it)
-            let _ = match edge((at.x, at.y), (size.width as f64, size.height as f64), reach) {
-                Some(direction) => window.drag_resize_window(direction),
-                None => window.drag_window(),
-            };
+        if let Some(index) = self.screen_of(id) {
+            let (window, shown) = &self.windows[index];
+            let (window, plain) = (window.clone(), shown.0.is_none() && !shown.1);
+            match event {
+                WindowEvent::CursorMoved { position, .. } if plain => {
+                    let hover = Hover { at: (position.x, position.y), moved: Instant::now(), scale: window.scale_factor() };
+                    engine::lock(&self.hovers).insert(index, hover);
+                }
+                WindowEvent::CursorLeft { .. } => {
+                    engine::lock(&self.hovers).remove(&index);
+                }
+                WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
+                    if plain =>
+                {
+                    self.press(index, &window)
+                }
+                _ => {}
+            }
         }
         // closing an output window is ignored: the show must not go dark by accident
         if let WindowEvent::Resized(size) = event
@@ -436,6 +450,43 @@ impl Output {
         {
             let _ = inner_size_writer.clone().request_inner_size(size.to_physical(*scale_factor));
         }
+    }
+
+    /// A press on plain window `index`, which has no frame: near an edge it resizes the window, on
+    /// a strip button it does what that says, anywhere else it moves the window.
+    fn press(&mut self, index: usize, window: &Window) {
+        let Some(hover) = engine::lock(&self.hovers).get(&index).copied() else { return };
+        let size = window.inner_size();
+        // winit can't start a resize on macOS, where the system resizes a borderless resizable
+        // window at its edges itself; there the press does nothing (a move would fight it)
+        if let Some(direction) = edge(hover.at, (size.width as f64, size.height as f64), EDGE * hover.scale) {
+            let _ = window.drag_resize_window(direction);
+            return;
+        }
+        match hover.button(size.width as f64, Instant::now()) {
+            Some(StripButton::Fit) => {
+                let show = engine::lock(&self.show).clone();
+                let height = size.width as f64 * show.height.max(1) as f64 / show.width.max(1) as f64;
+                let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(size.width, height.round() as u32));
+            }
+            Some(StripButton::OnTop) => self.asks.push(StripAsk::OnTop(index)),
+            Some(StripButton::FullScreen) => {
+                // the display it is on; one the system can't name (Wayland) leaves it a window
+                let here = window.current_monitor();
+                if let Some(display) = self.monitors.iter().position(|monitor| Some(monitor) == here.as_ref()) {
+                    self.asks.push(StripAsk::FullScreen(index, display));
+                }
+            }
+            None => {
+                let _ = window.drag_window();
+            }
+        }
+    }
+
+    /// What the output windows' strips asked of the setup since the last call, oldest first: the
+    /// UI applies them to its frame's setup.
+    pub fn take_asks(&mut self) -> Vec<StripAsk> {
+        std::mem::take(&mut self.asks)
     }
 
     /// The screen whose window fills the display under `at`, the control window's middle in pixels

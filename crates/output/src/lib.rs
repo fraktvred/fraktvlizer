@@ -19,6 +19,7 @@ mod rig;
 mod send;
 mod setup;
 mod shape;
+mod strip;
 mod windows;
 
 pub use capture::{Framing, Grab, SharedCapture, Turn, Wants};
@@ -54,6 +55,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use strip::Hover;
+pub use strip::{StripAsk, StripButton};
 use windows::*;
 pub use windows::{DisplayPlace, Output, set_level_of};
 use winit::event::WindowEvent;

@@ -39,13 +39,13 @@ impl Editing {
 pub type Vertex = [f32; 6];
 
 /// Builds triangles in screen fractions from sizes in output pixels.
-struct Draw {
-    size: (f32, f32),
-    vertices: Vec<Vertex>,
+pub(crate) struct Draw {
+    pub(crate) size: (f32, f32),
+    pub(crate) vertices: Vec<Vertex>,
 }
 
 impl Draw {
-    fn px(&self, x: f32, y: f32) -> [f32; 2] {
+    pub(crate) fn px(&self, x: f32, y: f32) -> [f32; 2] {
         [x / self.size.0, y / self.size.1]
     }
 
@@ -62,7 +62,7 @@ impl Draw {
     }
 
     /// A rectangle `w` × `h` output pixels with its top left at `at` (a screen fraction).
-    fn box_px(&mut self, at: [f32; 2], w: f32, h: f32, colour: [f32; 4]) {
+    pub(crate) fn box_px(&mut self, at: [f32; 2], w: f32, h: f32, colour: [f32; 4]) {
         let d = self.px(w, h);
         self.rect(at, [at[0] + d[0], at[1] + d[1]], colour);
     }
@@ -85,7 +85,7 @@ impl Draw {
     }
 
     /// `text` in capitals, each font pixel `scale` output pixels, its top left at `at`. Returns its width in pixels.
-    fn text(&mut self, at: [f32; 2], text: &str, scale: f32, colour: [f32; 4]) -> f32 {
+    pub(crate) fn text(&mut self, at: [f32; 2], text: &str, scale: f32, colour: [f32; 4]) -> f32 {
         let mut x = 0.0;
         for c in text.chars().flat_map(char::to_uppercase) {
             for (row, bits) in glyph(c).iter().enumerate() {
@@ -154,10 +154,10 @@ fn rgba([r, g, b]: [u8; 3], alpha: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, alpha]
 }
 
-const WHITE: [f32; 4] = [0.97, 0.96, 0.95, 1.0];
-const VIOLET: [f32; 4] = [0.54, 0.42, 1.0, 1.0];
+pub(crate) const WHITE: [f32; 4] = [0.97, 0.96, 0.95, 1.0];
+pub(crate) const VIOLET: [f32; 4] = [0.54, 0.42, 1.0, 1.0];
 const ORANGE: [u8; 3] = [0xff, 0x9e, 0x66];
-const INK: [f32; 4] = [0.055, 0.067, 0.086, 1.0];
+pub(crate) const INK: [f32; 4] = [0.055, 0.067, 0.086, 1.0];
 
 /// The outline of a slice on its screen, following its warp: each side in 16 steps.
 pub fn outline(slice: &Slice) -> Vec<[f32; 2]> {
