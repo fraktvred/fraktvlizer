@@ -530,8 +530,8 @@ pub(crate) fn run() {
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            // 5 % over 1440 × 900 (user, 2026-12-05)
-            .with_inner_size([1512.0, 945.0])
+            // the 16:10 step after 1440 × 900 (user, 2026-12-05); a smaller display shrinks it to fit
+            .with_inner_size([1680.0, 1050.0])
             .with_min_inner_size([480.0, 400.0])
             .with_title("Fraktvlizer")
             .with_icon(eframe::icon_data::from_png_bytes(ICON).expect("the app icon is a PNG")),
