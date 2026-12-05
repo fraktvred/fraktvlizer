@@ -54,6 +54,8 @@ pub enum Icon {
     /// A catch worth knowing (a mapping's key that another control takes first): a triangle with a
     /// bar and a dot, in outline.
     Warn,
+    /// Open in a window of its own: a box with an arrow leaving its corner.
+    Detach,
 }
 
 impl Icon {
@@ -80,6 +82,7 @@ impl Icon {
             Icon::Record => Vec2::new(8.0, 8.0),
             Icon::Camera => Vec2::new(12.0, 11.0),
             Icon::Search => Vec2::new(10.0, 10.0),
+            Icon::Detach => Vec2::new(12.0, 12.0),
             Icon::Check => Vec2::new(9.0, 7.0),
             Icon::Warn => Vec2::new(14.0, 14.0),
         }
@@ -113,6 +116,12 @@ impl Icon {
                 painter.add(Shape::closed_line(vec![at(7.0, 1.5), at(13.0, 12.5), at(1.0, 12.5)], line(1.3)));
                 painter.line_segment([at(7.0, 5.5), at(7.0, 8.7)], line(1.3));
                 painter.line_segment([at(7.0, 10.2), at(7.0, 10.8)], line(1.3));
+            }
+            Icon::Detach => {
+                // M7 1h4v4  M11 1L6 6  M9 7v4H1V3h4
+                painter.add(Shape::line(vec![at(7.0, 1.0), at(11.0, 1.0), at(11.0, 5.0)], line(1.2)));
+                painter.line_segment([at(11.0, 1.0), at(6.0, 6.0)], line(1.2));
+                painter.add(Shape::line(vec![at(9.0, 7.0), at(9.0, 11.0), at(1.0, 11.0), at(1.0, 3.0), at(5.0, 3.0)], line(1.2)));
             }
             Icon::Search => {
                 painter.circle_stroke(at(4.3, 4.3), 3.2, line(1.1));

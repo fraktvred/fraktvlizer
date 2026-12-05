@@ -795,6 +795,14 @@ impl App {
         if menu::item(ui, "Composition settings…", "", "Opens the composition inspector: name, size, frame rate, background, effects.") {
             (self.workspace, self.inspect) = (crate::Workspace::Perform, crate::view::Inspect::Composition);
         }
+        menu::submenu(ui, "Windows", "Opens Program or Preview in a window of its own, for a second display.", |ui| {
+            for view in crate::floating::View::ALL {
+                let shown = self.floating.shows(view);
+                if menu::choice(ui, &format!("{} in a window", view.name()), "", shown) {
+                    self.floating.toggle(view);
+                }
+            }
+        });
         let older = self.autosave_files();
         if self.recoverable && older.len() <= 1 {
             if menu::item(ui, "Recover autosave…", "", "Puts back the show as last autosaved, from after a crash or a quit without saving.")

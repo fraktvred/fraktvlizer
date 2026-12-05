@@ -19,6 +19,22 @@ pub const TEXTS: &[Text] = &[
         &[("Drag", "Change"), ("Double-click", "Full")],
     ),
     ("more-dark", "Dark", "Takes the lights out and leaves the screens. Blackout takes both.", &[("⇧B", "Toggle")]),
+    // floating monitors (floating.rs)
+    (
+        "float-open",
+        "Open in a window",
+        "Opens this monitor in a window of its own, for another display. Lit while one is open.",
+        &[("Click", "Open or close")],
+    ),
+    (
+        "float-strip",
+        "Floating monitor",
+        "Moves the window. Every edge resizes it; the strip fades when the pointer leaves.",
+        &[("Drag", "Move")],
+    ),
+    ("float-view", "Shows", "Picks what this window shows: *Program* or *Preview*.", &[]),
+    ("float-top", "On top", "Keeps this window above the others, the control window too.", &[]),
+    ("float-close", "Close", "Closes this window. The monitor stays in Perform and the output stays as it is.", &[]),
     // the top and status bars
     ("more-recording", "Recording", "Shows that a take is running.", &[("Click", "Go to Capture")]),
     ("more-recording-chip", "Recording", "Stops the take that is running.", &[("Click", "Stop"), ("F9", "Stop")]),

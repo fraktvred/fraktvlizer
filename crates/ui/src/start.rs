@@ -45,7 +45,11 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
             }
             return self.output.borrow_mut().window_event(id, &event);
         }
-        self.control_id.get_or_insert(id);
+        let control = *self.control_id.get_or_insert(id);
+        // a floating monitor's keys are the control window's too (floating.rs), as an output window's are
+        if id != control && matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)) {
+            return self.control.window_event(event_loop, control, event);
+        }
         output::configure_lost(); // only what this event loses counts
         self.control.window_event(event_loop, id, event);
         // eframe configured its surface (a resize, a new frame after a lost one) and lost the race

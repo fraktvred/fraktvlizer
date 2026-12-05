@@ -35,6 +35,7 @@ mod dialog;
 mod edit;
 mod favourites;
 mod files;
+mod floating;
 mod graph;
 mod icons;
 mod info;
@@ -329,6 +330,8 @@ struct App {
     autopilot: autopilot::Autopilot,
     /// What the Preview monitor's caption says this frame when Autopilot shows its plan there.
     preview_caption: Option<String>,
+    /// Program and Preview in windows of their own (`floating.rs`).
+    floating: floating::Floats,
     /// A clip or layer being renamed in place, and one just renamed, for the frame to apply.
     renaming: Option<(view::Rename, String)>,
     renamed: Option<(view::Rename, String)>,
@@ -484,6 +487,7 @@ impl App {
             jam: Default::default(),
             autopilot: Default::default(),
             preview_caption: None,
+            floating: Default::default(),
             patch_at: (0, 0),
             node: None,
             wiring: None,
@@ -756,6 +760,7 @@ impl App {
         self.imports_done(&mut edit.show);
         self.capture_frame(ui.ctx(), &edit.show);
         self.draw(ui, &mut edit.show, &mut edit.setup);
+        self.floating_windows(ui.ctx(), &edit.show);
         self.echo_mappings(&mut edit.show);
         self.companion_publish(&edit.show);
         self.keep_recent_colours(ui.ctx());
@@ -822,7 +827,9 @@ impl App {
         if !self.queued.is_empty() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
         }
-        self.wanted.get_mut().slow = self.prefs.slow_previews && !ui.ctx().input(|input| input.focused);
+        // a floating window in front counts as the app's: its monitor must not drop to the slow rate
+        let focused = ui.ctx().input(|input| input.focused || input.raw.viewports.values().any(|viewport| viewport.focused == Some(true)));
+        self.wanted.get_mut().slow = self.prefs.slow_previews && !focused;
         self.wanted.get_mut().heavy_full = !self.prefs.heavy_at_half;
         self.wanted.get_mut().keep_size = !self.prefs.lower_over_budget;
         (self.wanted.get_mut().preview_rate, self.wanted.get_mut().unsynced) = (self.prefs.preview_rate, !self.prefs.sync_display);
@@ -989,7 +996,8 @@ impl App {
         let epoch = self.wanted.get_mut().epoch;
         let mut wanted = std::mem::replace(self.wanted.get_mut(), output::Wanted { epoch, ..Default::default() });
         wanted.at = Some(Instant::now());
-        wanted.large = matches!(self.workspace, Workspace::Output | Workspace::Lights | Workspace::Capture);
+        wanted.large = matches!(self.workspace, Workspace::Output | Workspace::Lights | Workspace::Capture)
+            || self.floating.shows(floating::View::Program);
         wanted.view_program = self.workspace == Workspace::ThreeD && self.three.composition;
         let shown = info::current(ctx);
         wanted.source = shown.source;

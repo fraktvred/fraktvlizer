@@ -403,12 +403,12 @@ impl App {
                     let cued = self.preview_caption.take().unwrap_or_else(|| {
                         self.cue.and_then(|cue| clips::clip(show, cue)).map_or("empty".into(), |clip| clip.title().to_string())
                     });
-                    caption(ui, "Preview", DIM, &cued);
+                    self.monitor_caption(ui, crate::floating::View::Preview, DIM, &cued);
                 });
                 ui.vertical(|ui| {
                     ui.set_width(half);
                     self.program(ui, half).hint(ui, "monitor");
-                    caption(ui, "Program", FG, &crate::widgets::size_label(show.width, show.height));
+                    self.monitor_caption(ui, crate::floating::View::Program, FG, &crate::widgets::size_label(show.width, show.height));
                 });
             });
         });
