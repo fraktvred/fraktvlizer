@@ -5,6 +5,12 @@ use super::Text;
 pub const TEXTS: &[Text] = &[
     // the canvas and its toolbar
     (
+        "cap-hide-outside",
+        "Hide outside",
+        "Blacks out what the file leaves out; the file stays the same. Off while the frame fills the composition.",
+        &[],
+    ),
+    (
         "cap-frame",
         "Frame",
         "Marks what the file holds: the largest of its aspect that fits the composition. It only moves, never scales.",

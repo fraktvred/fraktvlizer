@@ -152,15 +152,10 @@ impl App {
         let (tw, th) = prefs.turn.turned(composition);
         let free_x = tw as f32 - fw > 0.5;
         let free_y = !free_x && th as f32 - fh > 0.5;
-        // the toolbar in the heading: Frame | File only, the turn, then where the frame goes; the
+        // the toolbar in the heading: the turn, Hide outside, then where the frame goes; the
         // framing lives only here, beside the picture it frames
         let mut bar = crate::toolbar::Toolbar::new(ui, header, title());
         let mut pan = None;
-        let file_only = usize::from(self.capture.file_only);
-        if let Some(Some(view)) = bar.add("view", |ui| segmented(ui, &["Frame", "File only"], file_only, None)) {
-            self.capture.file_only = view == 1;
-        }
-        bar.rule();
         let turns = [Turn::None, Turn::Right, Turn::Left];
         let at = turns.iter().position(|turn| *turn == prefs.turn).unwrap_or(0);
         let rotate = bar.add("rotate", |ui| {
@@ -180,6 +175,14 @@ impl App {
             }
         }
         let movable = free_x || free_y;
+        bar.rule();
+        // a view of the canvas only, never the file; with the frame filling the composition there is no outside
+        let hide = bar.add("hide", |ui| {
+            Button::new("Hide outside").toggle(self.capture.file_only).enabled(movable).show(ui).hint(ui, "cap-hide-outside")
+        });
+        if hide.is_some_and(|response| response.clicked()) {
+            self.capture.file_only = !self.capture.file_only;
+        }
         let (start, end) = if free_y { ("Top", "Bottom") } else { ("Left", "Right") };
         let place = |name: &str| {
             Info::new(format!("Frame to {}", name.to_lowercase()), "Puts the frame against an edge or in the middle of the composition.")
