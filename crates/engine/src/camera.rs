@@ -107,6 +107,77 @@ const IDLE: Duration = Duration::from_secs(2);
 /// After a start that failed (no camera, no permission) it is tried again only this much later.
 const RETRY: Duration = Duration::from_secs(5);
 
+/// How a camera's or a Kinect's frames come, for Settings › Kinect.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flow {
+    /// Nothing draws it, so it is not open.
+    Idle,
+    /// Opening, or open but its first frame not yet due.
+    Starting,
+    /// Frames come, this many a second; `cut_off` while the camera lately sent frames that came short.
+    Running { fps: f32, cut_off: bool },
+    /// Open, but no frame for this many seconds.
+    Stalled(u64),
+    /// It tried and failed: why. Tried again while a clip asks for it.
+    Failed(String),
+}
+
+/// The rate is counted over the frames of this long.
+const RATE_OVER: Duration = Duration::from_secs(2);
+/// No frame for this long after the last is a stall.
+const STALLED_AFTER: Duration = Duration::from_secs(2);
+/// No first frame for this long after opening is a stall: a camera through DirectShow takes about 3 s.
+const FIRST_FRAME_LONGEST: Duration = Duration::from_secs(10);
+/// A cut-off frame is said for this long.
+const CUT_OFF_SAID: Duration = Duration::from_secs(5);
+
+/// When a stream's frames came, from its opening: how it flows (`Flow`).
+#[derive(Default)]
+pub(crate) struct Arrivals {
+    opened: Option<Instant>,
+    times: std::collections::VecDeque<Instant>,
+    cut_off: Option<Instant>,
+}
+
+impl Arrivals {
+    pub(crate) fn opened(&mut self) {
+        *self = Arrivals { opened: Some(Instant::now()), ..Default::default() };
+    }
+
+    pub(crate) fn closed(&mut self) {
+        *self = Arrivals::default();
+    }
+
+    pub(crate) fn arrived(&mut self) {
+        let now = Instant::now();
+        self.times.push_back(now);
+        while self.times.front().is_some_and(|first| now - *first > RATE_OVER) {
+            self.times.pop_front();
+        }
+    }
+
+    pub(crate) fn cut_off(&mut self) {
+        self.cut_off = Some(Instant::now());
+    }
+
+    /// How an open stream's frames come.
+    pub(crate) fn flow(&self) -> Flow {
+        let Some(last) = self.times.back() else {
+            return match self.opened {
+                Some(opened) if opened.elapsed() > FIRST_FRAME_LONGEST => Flow::Stalled(opened.elapsed().as_secs()),
+                _ => Flow::Starting,
+            };
+        };
+        if last.elapsed() > STALLED_AFTER {
+            return Flow::Stalled(last.elapsed().as_secs());
+        }
+        let first = self.times.front().unwrap_or(last);
+        let span = (*last - *first).as_secs_f32();
+        let fps = if span > 0.0 { (self.times.len() - 1) as f32 / span } else { 0.0 };
+        Flow::Running { fps, cut_off: self.cut_off.is_some_and(|at| at.elapsed() < CUT_OFF_SAID) }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Frame {
     /// Unique over the process, so an engine uploads each frame once.
@@ -147,6 +218,8 @@ struct Capture {
     failed: Option<Instant>,
     error: Option<String>,
     frame: Option<Frame>,
+    /// When its frames came, for Settings › Kinect (`camera_flow`).
+    arrivals: Arrivals,
     /// Bumped by `choose_camera_size`, so a capture at the size asked before ends.
     run: u64,
 }
@@ -194,8 +267,27 @@ pub(crate) fn newest(device: Option<&str>) -> Option<Frame> {
     capture.wanted = Some(Instant::now());
     if !capture.running && capture.failed.is_none_or(|at| at.elapsed() > RETRY) {
         capture.running = start_capture(capture.run, key, height);
+        if capture.running {
+            capture.arrivals.opened();
+        }
     }
     capture.frame.clone()
+}
+
+/// How the frames of the camera `device` (None: the one Settings chose) come. Starts nothing.
+fn camera_flow(device: Option<&str>) -> Flow {
+    let state = crate::lock(&STATE);
+    let Some(capture) = state.captures.get(&state.key(device)) else { return Flow::Idle };
+    match (&capture.error, capture.running) {
+        (_, true) => capture.arrivals.flow(),
+        (Some(error), false) => Flow::Failed(error.clone()),
+        (None, false) => Flow::Idle,
+    }
+}
+
+/// How the frames of the colour camera of the Kinect with serial number `serial` come. Starts nothing.
+pub(crate) fn kinect_colour_flow(serial: &str) -> Flow {
+    camera_flow(Some(&kinect_camera(serial)))
 }
 
 /// The name AVFoundation and DirectShow give every Azure Kinect's colour camera.
@@ -295,6 +387,7 @@ fn start_capture(run: u64, name: Option<String>, height: Option<u32>) -> bool {
 fn captured(name: &Option<String>, run: u64, result: Result<(), String>) {
     with_capture(name, |capture, _| {
         capture.running = false;
+        capture.arrivals.closed();
         if capture.run == run {
             capture.frame = None;
             if let Err(error) = result {
@@ -322,8 +415,14 @@ fn capture_frames(run: u64, (name, system): (&Option<String>, Option<&str>), siz
     let mut child = program::Child::spawn(Program::Ffmpeg, &mut command, program::Keep::Last(8), "camera stderr")
         .map_err(|_| "The camera needs ffmpeg, which is neither beside the app nor on the PATH".to_string())?;
     let mut frames = BufReader::new(child.take_stdout().expect("piped"));
+    let mut said_before = String::new();
     let ended = loop {
         let Some((size, rgba)) = read_pam(&mut frames) else { break true };
+        // a camera losing data on its USB port sends MJPEG frames that end early, which ffmpeg's decoder
+        // says as it fills the rest (a Kinect on a busy controller showed its lower half green)
+        let said = child.said();
+        let cut_off = said != said_before && said.to_lowercase().contains("jpeg");
+        said_before = said;
         let over = with_capture(name, |capture, serial| {
             if capture.run != run || capture.wanted.is_none_or(|at| at.elapsed() > IDLE) {
                 return true;
@@ -331,6 +430,10 @@ fn capture_frames(run: u64, (name, system): (&Option<String>, Option<&str>), siz
             *serial += 1;
             capture.frame = Some(Frame { serial: *serial, size, pixels: Pixels::Rgba(Arc::new(rgba)) });
             capture.error = None;
+            capture.arrivals.arrived();
+            if cut_off {
+                capture.arrivals.cut_off();
+            }
             false
         });
         if over {
@@ -547,6 +650,27 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("no colour frame: {:?}", camera_error(Some(&kinect_camera(&serial))));
+    }
+
+    /// A stream reads as starting until its first frame is overdue, running at its rate while frames come,
+    /// stalled once they stop, and says cut-off frames for a while.
+    #[test]
+    fn arrivals_say_how_frames_come() {
+        let ago = |seconds: f32| Instant::now() - Duration::from_secs_f32(seconds);
+        let mut arrivals = Arrivals::default();
+        arrivals.opened();
+        assert_eq!(arrivals.flow(), Flow::Starting);
+        arrivals.opened = Some(ago(11.0));
+        assert_eq!(arrivals.flow(), Flow::Stalled(11));
+        arrivals.times = (0..31).map(|n| ago(1.0 - n as f32 / 30.0)).collect();
+        let Flow::Running { fps, cut_off: false } = arrivals.flow() else { panic!("{:?}", arrivals.flow()) };
+        assert!((fps - 30.0).abs() < 0.5, "{fps}");
+        arrivals.cut_off();
+        assert!(matches!(arrivals.flow(), Flow::Running { cut_off: true, .. }));
+        arrivals.times = [ago(3.5)].into();
+        assert_eq!(arrivals.flow(), Flow::Stalled(3));
+        arrivals.closed();
+        assert_eq!(arrivals.flow(), Flow::Starting, "closed is not open: its owner says Idle");
     }
 
     /// Two Kinects' colour cameras, one name to the system, are listed once each by serial in their place,

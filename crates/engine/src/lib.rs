@@ -85,7 +85,7 @@ pub fn set_beats_per_bar(beats: u32) {
     BEATS_PER_BAR.store(beats.clamp(2, 16), std::sync::atomic::Ordering::Relaxed);
 }
 
-pub use camera::{CAMERA_PARAMS, Feed, camera_error, cameras, choose_camera, choose_camera_size, put_test_frame};
+pub use camera::{CAMERA_PARAMS, Feed, Flow, camera_error, cameras, choose_camera, choose_camera_size, put_test_frame};
 use draw::*;
 use drawn_cache::DrawnCache;
 pub use effects::{EFFECTS, EffectDef, Memory, PAST_FRAMES, PAST_WIDTH};

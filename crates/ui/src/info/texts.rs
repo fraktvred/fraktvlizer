@@ -1299,10 +1299,17 @@ pub const TEXTS: &[Text] = &[
         "Finds people in the Kinect's picture for *People*. The model is downloaded once, in Settings › Kinect.",
         &[],
     ),
+    ("set-kinects", "Kinects", "Each Kinect plugged in, by serial number, and how its depth comes. It opens while a clip draws it.", &[]),
     (
-        "set-kinects",
-        "Kinects",
-        "The Azure Kinects plugged in, by serial number. One opens when a clip draws it and closes when none has for 2 s.",
+        "set-kinect-colour",
+        "Colour camera",
+        "How the Kinect's colour camera comes, for Camera clips and the 3D depth camera's colours.",
+        &[],
+    ),
+    (
+        "set-kinect-usb",
+        "Lost on USB",
+        "Frames are lost between the Kinect and the computer. Try a port on another USB controller, plugged in directly, then replug.",
         &[],
     ),
     (

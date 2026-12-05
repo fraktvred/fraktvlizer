@@ -139,6 +139,8 @@ struct Stream {
     cloud: Option<(u64, Arc<crate::mesh::Mesh>)>,
     /// The mode the stream runs in, while it does.
     streaming: Option<Mode>,
+    /// When its frames came in that mode, for Settings › Kinect (`kinect_states`).
+    arrivals: crate::camera::Arrivals,
     /// When a source with People on last drew it: frames go to the people finder only meanwhile.
     people_wanted: Option<Instant>,
     /// The newest people mask.
@@ -192,36 +194,44 @@ pub fn kinect_stands_in(device: Option<&str>) -> bool {
     device.is_some_and(|device| stream_key(Some(device)) != device)
 }
 
-/// What a plugged-in Kinect's stream does, for Settings › Kinect.
+/// What a plugged-in Kinect does, for Settings › Kinect.
 #[derive(Clone, Debug, PartialEq)]
-pub enum KinectState {
-    /// Nothing draws it, so it is not open.
-    Idle,
-    /// Opening: a clip asked for it, no frame mode yet.
-    Starting,
-    /// Streaming, in this view ("Wide" or "Narrow").
-    Streaming(&'static str),
-    /// It tried and failed: why. Tried again while a clip asks for it.
-    Failed(String),
+pub struct KinectState {
+    pub serial: String,
+    /// How its depth frames come.
+    pub depth: crate::Flow,
+    /// The view its depth streams in ("Wide" or "Narrow"), while it does.
+    pub view: Option<&'static str>,
+    /// How its colour camera's frames come.
+    pub colour: crate::Flow,
 }
 
-/// Every Kinect plugged in, by serial number, with what its stream does. Opens and starts nothing.
-pub fn kinect_states() -> Vec<(String, KinectState)> {
+/// Every Kinect plugged in, by serial number, with how its depth and colour camera come. Opens and starts nothing.
+pub fn kinect_states() -> Vec<KinectState> {
     // listed before the lock: `kinects` takes it itself
     let plugged = kinects();
-    let state = crate::lock(&STATE);
-    plugged
-        .into_iter()
-        .map(|serial| {
-            let said = match state.streams.get(&serial) {
-                Some(Stream { streaming: Some(mode), .. }) => KinectState::Streaming(if *mode == NARROW { VIEWS[1] } else { VIEWS[0] }),
-                Some(Stream { running: true, .. }) => KinectState::Starting,
-                Some(Stream { error: Some(error), .. }) => KinectState::Failed(error.clone()),
-                _ => KinectState::Idle,
-            };
-            (serial, said)
-        })
-        .collect()
+    let mut states: Vec<KinectState> = {
+        let state = crate::lock(&STATE);
+        plugged
+            .into_iter()
+            .map(|serial| {
+                let stream = state.streams.get(&serial);
+                let depth = match stream {
+                    Some(Stream { streaming: Some(_), arrivals, .. }) => arrivals.flow(),
+                    Some(Stream { running: true, .. }) => crate::Flow::Starting,
+                    Some(Stream { error: Some(error), .. }) => crate::Flow::Failed(error.clone()),
+                    _ => crate::Flow::Idle,
+                };
+                let view = stream.and_then(|stream| stream.streaming).map(|mode| if mode == NARROW { VIEWS[1] } else { VIEWS[0] });
+                KinectState { serial, depth, view, colour: crate::Flow::Idle }
+            })
+            .collect()
+    };
+    // the camera's lock is taken after the stream's is let go
+    for state in &mut states {
+        state.colour = crate::camera::kinect_colour_flow(&state.serial);
+    }
+    states
 }
 
 /// Why the Kinect `device` (None: the first) gives no picture, when it tried and failed.
@@ -432,6 +442,7 @@ fn ended(key: &str, result: Result<(), String>) {
     with_stream(key, |stream, _| {
         (stream.running, stream.depth, stream.infrared, stream.cloud, stream.streaming) = (false, None, None, None, None);
         (stream.people, stream.people_cloud) = (None, None);
+        stream.arrivals.closed();
         if let Err(error) = result {
             (stream.failed, stream.error) = (Some(Instant::now()), Some(error));
         }
@@ -465,7 +476,10 @@ fn stream_mode(
     let mut decoder = kinect::Decoder::new(mode, &block, json).map_err(|e| format!("The depth camera's calibration: {e}"))?;
     let mut gpu = decoder.gpu_tables().map(|tables| GpuDecode::new(device, queue, &tables));
     crate::trail::note(format!("kinect {key}: streaming {mode:?}, decoded on the {}", if gpu.is_some() { "GPU" } else { "CPU" }));
-    with_stream(key, |stream, _| stream.streaming = Some(mode));
+    with_stream(key, |stream, _| {
+        stream.streaming = Some(mode);
+        stream.arrivals.opened();
+    });
     let (width, height) = mode.size();
     let size = (width as u32, height as u32);
     // the colour camera's lens for the size of the pictures it sends (`colour_of`)
@@ -502,6 +516,7 @@ fn stream_mode(
             stream.depth = Some(Frame { serial: *serial, size, pixels: depth_pixels });
             stream.infrared = Some(Frame { serial: *serial, size, pixels: infrared_pixels });
             stream.error = None;
+            stream.arrivals.arrived();
             let recent = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() <= IDLE);
             let wanted = [stream.cloud_wanted, stream.colours_wanted, stream.people_wanted, stream.people_cloud_wanted].map(recent);
             (*serial, wanted[0], wanted[1], wanted[2], wanted[3])
