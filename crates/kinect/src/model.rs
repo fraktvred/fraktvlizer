@@ -127,8 +127,8 @@ impl Model {
             for (f, s) in spatial.iter().enumerate() {
                 let v = (row * bin) as f64 / s.rows as f64;
                 let (mut value, mut power) = (0.0f64, 1.0f64);
-                for k in 5..10 {
-                    value += s.column_temp_coeff[k] as f64 * power;
+                for &coeff in &s.column_temp_coeff[5..10] {
+                    value += coeff as f64 * power;
                     power *= v;
                 }
                 col_coeffs[row * 3 + f] = (value + s.row_temp_coeff[1] as f64) as f32;
