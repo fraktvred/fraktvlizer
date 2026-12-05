@@ -37,7 +37,10 @@ pub struct Output {
     hdr: Arc<AtomicBool>,
     /// Whether the pointer hides over the output windows (`set_cursor_hidden`), and what `sync` last applied.
     hide_cursor: AtomicBool,
-    cursor_hidden: bool,
+    /// Per window, whether `sync` last hid the pointer over it.
+    cursor_hidden: HashMap<WindowId, bool>,
+    /// Where the pointer last was over each window, in its pixels: a press there moves or resizes it.
+    pointers: HashMap<WindowId, winit::dpi::PhysicalPosition<f64>>,
     /// Each output window's size as a window before it last went fullscreen, and when it came back
     /// from fullscreen (`RESTORING`), to put that size back (see `window_event`).
     windowed: HashMap<WindowId, (winit::dpi::LogicalSize<f64>, Option<Instant>)>,
@@ -79,7 +82,8 @@ impl Output {
             listed: Instant::now(),
             hdr: Arc::new(AtomicBool::new(false)),
             hide_cursor: AtomicBool::new(false),
-            cursor_hidden: false,
+            cursor_hidden: HashMap::new(),
+            pointers: HashMap::new(),
             windowed: HashMap::new(),
             capture: Default::default(),
             lights: Default::default(),
@@ -146,6 +150,8 @@ impl Output {
         while self.windows.len() > count {
             if let Some((window, _)) = self.windows.last() {
                 self.windowed.remove(&window.id());
+                self.cursor_hidden.remove(&window.id());
+                self.pointers.remove(&window.id());
             }
             self.closing.extend(self.windows.pop().map(|(window, _)| window));
             let _ = self.changes.send(Change::Close);
@@ -159,6 +165,9 @@ impl Output {
             let attributes = Window::default_attributes()
                 .with_title(format!("Fraktvlizer output {}", self.windows.len() + 1))
                 .with_inner_size(winit::dpi::LogicalSize::new(960, 540))
+                // no system frame (user, 2026-12-05): moved and resized by the picture itself (`window_event`)
+                .with_decorations(false)
+                .with_min_inner_size(winit::dpi::LogicalSize::new(160, 90))
                 .with_visible(!off)
                 // never takes the keys from the control window
                 .with_active(false);
@@ -180,14 +189,9 @@ impl Output {
                 }
             };
             self.opening_failed = None;
-            window.set_cursor_visible(!hide_cursor);
             let size = window.inner_size();
             let _ = self.changes.send(Change::Open(surface, (size.width, size.height)));
             self.windows.push((window, (None, off, false, false)));
-        }
-        if self.cursor_hidden != hide_cursor {
-            self.cursor_hidden = hide_cursor;
-            self.windows.iter().for_each(|(window, _)| window.set_cursor_visible(!hide_cursor));
         }
         let primary = event_loop.primary_monitor();
         for (index, ((window, shown), (display, off, on_top))) in self.windows.iter_mut().zip(wanted).enumerate() {
@@ -230,6 +234,12 @@ impl Output {
                 window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
                 shown.2 = on_top;
             }
+            // only over a window that fills a display: a plain one has no frame, so the pointer is
+            // what moves and resizes it
+            let hide = hide_cursor && shown.0.is_some();
+            if self.cursor_hidden.insert(window.id(), hide) != Some(hide) {
+                window.set_cursor_visible(!hide);
+            }
         }
     }
 }
@@ -271,6 +281,26 @@ pub(crate) fn holds(display: (f64, f64, f64, f64), display_scale: f64, at: (f64,
     (left..left + width).contains(&x) && (top..top + height).contains(&y)
 }
 
+/// The band along each edge of a plain output window that resizes it, in points.
+const EDGE: f64 = 6.0;
+
+/// The edge or corner of a window of `size` under `at` (both pixels), within `reach` of it.
+pub(crate) fn edge(at: (f64, f64), size: (f64, f64), reach: f64) -> Option<ResizeDirection> {
+    let (west, east) = (at.0 < reach, at.0 > size.0 - reach);
+    let (north, south) = (at.1 < reach, at.1 > size.1 - reach);
+    Some(match (north, south, west, east) {
+        (true, _, true, _) => ResizeDirection::NorthWest,
+        (true, _, _, true) => ResizeDirection::NorthEast,
+        (_, true, true, _) => ResizeDirection::SouthWest,
+        (_, true, _, true) => ResizeDirection::SouthEast,
+        (true, ..) => ResizeDirection::North,
+        (_, true, ..) => ResizeDirection::South,
+        (_, _, true, _) => ResizeDirection::West,
+        (.., true) => ResizeDirection::East,
+        _ => return None,
+    })
+}
+
 /// Whether `window` is on `monitor`; a platform that cannot tell (Wayland) counts as yes.
 fn on(window: &Window, monitor: &MonitorHandle) -> bool {
     window.current_monitor().is_none_or(|current| current == *monitor)
@@ -296,8 +326,9 @@ fn fill(window: &Window, monitor: Option<&MonitorHandle>, primary: Option<&Monit
     let filled = landed && monitor.is_some();
     // Simple fullscreen only drops the title bar; the remaining window style keeps the rounded
     // corners and the light 1 px window rim (seen as a white line top and right), and the shadow
-    // can spill onto a neighbouring display. A borderless, shadowless window covers it exactly.
-    window.set_decorations(!filled);
+    // can spill onto a neighbouring display. A borderless, shadowless window covers it exactly. As
+    // a plain window it stays borderless too (user, 2026-12-05), keeping its shadow.
+    window.set_decorations(false);
     window.set_has_shadow(!filled);
     if filled {
         window.set_simple_fullscreen(true);
@@ -372,6 +403,23 @@ impl Output {
     }
 
     pub fn window_event(&mut self, id: WindowId, event: &WindowEvent) {
+        if let WindowEvent::CursorMoved { position, .. } = event {
+            self.pointers.insert(id, *position);
+        }
+        // a plain window has no frame: a press near an edge resizes it, anywhere else moves it
+        if let WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button: winit::event::MouseButton::Left, .. } = event
+            && let Some((window, (None, ..))) = self.windows.iter().find(|(window, _)| window.id() == id)
+            && let Some(at) = self.pointers.get(&id)
+        {
+            let size = window.inner_size();
+            let reach = EDGE * window.scale_factor();
+            // winit can't start a resize on macOS, where the system resizes a borderless resizable
+            // window at its edges itself; there the press does nothing (a move would fight it)
+            let _ = match edge((at.x, at.y), (size.width as f64, size.height as f64), reach) {
+                Some(direction) => window.drag_resize_window(direction),
+                None => window.drag_window(),
+            };
+        }
         // closing an output window is ignored: the show must not go dark by accident
         if let WindowEvent::Resized(size) = event
             && let Some(index) = self.windows.iter().position(|(window, _)| window.id() == id)
@@ -438,6 +486,39 @@ impl Output {
                 }
             })
             .collect()
+    }
+
+    /// Each shown output window that is a plain window (not filling a display), by screen index,
+    /// as top left corner and size in `DisplayPlace`'s units: what floating windows snap to and
+    /// what `place_window` takes.
+    pub fn window_places(&self) -> Vec<(usize, [f32; 2], [f32; 2])> {
+        let units = |window: &Window| if cfg!(target_os = "macos") { window.scale_factor() } else { 1.0 };
+        self.windows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, shown))| shown.0.is_none() && !shown.1)
+            .filter_map(|(index, (window, _))| {
+                let (at, size, by) = (window.outer_position().ok()?, window.outer_size(), units(window));
+                Some((
+                    index,
+                    [(at.x as f64 / by) as f32, (at.y as f64 / by) as f32],
+                    [(size.width as f64 / by) as f32, (size.height as f64 / by) as f32],
+                ))
+            })
+            .collect()
+    }
+
+    /// Moves and sizes the window of screen `index` (`window_places`' units), unless it fills a display.
+    pub fn place_window(&self, index: usize, at: [f32; 2], size: [f32; 2]) {
+        let Some((window, (None, ..))) = self.windows.get(index) else { return };
+        // on macOS in points, which winit places by the display under them (`fill`'s 2026-11-22 lesson)
+        if cfg!(target_os = "macos") {
+            window.set_outer_position(winit::dpi::LogicalPosition::new(at[0], at[1]));
+            let _ = window.request_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]));
+        } else {
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(at[0], at[1]));
+            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(size[0], size[1]));
+        }
     }
 }
 

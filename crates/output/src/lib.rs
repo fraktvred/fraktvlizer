@@ -61,7 +61,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 #[cfg(not(target_os = "macos"))]
 use winit::window::Fullscreen;
-use winit::window::{Window, WindowId, WindowLevel};
+use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 /// What the render thread draws for the UI and what the UI asks it to draw, under one lock that
 /// either side holds only to copy in or out.
@@ -491,6 +491,17 @@ mod tests {
         assert!(holds(laptop, 2.0, middle, 2.0, true));
         assert!(!holds(projector, 1.0, middle, 2.0, true));
         assert!(holds(projector, 1.0, (2000.0, 500.0), 1.0, false));
+    }
+
+    /// A frameless output window resizes from the band along its edges, corners first, and moves
+    /// from anywhere inside it.
+    #[test]
+    fn a_plain_output_window_resizes_at_its_edges() {
+        let size = (800.0, 450.0);
+        assert!(matches!(edge((3.0, 2.0), size, 12.0), Some(ResizeDirection::NorthWest)));
+        assert!(matches!(edge((795.0, 440.0), size, 12.0), Some(ResizeDirection::SouthEast)));
+        assert!(matches!(edge((400.0, 445.0), size, 12.0), Some(ResizeDirection::South)));
+        assert!(edge((400.0, 225.0), size, 12.0).is_none());
     }
 
     /// A surface draws in 16-bit float only for HDR on a display that shows extended linear sRGB;
