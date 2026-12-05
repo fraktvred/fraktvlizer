@@ -36,7 +36,8 @@ fn perform_places_plays_cues_and_quantizes_clips() {
 }
 
 /// The word a slot shows under a drag is what the drop does: each case goes through `landing` and
-/// then the real `drop_on`, and "stops playing" is said exactly where a playing clip stops.
+/// then the real `drop_on`, and "stops playing" is said exactly where something leaves the output:
+/// a layer stops, unless it played an effect clip whose effects now play on in the clip it landed on.
 #[test]
 fn a_drop_says_what_it_does() {
     use crate::view::{Drag, Landing, landing};
@@ -51,6 +52,8 @@ fn a_drop_says_what_it_does() {
     before.layers[1].playing = Some(1);
     before.layers[2].clips[0] = Some(engine::Clip::new("Rings"));
     before.layers[2].clips[2] = engine::Clip::effect("Kaleido");
+    before.layers[0].clips[3] = engine::Clip::effect("Kaleido");
+    before.layers[0].playing = Some(3);
     let none = |word| Some(Landing { word, stops: false });
     let stops = |word| Some(Landing { word, stops: true });
     let cases: Vec<(Drag, crate::clips::Slot, bool, bool, Option<Landing>)> = vec![
@@ -65,6 +68,9 @@ fn a_drop_says_what_it_does() {
         (Drag::Clip((2, 0)), (1, 1), false, true, none("Add effects")),
         (Drag::Clip((1, 1)), (2, 0), false, true, stops("Add effects")),
         (Drag::Clip((2, 2)), (2, 0), false, false, none("Add effects")),
+        // a playing effect clip onto a playing clip: its effects play on there
+        (Drag::Clip((0, 3)), (1, 1), false, false, none("Add effects")),
+        (Drag::Clip((0, 3)), (2, 0), false, false, stops("Add effects")),
         (Drag::Clip((2, 0)), (2, 0), false, false, None),
         (Drag::Source(0), (1, 1), false, false, none("Replace source")),
         (Drag::Source(0), (2, 5), false, false, none("Drop here")),
@@ -78,7 +84,15 @@ fn a_drop_says_what_it_does() {
         assert_eq!(landed, said, "{drag:?} onto {at:?}, ⌥ {alt}, ⇧ {shift}");
         let mut after = before.clone();
         harness.state_mut().drop_on(&mut after, at, &drag, alt, shift);
-        let stopped = before.layers.iter().zip(&after.layers).any(|(was, now)| was.playing.is_some() && now.playing.is_none());
+        let effects_play_on = |was: &engine::Layer| {
+            let fx = was.playing.and_then(|column| was.clips[column].as_ref()).is_some_and(|clip| clip.fx);
+            fx && after.layers[at.0].playing == Some(at.1)
+        };
+        let stopped = before
+            .layers
+            .iter()
+            .zip(&after.layers)
+            .any(|(was, now)| was.playing.is_some() && now.playing.is_none() && !effects_play_on(was));
         match landed {
             Some(landing) => assert_eq!(stopped, landing.stops, "{drag:?} onto {at:?}: stops as said"),
             None => assert_eq!(after.layers, before.layers, "{drag:?} onto {at:?}: nothing said, nothing done"),

@@ -31,7 +31,9 @@ pub(crate) fn landing(show: &Show, at: Slot, drag: &Drag, alt: bool, shift: bool
             // the dragged clip leaves its slot (and its layer stops) unless ⌥ copies it
             let leaves = !alt && live(*from) && from.0 != at.0;
             Some(if filled && (shift || fx) {
-                Landing { word: "Add effects", stops: !alt && live(*from) }
+                // the dragged clip's layer stops, but an effect clip's effects play on in a clip
+                // that plays: nothing leaves the output then (user, 2026-12-05: "stops" was false)
+                Landing { word: "Add effects", stops: !alt && live(*from) && !(fx && live(at)) }
             } else if filled && !alt {
                 Landing { word: "Swap", stops: from.0 != at.0 && (live(*from) || live(at)) }
             } else if filled {
