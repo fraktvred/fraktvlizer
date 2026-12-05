@@ -9,6 +9,7 @@ mod carry;
 mod computer;
 mod defaults;
 mod kinect_page;
+mod plugins;
 mod show;
 
 pub use computer::DIMMEST;
@@ -35,8 +36,8 @@ const NAV_WIDTH: f32 = 184.0;
 /// 465 since Theme came (2026-11-23); 555 since the Info View folds (2026-11-24): the list keeps
 /// About in sight with Phone remote's page, and the views show what the 112-point box hid: the
 /// category list's own height (509), so no taller (user, 2026-11-24: 640 left an empty band). 580 since
-/// Kinect came (2026-12-04): one row more in the list.
-const PANE_HEIGHT: f32 = 580.0;
+/// Kinect came (2026-12-04): one row more in the list; 605 with Plugins beside it.
+const PANE_HEIGHT: f32 = 605.0;
 const ROW_HEIGHT: f32 = 30.0;
 /// The footer's room for Reset page and Done, right of the Info View.
 const FOOTER_BUTTONS: f32 = 200.0;
@@ -57,6 +58,7 @@ pub enum Category {
     AudioTempo,
     Inputs,
     Kinect,
+    Plugins,
     Phone,
     Jam,
     Autopilot,
@@ -69,7 +71,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 16] = [
+    pub const ALL: [Category; 17] = [
         Category::General,
         Category::Interface,
         Category::Theme,
@@ -77,6 +79,7 @@ impl Category {
         Category::AudioTempo,
         Category::Inputs,
         Category::Kinect,
+        Category::Plugins,
         Category::Phone,
         Category::Jam,
         Category::Autopilot,
@@ -97,6 +100,7 @@ impl Category {
             Category::AudioTempo => "Audio & tempo",
             Category::Inputs => "Inputs",
             Category::Kinect => "Kinect",
+            Category::Plugins => "Plugins",
             Category::Phone => "Phone remote",
             Category::Jam => "Jam",
             Category::Autopilot => "Autopilot",
@@ -119,6 +123,7 @@ impl Category {
             Category::AudioTempo => "Where the bands listen, and how Tap and Auto find the tempo.",
             Category::Inputs => "Control and pictures coming in from other programs and devices.",
             Category::Kinect => "Azure Kinect depth cameras, and the model that finds people for the People switch.",
+            Category::Plugins => "FFGL effects other people build, from the folders Resolume reads and your own.",
             Category::Phone => "Play Jam and the picked clip from a phone's browser on this Wi-Fi.",
             Category::Jam => "How Jam learns your taste, and how much it uses it.",
             Category::Autopilot => "What Autopilot takes from the music, how often it changes, and how Classic chooses.",
@@ -141,6 +146,7 @@ impl Category {
             Category::AudioTempo => "bpm beat kick sound microphone",
             Category::Inputs => "midi osc controller camera webcam network",
             Category::Kinect => "azure depth infrared people person body model onnx download point cloud",
+            Category::Plugins => "ffgl freeframe resolume effects folder bundle",
             Category::Phone => "phone companion remote qr pairing code wifi hotspot",
             Category::Jam => "taste tiles steer learn",
             Category::Autopilot => "phrase drop music order energy column auto bars",
@@ -377,6 +383,7 @@ impl App {
             Category::AudioTempo => self.audio_settings(ui, rows, &mut prefs),
             Category::Inputs => self.input_settings(ui, rows, &mut prefs),
             Category::Kinect => self.kinect_settings(ui, rows, &mut prefs),
+            Category::Plugins => self.plugin_settings(ui, rows, &mut prefs),
             Category::Phone => self.phone_settings(ui, rows, &mut prefs),
             Category::Jam => self.jam_settings(ui, rows),
             Category::Autopilot => {

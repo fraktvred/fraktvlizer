@@ -161,6 +161,10 @@ pub(crate) fn chain(
         let (mut remove, mut moved) = (None, None);
         for (index, effect) in effects.iter_mut().enumerate() {
             let defaults = EFFECTS.iter().find(|def| def.name == effect.kind).map_or(&[][..], |def| def.params);
+            // an FFGL plugin's name and file, what it says of itself where it is found, and why it draws nothing
+            let plugin = engine::ffgl::parse(&effect.kind).map(|(name, file)| (name.to_string(), file.to_string()));
+            let plugin_info = plugin.as_ref().and_then(|(_, file)| engine::ffgl::usable(file)).map(|(_, info)| info);
+            let trouble = plugin.as_ref().and_then(|(_, file)| crate::plugins::trouble(file));
             let card = egui::Frame::new()
                 .fill(PANEL)
                 .inner_margin(6)
@@ -170,11 +174,31 @@ pub(crate) fn chain(
                         Icon::Grip.paint(ui.painter(), grip, if grip_response.hovered() { FG } else { FAINT });
                         grip_response.dnd_set_drag_payload(Drag::Card(chain_id, index));
                         grip_response.hint(ui, "fxdrag");
-                        ui.label(egui::RichText::new(&effect.kind).font(medium(12.0)).color(if effect.enabled { FG } else { MUTE }));
+                        let shown = plugin.as_ref().map_or(effect.kind.as_str(), |(name, _)| name.as_str());
+                        ui.label(egui::RichText::new(shown).font(medium(12.0)).color(if effect.enabled { FG } else { MUTE }));
+                        if plugin.is_some() {
+                            let (tag, colour) = trouble.as_ref().map_or(("ffgl", MUTE), |trouble| (trouble.tag, trouble.colour));
+                            let response = ui.label(egui::RichText::new(tag).font(mono(TYPE_TAG)).color(colour));
+                            if let Some(trouble) = &trouble {
+                                response.hint_with(ui, || Info::new(shown, trouble.why.clone()));
+                            }
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             if Button::icon(Icon::Cross, "Remove").show(ui).hint(ui, "fxremove").clicked() {
                                 remove = Some(index);
+                            }
+                            if let (Some(trouble), Some((_, file))) = (&trouble, &plugin)
+                                && trouble.stopped
+                                && Button::new("Try again").quiet().show(ui).hint(ui, "fxretry").clicked()
+                            {
+                                engine::ffgl::try_again(file);
+                            }
+                            if let (Some(trouble), Some((_, file))) = (&trouble, &plugin)
+                                && trouble.missing
+                                && Button::new("Find plugin…").quiet().show(ui).hint(ui, "fxfind").clicked()
+                            {
+                                crate::plugins::find_later(file);
                             }
                             if Button::icon(Icon::Dot(effect.enabled), if effect.enabled { "Effect on" } else { "Effect off" })
                                 .on(effect.enabled)
@@ -218,6 +242,13 @@ pub(crate) fn chain(
                             let values: Vec<f32> = effect.params.iter().map(|param| param.at(signals)).collect();
                             band.under(ui, near_far(&rows), &names, &values, &effect.device, inner);
                         }
+                        if let Some(info) = &plugin_info {
+                            plugin_values(ui, (title, index), &mut effect.params, info, signals, inner, |response, p| {
+                                if let Some(target) = target {
+                                    mappable(response, target(index, p), spots, mapped);
+                                }
+                            });
+                        }
                         if EFFECTS.iter().any(|def| def.name == effect.kind && def.takes_colours()) {
                             let picked = crate::params::colours_row(ui, ("effect colours", title, index), &mut effect.colours, signals);
                             if let Some((colour, channel)) = picked
@@ -253,6 +284,43 @@ pub(crate) fn chain(
             effects.push(effect);
         }
         ui.add_space(4.0);
+    });
+}
+
+/// An FFGL plugin's values, shown by kind (`ParamKind::reading`), those it lacks added at the
+/// plugin's defaults; `each` gets each shown one's response and place. One missing here keeps its
+/// values, unshown, since nothing says what they are.
+fn plugin_values(
+    ui: &mut Ui,
+    id: (&str, usize),
+    params: &mut Vec<Param>,
+    info: &engine::ffgl::PluginInfo,
+    signals: &engine::Signals,
+    width: f32,
+    mut each: impl FnMut(&egui::Response, usize),
+) {
+    for param in info.params.iter().skip(params.len()) {
+        params.push(Param::new(param.default));
+    }
+    for (p, (param_ref, param)) in params.iter_mut().zip(&info.params).enumerate() {
+        let Some(reading) = param.kind.reading() else { continue };
+        each(&param_read(ui, (id.0, id.1, p), &param.name, param_ref, (param.default, reading, ""), signals, width), p);
+    }
+}
+
+/// The few words beside a plugin that draws nothing (missing, can't run here, stopped), with why
+/// on hover, and Try again for one that stopped.
+fn plugin_trouble(ui: &mut Ui, name: &str, file: &str) {
+    let Some(trouble) = crate::plugins::trouble(file) else { return };
+    ui.horizontal(|ui| {
+        let response = ui.label(egui::RichText::new(trouble.tag).font(mono(TYPE_TAG)).color(trouble.colour));
+        response.hint_with(ui, || Info::new(name, trouble.why.clone()));
+        if trouble.stopped && Button::new("Try again").quiet().show(ui).hint(ui, "fxretry").clicked() {
+            engine::ffgl::try_again(file);
+        }
+        if trouble.missing && Button::new("Find plugin…").quiet().show(ui).hint(ui, "fxfind").clicked() {
+            crate::plugins::find_later(file);
+        }
     });
 }
 
@@ -334,6 +402,7 @@ impl App {
         profiling::scope!("inspector");
         let (mut spots, mut mapped) = (Vec::new(), None);
         self.inspector_params(ui, show, selected, &mut spots, &mut mapped);
+        self.find_plugin(show);
         for (rect, target) in spots {
             self.map_spot(ui, rect, target, show);
         }
@@ -601,6 +670,19 @@ impl App {
                 }
                 if def.hears() {
                     crate::widgets::note(ui, "Follows the audio input by itself: with no sound coming in it stays still or dark.");
+                }
+            }
+            // an FFGL source: its values by kind, and why it draws nothing when it doesn't
+            if let Some((name, file)) = engine::ffgl::parse(&clip.generator)
+                .filter(|_| !clip.fx && clip.patch.is_none() && clip.video.is_none() && clip.object.is_none())
+                .map(|(name, file)| (name.to_string(), file.to_string()))
+            {
+                section_named(ui, "Clip", &title);
+                plugin_trouble(ui, &name, &file);
+                if let Some((_, info)) = engine::ffgl::usable(&file) {
+                    plugin_values(ui, ("ffgl source", 0), &mut clip.params, &info, &signals, width, |response, param| {
+                        mappable(response, Target::ClipParam { layer: selected, column, param }, spots, mapped);
+                    });
                 }
             }
             crate::transitions::clip_row(ui, &mut clip.transition, layer.transition, width);

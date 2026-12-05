@@ -635,8 +635,12 @@ fn is_on(value: &bool) -> bool {
 }
 
 impl Effect {
-    /// The named built-in effect with its default parameters.
+    /// The named built-in effect, or an FFGL plugin's (`ffgl::kind`) found here, with its default parameters.
     pub fn new(kind: &str) -> Option<Effect> {
+        if let Some((_, file)) = crate::ffgl::parse(kind) {
+            let (_, info) = crate::ffgl::usable(file)?;
+            return Some(crate::ffgl::effect(file, &info));
+        }
         let def = crate::EFFECTS.iter().find(|e| e.name == kind)?;
         Some(Effect {
             kind: kind.into(),
@@ -859,12 +863,17 @@ impl Clip {
         [&mut transport.bars, &mut transport.end].into_iter().chain(transport.cues.iter_mut()).for_each(finite_or_none);
     }
 
-    /// A clip playing the named generator with its default parameters; any other name is just a label.
+    /// A clip playing the named generator, or an FFGL source (`ffgl::kind`) found here, with its default
+    /// parameters; any other name is just a label.
     pub fn new(generator: &str) -> Clip {
-        let params = crate::GENERATORS
-            .iter()
-            .find(|def| def.name == generator)
-            .map_or_else(Vec::new, |def| def.params.iter().map(|(_, default)| Param::new(*default)).collect());
+        let plugin = crate::ffgl::parse(generator).and_then(|(_, file)| crate::ffgl::usable(file));
+        let params = match plugin {
+            Some((_, info)) => info.params.iter().map(|param| Param::new(param.default)).collect(),
+            None => crate::GENERATORS
+                .iter()
+                .find(|def| def.name == generator)
+                .map_or_else(Vec::new, |def| def.params.iter().map(|(_, default)| Param::new(*default)).collect()),
+        };
         Clip {
             generator: generator.into(),
             name: None,
@@ -948,11 +957,15 @@ impl Clip {
     /// now, not the one it was made with, so dropping or removing an effect renames it; past the
     /// first only a count, so a long chain stays one short line ("Kaleido +4").
     pub fn title(&self) -> std::borrow::Cow<'_, str> {
+        // an FFGL plugin by its own name, not the kind naming its file too
+        fn shown(kind: &str) -> &str {
+            crate::ffgl::parse(kind).map_or(kind, |(name, _)| name)
+        }
         match &self.name {
             Some(name) => name.into(),
-            None if self.fx && self.effects.len() > 1 => format!("{} +{}", self.effects[0].kind, self.effects.len() - 1).into(),
-            None if self.fx && !self.effects.is_empty() => self.effects[0].kind.as_str().into(),
-            None => self.generator.as_str().into(),
+            None if self.fx && self.effects.len() > 1 => format!("{} +{}", shown(&self.effects[0].kind), self.effects.len() - 1).into(),
+            None if self.fx && !self.effects.is_empty() => shown(&self.effects[0].kind).into(),
+            None => shown(&self.generator).into(),
         }
     }
 

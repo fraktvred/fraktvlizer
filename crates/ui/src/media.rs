@@ -191,6 +191,44 @@ pub fn relink(show: &mut Show, old: &str, new: &str) -> usize {
     changed
 }
 
+/// Write every media path inside `dir` (the show file's folder) relative to it, with `/` between its
+/// parts, so a collected show opens with its media wherever the folder is copied, on any system.
+/// Only the file written is changed this way: in the app every path stays whole (`with_whole_paths`).
+pub fn with_paths_relative_to(show: &Show, dir: &Path) -> Show {
+    rebased(show, |path| {
+        let rest = Path::new(path).strip_prefix(dir).ok()?;
+        Some(rest.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"))
+    })
+}
+
+/// The show file read from `dir`, its relative media paths made whole again (`with_paths_relative_to`).
+pub fn with_whole_paths(show: Show, dir: &Path) -> Show {
+    rebased(&show, |path| {
+        written_relative(path)
+            .then(|| path.split('/').fold(dir.to_path_buf(), |whole, part| whole.join(part)).to_string_lossy().into_owned())
+    })
+}
+
+/// Whether a path in a show file is one `with_paths_relative_to` wrote. Not `Path::is_relative`, which
+/// asks this system: a Mac's `/Users/…` has no drive on Windows and `C:\…` no root on a Mac, and either
+/// would be joined into the show's folder, then saved relative from there for good.
+fn written_relative(path: &str) -> bool {
+    let drive = path.as_bytes().get(1) == Some(&b':');
+    !path.is_empty() && !path.starts_with(['/', '\\']) && !drive
+}
+
+/// `show` with each media path that `to` gives a new one for relinked to it.
+fn rebased(show: &Show, to: impl Fn(&str) -> Option<String>) -> Show {
+    let mut show = show.clone();
+    let paths: Vec<String> = used(&show).into_keys().chain(show.media.iter().cloned()).collect();
+    for path in paths {
+        if let Some(new) = to(&path) {
+            relink(&mut show, &path, &new);
+        }
+    }
+    show
+}
+
 /// Look below `dir` (at most 8 folders deep) for files named like `names`; the first found of each.
 pub fn find(dir: &Path, names: &[String]) -> BTreeMap<String, PathBuf> {
     fn walk(dir: &Path, depth: usize, names: &[String], found: &mut BTreeMap<String, PathBuf>) {
@@ -281,7 +319,7 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-fn size_text(size: Option<u64>) -> String {
+pub(crate) fn size_text(size: Option<u64>) -> String {
     match size {
         None => "–".into(),
         Some(bytes) if bytes >= 1 << 30 => format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64),
@@ -466,7 +504,7 @@ impl App {
     }
 
     /// Copy every file the show uses into its media folder and point the clips at the copies.
-    fn collect(&mut self, show: &mut Show, all: &[Media]) {
+    pub(crate) fn collect(&mut self, show: &mut Show, all: &[Media]) {
         let dir = media_dir(&self.path);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return self.say(Err(format!("Could not make {}: {e}", dir.display())));
@@ -496,6 +534,31 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A collected show's media travel with its folder: written relative, read back whole from wherever it is.
+    #[test]
+    fn media_beside_the_show_are_written_relative_and_read_back_whole() {
+        // whole paths on every system: "/shows" has no drive on Windows
+        let root = std::env::temp_dir();
+        let (here, there, far) = (root.join("shows").join("club"), root.join("stick").join("club"), root.join("far.mov"));
+        let far = far.to_string_lossy().into_owned();
+        let video = |show: &Show, layer: usize| show.layers[layer].clips[4].as_ref().unwrap().video.clone().unwrap();
+        let mut show = Show::demo();
+        show.layers[0].clips[4] = Some(engine::Clip::video(&here.join("media").join("loop.mov")));
+        show.layers[1].clips[4] = Some(engine::Clip::video(Path::new(&far)));
+        let written = with_paths_relative_to(&show, &here);
+        assert_eq!(video(&written, 0), "media/loop.mov");
+        assert_eq!(video(&written, 1), far, "a file outside the show's folder stays whole");
+        let read = with_whole_paths(written, &there);
+        assert_eq!(video(&read, 0), there.join("media").join("loop.mov").to_string_lossy());
+        assert_eq!(video(&read, 1), far);
+        // another system's whole paths stay whole: `Path::is_relative` would join them into the folder
+        for other in ["/Users/vj/far.mov", "C:\\VJ\\far.mov", "\\\\server\\share\\far.mov"] {
+            let mut theirs = Show::demo();
+            theirs.layers[0].clips[4] = Some(engine::Clip::video(Path::new(other)));
+            assert_eq!(video(&with_whole_paths(theirs, &there), 0), other);
+        }
+    }
 
     #[test]
     fn media_are_listed_relinked_and_found_by_name() {

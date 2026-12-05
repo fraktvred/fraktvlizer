@@ -161,6 +161,10 @@ pub struct Settings {
     pub camera_height: Option<u32>,
     /// The ffmpeg program to start (`engine::program::choose_ffmpeg`); None = beside the app, else the PATH's.
     pub ffmpeg: Option<PathBuf>,
+    /// FFGL plugin folders looked in besides the default ones (`engine::ffgl::default_folders`;
+    /// Settings › Plugins). This computer's, never carried (`carry.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugin_folders: Vec<PathBuf>,
     /// The Agent looks at the columns its answer made and fixes them before you see it.
     pub look_check: bool,
     /// Each Agent request carries the program picture.
@@ -244,6 +248,7 @@ impl Default for Settings {
             midi_off: Vec::new(),
             camera_height: None,
             ffmpeg: None,
+            plugin_folders: Vec::new(),
             look_check: true,
             send_picture: true,
             pickup: true,
@@ -416,6 +421,11 @@ fn full(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The folder a show file's relative media paths start from (`media::with_paths_relative_to`).
+pub fn show_dir(show_path: &Path) -> PathBuf {
+    full(show_path).parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
 fn name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
@@ -581,7 +591,7 @@ impl App {
     }
 
     /// The tempo playing, which a save keeps with the show.
-    fn bpm_now(&self) -> f32 {
+    pub(crate) fn bpm_now(&self) -> f32 {
         engine::lock(&self.tempo).bpm as f32
     }
 
@@ -602,7 +612,8 @@ impl App {
         if self.no_file {
             return self.save_show_as(show, setup);
         }
-        let said = match show.save_with_tempo(&self.path, self.bpm_now()) {
+        let written = crate::media::with_paths_relative_to(show, &show_dir(&self.path));
+        let said = match written.save_with_tempo(&self.path, self.bpm_now()) {
             Ok(()) => {
                 self.mark_saved(show);
                 self.forget_autosave();
@@ -652,6 +663,7 @@ impl App {
         engine::trail::note(format!("opening show {}", path.display()));
         match Show::load_with_tempo(&path) {
             Ok((loaded, bpm)) => {
+                let loaded = crate::media::with_whole_paths(loaded, &show_dir(&path));
                 self.replace_show(show, loaded, Cause::Load(Load::Opened { bpm }));
                 (self.path, self.no_file) = (path.clone(), false);
                 self.remember(&path);
@@ -781,6 +793,9 @@ impl App {
         menu::separator(ui);
         if menu::item(ui, "Media manager…", "⇧⌘M", "Lists every file the show uses; finds and relinks missing ones.") {
             self.media_manager = true;
+        }
+        if menu::item(ui, "Package show…", "", "Puts the show and its media folder into one zip to hand on.") {
+            self.open_package();
         }
         if menu::item(ui, "Composition settings…", "", "Opens the composition inspector: name, size, frame rate, background, effects.") {
             (self.workspace, self.inspect) = (crate::Workspace::Perform, crate::view::Inspect::Composition);

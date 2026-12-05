@@ -335,6 +335,8 @@ impl Pictures {
         thumbnails.time_passes();
         // 3D at a thumbnail's own size: multisampled, it needs no drawing at twice it
         thumbnails.objects_at_half = true;
+        // Jam's tiles show what an FFGL plugin they add does (the looks and the 3D view leave plugins out)
+        thumbnails.plugins_in_pictures = true;
         Pictures {
             device,
             queue,
@@ -540,7 +542,8 @@ impl Pictures {
             let still = wanted.stills.contains(key)
                 || key.0 == CLIP_SLOT && (wanted.still_clips.contains(&key.1) || wanted.turn_clips.contains(&key.1));
             // drawn with the last mesh while the new one builds: kept as unchanged it would never show the new one
-            let stale = clip.object.is_some_and(|id| self.thumbnails.mesh_stale(id));
+            // and drawn with an FFGL plugin's answer of the clip before an edit, or without one (`plugins.rs`)
+            let stale = clip.object.is_some_and(|id| self.thumbnails.mesh_stale(id)) || self.thumbnails.picture_behind(*key);
             if still && !stale {
                 self.stills.insert(*key, ((*clip).clone(), object_of(objects, clip)));
             } else if still {

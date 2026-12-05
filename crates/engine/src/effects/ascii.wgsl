@@ -1,7 +1,8 @@
 // 7 × 7 bitmaps, bit y * 7 + x from the top left, bits 0..31 in x and 32..48 in y. First 14 shades of two glyphs of
 // about the same cover, in order of how much they cover: (space space) (. `) (: ,) (; -) (~ +) (v =) (r x) (c *) (% o)
-// (a e) (H N) (S $) (# 0) (B @); then the edge glyphs - \ | /, in the order of `ascii_edge`'s turn, each the whole
-// cell long so an outline joins up.
+// (a e) (H N) (S $) (B 0) (# @); then the edge glyphs - \ | /, in the order of `ascii_edge`'s turn, each the whole
+// cell long so an outline joins up. # sits in the top shade, where white lands (user, 2026-12-04: one shade lower it
+// never showed).
 fn ascii_glyph(i: u32) -> vec2u {
     var glyphs = array<vec2u, 32>(
         vec2u(0u, 0u), vec2u(0u, 0u), vec2u(0u, 64u), vec2u(1028u, 0u),
@@ -10,7 +11,7 @@ fn ascii_glyph(i: u32) -> vec2u {
         vec2u(342310912u, 1032u), vec2u(3293593600u, 66833u), vec2u(338132992u, 30984u), vec2u(2547139584u, 68u),
         vec2u(1090785731u, 100112u), vec2u(405766144u, 64012u), vec2u(3825696768u, 63755u), vec2u(4096229376u, 63499u),
         vec2u(535847105u, 67084u), vec2u(422666689u, 67341u), vec2u(130048190u, 64012u), vec2u(2277662472u, 8692u),
-        vec2u(4099920162u, 35095u), vec2u(1496608958u, 64028u), vec2u(401629375u, 65036u), vec2u(3669450942u, 129035u),
+        vec2u(401629375u, 65036u), vec2u(1496608958u, 64028u), vec2u(4099920162u, 35095u), vec2u(3669450942u, 129035u),
         vec2u(266338304u, 0u), vec2u(16843009u, 65793u), vec2u(2164392968u, 8256u), vec2u(1090785344u, 1040u),
     );
     return glyphs[min(i, 31u)];

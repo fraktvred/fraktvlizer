@@ -163,6 +163,11 @@ impl Child {
         self.process.holding(|child| child.as_mut()?.stdout.take())
     }
 
+    /// Its process id, until it is reaped (an FFGL helper's, to hand it handles on Windows).
+    pub fn id(&self) -> Option<u32> {
+        self.process.holding(|child| child.as_ref().map(std::process::Child::id))
+    }
+
     /// A handle that kills it from any thread, as long as it is not dropped.
     pub fn killer(&self) -> Killer {
         Killer(Arc::downgrade(&self.process))

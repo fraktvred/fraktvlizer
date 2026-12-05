@@ -220,11 +220,12 @@ pub(crate) fn lay_out(
             | Step::Text(_)
             | Step::Patch(..)
             | Step::Camera(..)
-            | Step::Object(_) => {
+            | Step::Object(_)
+            | Step::PluginSource(_) => {
                 current = 0;
                 (Scratch(0), None)
             }
-            Step::Effect(..) | Step::Fused(..) | Step::Transition => {
+            Step::Effect(..) | Step::Fused(..) | Step::Plugin(_) | Step::Transition => {
                 current = 1 - current;
                 (Scratch(current), Some(Scratch(1 - current)))
             }

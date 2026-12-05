@@ -82,8 +82,12 @@ impl App {
     /// An input that stops sending blocks without an error (2026-11-22: 40 minutes at a show, the
     /// bands frozen, Autopilot reading a breakdown, nothing said) is opened again once and said;
     /// once it sends again the watch starts over. Silence still sends blocks, so a quiet room is no stall.
+    /// An input that has sent nothing since the app started is no stall: some send nothing until sound
+    /// comes, and a red error on a first start with nothing playing reads as broken (user, 2026-12-04).
+    /// It gets one calm note after `NEVER_HEARD` instead (a denied microphone permission looks the same).
     pub(crate) fn audio_tend(&mut self) {
         const STALLED: std::time::Duration = std::time::Duration::from_secs(3);
+        const NEVER_HEARD: std::time::Duration = std::time::Duration::from_secs(10);
         let blocks = self.levels.blocks();
         if self.audio.is_none() || blocks != self.audio_heard.0 {
             if self.audio_stalled && self.audio.is_some() {
@@ -92,10 +96,18 @@ impl App {
             (self.audio_heard, self.audio_stalled) = ((blocks, std::time::Instant::now()), false);
             return;
         }
-        if self.audio_stalled || self.audio_heard.1.elapsed() < STALLED {
+        let wait = if blocks == 0 { NEVER_HEARD } else { STALLED };
+        if self.audio_stalled || self.audio_heard.1.elapsed() < wait {
             return;
         }
         self.audio_stalled = true;
+        if blocks == 0 {
+            engine::trail::note("the audio input has sent nothing since the start");
+            self.say(Ok("The audio input hasn't sent anything yet. If the bands stay still with music playing, \
+                         check the microphone permission or pick another input in Control"
+                .into()));
+            return;
+        }
         engine::trail::warn("the audio input sent nothing for 3 s");
         // the old stream must stop first: some systems hand an input to one stream at a time
         self.audio = None;

@@ -769,7 +769,9 @@ pub(crate) const TEXT_FRAGMENT: &str = "
 
 /// An image clip: its picture fitted into the composition (whole, black bars around), then scaled,
 /// turned and placed. `u.p` is Size (0.5 fits), X, Y and Turn; `u.q[0].x` the picture's width over
-/// its height. See-through parts are black: an image clip is drawn over black like a text clip.
+/// its height, `u.q[0].y` Background (`BACKGROUND`'s step). A PNG's see-through parts and the bars
+/// round the picture pass on as straight alpha, as HAP's do, so the layers below show through;
+/// with Background Black they are drawn over black instead.
 pub(crate) const IMAGE_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let shape = u.q[0].x;
@@ -780,7 +782,9 @@ pub(crate) const IMAGE_FRAGMENT: &str = "
     let t = turned / max(fit * vec2f(u.aspect, 1.0), vec2f(1e-5)) + 0.5;
     let inside = select(0.0, 1.0, all(t >= vec2f(0.0)) && all(t <= vec2f(1.0)));
     let c = textureSample(tex, smp, clamp(t, vec2f(0.0), vec2f(1.0)));
-    return vec4f(c.rgb * c.a * inside, 1.0);
+    let alpha = c.a * inside;
+    if u.q[0].y > 0.5 { return vec4f(c.rgb * alpha, 1.0); }
+    return vec4f(c.rgb, alpha);
 }";
 
 /// A HAP clip: its frame's textures as the file holds them (`hap.rs`), fitted with bars like

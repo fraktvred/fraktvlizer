@@ -652,6 +652,11 @@ impl Rig {
         });
         self.space();
         for definition in &mut self.definitions {
+            // a rig keeps a copy of each definition; the Lightboks' follows Boks Remote's bridge, so an
+            // older copy (one colour, Uplight, a held strobe) is brought up to date
+            if definition.key == "boks-remote/lightboks" {
+                *definition = crate::library::lightboks();
+            }
             // a mode longer than a universe would index past the 512 channels the sender writes
             for mode in &mut definition.modes {
                 mode.channels.truncate(UNIVERSE as usize);

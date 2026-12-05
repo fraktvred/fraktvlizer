@@ -35,7 +35,8 @@ pub(crate) fn source_info(name: &str) -> Info {
     Info { source, ..Info::new(name, body).key("Click", "Arm").key("Drag", "Place") }
 }
 
-/// A row of the browser: swatch, name, a note at the right.
+/// A row of the browser: swatch, name, a note at the right. `colour` RED marks a missing file (name and
+/// note red), ORANGE something that cannot run here (name MUTE, note orange).
 pub(crate) fn browser_row(
     ui: &mut Ui,
     indent: f32,
@@ -47,6 +48,7 @@ pub(crate) fn browser_row(
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click_and_drag());
     let missing = colour == RED;
+    let warned = colour == ORANGE;
     let colour = match (armed, response.hovered()) {
         (true, _) => {
             crate::widgets::picked_row(ui.painter(), rect);
@@ -56,6 +58,7 @@ pub(crate) fn browser_row(
             ui.painter().rect_filled(rect, 0.0, CONTROL);
             FG
         }
+        (false, false) if warned => MUTE,
         (false, false) => colour,
     };
     // the armed row's "armed" tag in the picked colour, a missing file's in red
@@ -63,6 +66,8 @@ pub(crate) fn browser_row(
         focus()
     } else if missing {
         RED
+    } else if warned {
+        ORANGE
     } else {
         MUTE
     };
@@ -71,22 +76,18 @@ pub(crate) fn browser_row(
         0.0,
         swatch,
     );
-    ui.painter().with_clip_rect(rect).text(
-        Pos2::new(rect.left() + 36.0 + indent, rect.center().y),
-        Align2::LEFT_CENTER,
-        name,
-        body(12.0),
-        colour,
-    );
-    if !side.is_empty() {
-        crate::widgets::tag_coloured(
-            ui.painter(),
-            Pos2::new(rect.right() - 10.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            side,
-            side_colour,
-        );
-    }
+    let name_ends = match side {
+        "" => rect.right() - 10.0,
+        side => {
+            let tag = Pos2::new(rect.right() - 10.0, rect.center().y);
+            crate::widgets::tag_coloured(ui.painter(), tag, Align2::RIGHT_CENTER, side, side_colour).left() - 8.0
+        }
+    };
+    let name_starts = rect.left() + 36.0 + indent;
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), body(12.0), colour);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((name_ends - name_starts).max(0.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(Pos2::new(name_starts, rect.center().y - galley.size().y / 2.0), galley, colour);
     reachable(ui, &response, || WidgetInfo::selected(Role::Button, true, armed, name));
     response
 }
@@ -166,8 +167,13 @@ impl App {
             .collect();
         let mut shapes: Vec<engine::ShapeKind> = engine::ShapeKind::ALL.into_iter().filter(|kind| matches(kind.name(), "Shape")).collect();
         shapes.sort_by_key(|kind| kind.name().to_lowercase());
-        let sources = source_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>();
-        let effects = effect_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + shapes.len();
+        let found = engine::ffgl::found();
+        let plugin_rows: Vec<&engine::ffgl::Found> =
+            crate::plugins::effects(&found).filter(|found| matches(&crate::plugins::name(found), PLUGIN_FOLDER)).collect();
+        let plugin_sources: Vec<&engine::ffgl::Found> =
+            crate::plugins::sources(&found).filter(|found| matches(&crate::plugins::name(found), PLUGIN_SOURCES)).collect();
+        let sources = source_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + plugin_sources.len();
+        let effects = effect_rows.iter().map(|(_, _, inside)| inside.len()).sum::<usize>() + shapes.len() + plugin_rows.len();
         // only for the Media tab or a search, and from the disk once a second at most: this runs every
         // frame, and a slow stick or network drive would otherwise stall the window that applies the inputs
         let all_files = if self.browser_tab == 2 || searching { self.media_listed(show) } else { Vec::new() };
@@ -269,6 +275,19 @@ impl App {
                                 }
                             }
                         }
+                        // drag only: `armed` names a built-in source by an index that must stay put
+                        if !plugin_sources.is_empty() && self.browser_folder(ui, PLUGIN_SOURCES, plugin_sources.len(), searching) {
+                            for found in &plugin_sources {
+                                let Ok(info) = &found.info else { continue };
+                                let name = crate::plugins::name(found);
+                                let response = browser_row(ui, IN_FOLDER, &name, GEN.gamma_multiply(0.8), false, "ffgl", DIM);
+                                response.dnd_set_drag_payload(Drag::PluginSource(engine::ffgl::kind(&info.name, &found.file())));
+                                response.hint_with(ui, || {
+                                    Info::new(&name, "An FFGL source from a plugin folder, played like a built-in source.")
+                                        .key("Drag", "Place")
+                                });
+                            }
+                        }
                     }
                     1 => {
                         if searching && effects > 0 {
@@ -295,11 +314,13 @@ impl App {
                                     .key("Click", "Add to picked clip")
                                 });
                                 if response.clicked() {
-                                    match self.clip_picked.and_then(|at| show.layers.get_mut(at.0)?.clips.get_mut(at.1)?.as_mut()) {
-                                        Some(clip) => add_effect(&mut clip.effects, name),
-                                        None => self.say(Err("Pick a clip first: click it in the deck".into())),
-                                    }
+                                    self.add_to_picked_clip(&mut show.layers, name);
                                 }
+                            }
+                        }
+                        if !plugin_rows.is_empty() && self.browser_folder(ui, PLUGIN_FOLDER, plugin_rows.len(), searching) {
+                            for found in &plugin_rows {
+                                self.plugin_row(ui, &mut show.layers, found);
                             }
                         }
                         if !shapes.is_empty() && self.browser_folder(ui, "Shape", shapes.len(), searching) {
@@ -399,10 +420,48 @@ impl App {
         }
         if add_files
             && let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Video or image", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "png", "jpg", "jpeg"])
+                .add_filter("Video or image", &[&crate::clips::VIDEO_EXTENSIONS[..], &["png", "jpg", "jpeg"]].concat())
                 .pick_files()
         {
             self.add_media(&paths, show);
         }
     }
+
+    /// The effect `kind` (a built-in's name or `ffgl::kind`) at the end of the picked clip's chain.
+    fn add_to_picked_clip(&mut self, layers: &mut [engine::Layer], kind: &str) {
+        match self.clip_picked.and_then(|at| layers.get_mut(at.0)?.clips.get_mut(at.1)?.as_mut()) {
+            Some(clip) => add_effect(&mut clip.effects, kind),
+            None => self.say(Err("Pick a clip first: click it in the deck".into())),
+        }
+    }
+
+    /// One plugin of the browser's FFGL folder: an effect to drag or click in like a built-in one, or,
+    /// when it cannot run here, its name dimmed with why (user, 2026-12-04: listed, never hidden).
+    fn plugin_row(&mut self, ui: &mut Ui, layers: &mut [engine::Layer], found: &engine::ffgl::Found) {
+        let name = crate::plugins::name(found);
+        match &found.info {
+            Ok(info) => {
+                let kind = engine::ffgl::kind(&info.name, &found.file());
+                let response = browser_row(ui, IN_FOLDER, &name, FX.gamma_multiply(0.8), false, "ffgl", DIM);
+                response.dnd_set_drag_payload(Drag::Effect(kind.clone()));
+                let response = response.hint_with(ui, || {
+                    Info::new(&name, "An FFGL plugin from a plugin folder, used like a built-in effect.")
+                        .key("Drag", "Add")
+                        .key("Click", "Add to picked clip")
+                });
+                if response.clicked() {
+                    self.add_to_picked_clip(layers, &kind);
+                }
+            }
+            Err(why) => {
+                let response = browser_row(ui, IN_FOLDER, &name, FAINT, false, crate::plugins::tag(why), ORANGE);
+                response.hint_with(ui, || Info::new(&name, format!("{why}. File: {}", found.file())));
+            }
+        }
+    }
 }
+
+/// The browser's folder of FFGL plugins, after the built-in effects' folders.
+const PLUGIN_FOLDER: &str = "FFGL plugins";
+/// Its folder of FFGL sources, after the 3D sources; a name of its own, as folders fold by name.
+const PLUGIN_SOURCES: &str = "FFGL sources";

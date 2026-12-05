@@ -46,9 +46,11 @@ mod mapping;
 mod media;
 mod menu;
 mod meta;
+mod package;
 mod params;
 mod patch;
 mod people;
+mod plugins;
 mod profile;
 mod settings;
 mod shape_fx;
@@ -104,6 +106,14 @@ impl App {
     // shortcut: the pointer is where it last was over the window; while a file is dragged in from the desktop some systems send no pointer
     // moves, so a drop can miss its slot and land in Media, from where it is dragged onto the slot
     fn place_videos(&mut self, paths: &[PathBuf], show: &mut Show, pointer: Option<egui::Pos2>) {
+        let (paths, refused): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| clips::playable(path));
+        self.place_playable(&paths, show, pointer);
+        if let Some(path) = refused.first() {
+            self.say(Err(format!("Can't play {}: drop a video, a PNG or JPEG image, a folder of images or a 3D model", path.display())));
+        }
+    }
+
+    fn place_playable(&mut self, paths: &[PathBuf], show: &mut Show, pointer: Option<egui::Pos2>) {
         if paths.is_empty() {
             return;
         }
@@ -291,6 +301,8 @@ struct App {
     gpu_times: output::GpuTimes,
     /// Settings › Benchmark: the last run's results, which Jam leaves heavy picks out by.
     benchmark: benchmark::Benchmark,
+    /// The look through the FFGL plugin folders.
+    plugins: plugins::Plugins,
     cpu: shell::Cpu,
     /// Whether each media file exists, and when that was looked up; see `App::file_exists`.
     files_seen: Arc<Mutex<HashMap<String, (bool, Instant)>>>,
@@ -300,6 +312,9 @@ struct App {
     media_seen: RefCell<Option<media::Listed>>,
     /// The Media manager is open.
     media_manager: bool,
+    /// File › Package show…'s dialog while it is open, and the package while it is written.
+    package: Option<package::Draft>,
+    packaging: Option<package::Run>,
     /// The keyboard overview is open (`?`).
     keyboard: bool,
     /// The Program and Preview monitors drawn this frame, and last frame's: a modal's scrim leaves those lit.
@@ -536,11 +551,14 @@ impl App {
             rendered: 0.0,
             gpu_times: Default::default(),
             benchmark: Default::default(),
+            plugins: Default::default(),
             cpu: Default::default(),
             files_seen: Default::default(),
             gpu_problems: Vec::new(),
             media_seen: Default::default(),
             media_manager: false,
+            package: None,
+            packaging: None,
             keyboard: false,
             monitors: Vec::new(),
             lit: Vec::new(),
@@ -559,7 +577,8 @@ impl App {
             renamed: None,
             browser_tab: 0,
             browser_find: String::new(),
-            browser_folded: Default::default(),
+            // Favourites start folded (user, 2026-12-04): hundreds of looks below the sources
+            browser_folded: ["Favourites"].into(),
             browser_fold_all: None,
             menu_find: String::new(),
             slot_rects: Vec::new(),
@@ -764,6 +783,7 @@ impl App {
         self.keyboard_overview(ui.ctx());
         self.conflict_modal(ui.ctx(), &edit.show);
         self.media_window(ui.ctx(), &mut edit.show);
+        self.package_window(ui.ctx(), &mut edit.show);
         self.settings_window(ui.ctx(), &mut edit.show);
         // Closing the control window ends the app and with it every output. It asks first while
         // there are unsaved changes, and always with File › Ask before quitting on (off by
@@ -990,6 +1010,8 @@ impl App {
 pub use start::{local_clock, local_stamp};
 
 fn main() {
+    // an FFGL plugin's helper is this program again: it serves and exits before any window
+    engine::ffgl::serve_if_asked();
     start::run()
 }
 

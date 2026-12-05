@@ -19,6 +19,8 @@ cpu-time = "1"
 # gzips Jam's rolled log parts (`jam/log.rs` `decay`); already in the lockfile through printpdf
 flate2 = "1"
 rfd = "0.18"
+# File › Package show… (user, 2026-12-05): zip64 for video past 4 GB, stored only, so no compressors
+zip = { version = "9", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # the patch sheet's Save PDF (Lights, user 2026-11-21); no HTML layout, the sheet lays its table out itself
 printpdf = { version = "0.12", default-features = false }

@@ -218,6 +218,12 @@ impl Rigging {
                     response.hint(ui, "lights-node");
                     if Button::new("Use").width(40.0).enabled(!locked && !chosen).show(ui).hint(ui, "lights-use-node").clicked() {
                         bridge.node = Some(ip.clone());
+                        // one universe that the node doesn't take goes to the node's first port, so it hears it
+                        if let ([universe], Some(&port)) = (bridge.universes.as_mut_slice(), node.ports_out.first())
+                            && !node.ports_out.contains(&universe.port)
+                        {
+                            universe.port = port;
+                        }
                     }
                 });
             }

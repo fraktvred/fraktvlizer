@@ -33,6 +33,10 @@ pub(crate) enum Step {
     Effect(usize, Option<FramesKey>, Option<String>),
     /// A run of point-wise effects drawn as one pass (`fused.rs`): its pipeline's key and the effects, in order.
     Fused(u64, Vec<usize>),
+    /// An FFGL effect, drawn by its helper (`plugins.rs`).
+    Plugin(crate::plugins::PluginKey),
+    /// An FFGL source, drawn by its helper as a clip's own picture (`plugins.rs`): transparent until it answers.
+    PluginSource(crate::plugins::PluginKey),
     /// Copy the layer so far into a layer of an effect's frames.
     Remember(FramesKey, usize),
     /// Blend the layer so far onto the composition, the open group or a part.
@@ -70,6 +74,8 @@ impl Step {
             Step::Object(_) => "3D".into(),
             Step::Effect(index, ..) => EFFECTS[*index].name.to_string(),
             Step::Fused(_, effects) => effects.iter().map(|index| EFFECTS[*index].name).collect::<Vec<_>>().join(" + "),
+            Step::Plugin(_) => "FFGL plugin".into(),
+            Step::PluginSource(_) => "FFGL source".into(),
             Step::Remember((_, GENERATOR_PLACE, index), _) => format!("Keep frame for {}", GENERATORS[*index].name),
             Step::Remember((_, _, index), _) => format!("Keep frame for {}", EFFECTS[*index].name),
             Step::Composite(blend, onto) => format!("{} onto {}", blend.name(), base(onto)),
@@ -78,6 +84,14 @@ impl Step {
             Step::Keep => "Keep outgoing clip".into(),
             Step::Transition => "Transition".into(),
             Step::Dim(onto) => format!("Master dim {}", base(onto)),
+        }
+    }
+
+    /// The FFGL plugin's place, for an effect or source its helper draws.
+    pub(crate) fn plugin(&self) -> Option<&crate::plugins::PluginKey> {
+        match self {
+            Step::Plugin(key) | Step::PluginSource(key) => Some(key),
+            _ => None,
         }
     }
 
@@ -282,6 +296,13 @@ impl Engine {
                 self.patch_way_steps(graph, patch, values, signals);
             }
             self.step(Step::Patch(graph, remembers, camera.flatten()), values);
+        } else if let Some((_, file)) = ffgl::parse(&clip.generator) {
+            // planned from the first frame, so its helper gets frames to answer; an engine that leaves plugins
+            // out (the looks, the 3D view) has nothing to draw for it
+            let key = (Chain::Clip(slot.0, slot.1), GENERATOR_PLACE);
+            if !(remember || self.plugins_in_pictures) || !self.plugin_step(&clip.params, file, key, signals, true) {
+                return false;
+            }
         } else {
             // a show file can name a generator or effect this build does not have: draw nothing for it
             let Some(generator) = GENERATORS.iter().position(|def| def.name == clip.generator) else { return false };
@@ -340,7 +361,9 @@ impl Engine {
         }
         // a 3D source's Post rows: effects on the drawn object, before the clip's own
         // a Scope trace keeps its pen per slot in pictures too, so a Jam tile draws what the output will
-        let keeps = |effect: &Effect| remember || effect.kind == trace::NAME;
+        // and an FFGL effect gets its helper there in the thumbnails engine (`plugins.rs`)
+        let plugins = self.plugins_in_pictures;
+        let keeps = |effect: &Effect| remember || effect.kind == trace::NAME || plugins && ffgl::parse(&effect.kind).is_some();
         for (child, effect) in clip.object.map(|id| self.post_effects(id)).unwrap_or_default() {
             let at = keeps(&effect).then_some((Chain::Clip(slot.0, slot.1), POST_PLACE + child as usize));
             self.object_effect_step(&effect, at, signals, true);
@@ -359,6 +382,12 @@ impl Engine {
 
     /// `effect_step`, `on_object` for a 3D object's Post row (`Values::on_object`).
     fn object_effect_step(&mut self, effect: &Effect, at: Option<(Chain, usize)>, signals: &Signals, on_object: bool) {
+        if let Some((_, file)) = ffgl::parse(&effect.kind) {
+            if let Some(key) = at {
+                self.plugin_step(&effect.params, file, key, signals, false);
+            }
+            return;
+        }
         let Some(index) = EFFECTS.iter().position(|def| def.name == effect.kind) else { return };
         let memory = EFFECTS[index].memory();
         // not built yet: the picture goes without the effect for a frame or two
@@ -467,7 +496,10 @@ impl Engine {
         let at = stills::shown_at(beat, param(4), pictures.len());
         self.want_still(&pictures[(at + 1) % pictures.len()]);
         let (width, height) = self.want_still(&pictures[at])?;
-        let values = self.frame.p([param(0), param(1), param(2), param(3)]).q(&[width as f32 / height.max(1) as f32]);
+        let values = self
+            .frame
+            .p([param(0), param(1), param(2), param(3)])
+            .q(&[width as f32 / height.max(1) as f32, stills::BACKGROUND.index(param(5)) as f32]);
         Some((Step::Image(pictures[at].clone()), values))
     }
 

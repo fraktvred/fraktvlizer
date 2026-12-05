@@ -1,7 +1,7 @@
 //! Where on the composition each light's cells take their colour: one `Cell` per pixel of a bar,
 //! one per par, in fixture order.
 use super::*;
-use crate::{Feature, Fixture, Mode, Sample, Take};
+use crate::{Feature, Fixture, LightKind, Mode, Sample, Take};
 
 /// One sampled spot: x, y, width, height in fractions of the composition, and how its picture
 /// becomes one colour.
@@ -24,23 +24,37 @@ pub(crate) fn cell_count(mode: &Mode) -> usize {
 pub fn cells(rig: &Rig) -> Vec<Cell> {
     let mut cells = Vec::new();
     for fixture in &rig.fixtures {
-        if let Some((_, mode)) = rig.mode_of(fixture) {
-            fixture_cells(fixture, cell_count(mode), &mut cells);
+        if let Some((definition, mode)) = rig.mode_of(fixture) {
+            fixture_cells(fixture, cell_count(mode), definition.kind != LightKind::PixelBar, &mut cells);
         }
     }
     cells
 }
 
-fn fixture_cells(fixture: &Fixture, count: usize, cells: &mut Vec<Cell>) {
+/// `split`: a light of several cells that is no bar (the Lightboks' four palette colours) takes them
+/// from a grid over its point's box or area, row by row from the top left; a bar's pixels share it.
+fn fixture_cells(fixture: &Fixture, count: usize, split: bool, cells: &mut Vec<Cell>) {
     let take = fixture.take;
     let spread = fixture.spread;
+    let mut spot = |rect: [f32; 4]| {
+        if !split || count < 2 {
+            return cells.extend(std::iter::repeat_n(Cell { rect, take }, count));
+        }
+        let columns = (count as f32).sqrt().ceil() as usize;
+        let rows = count.div_ceil(columns);
+        let [x, y, w, h] = rect;
+        let (w, h) = (w / columns as f32, h / rows as f32);
+        for i in 0..count {
+            let (column, row) = ((i % columns) as f32, (i / columns) as f32);
+            cells.push(Cell { rect: [x + column * w, y + row * h, w, h], take });
+        }
+    };
     match fixture.sample {
         Sample::Point([x, y]) => {
             let side = spread * POINT_BOX;
-            let cell = Cell { rect: [x - side / 2.0, y - side / 2.0, side, side], take };
-            cells.extend(std::iter::repeat_n(cell, count));
+            spot([x - side / 2.0, y - side / 2.0, side, side]);
         }
-        Sample::Area(rect) => cells.extend(std::iter::repeat_n(Cell { rect, take }, count)),
+        Sample::Area(rect) => spot(rect),
         Sample::Line { from, to } => {
             let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
             let side = length / count as f32 * spread;

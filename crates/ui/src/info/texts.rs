@@ -505,6 +505,13 @@ pub const TEXTS: &[Text] = &[
     ("fxon", "Effect on", "Turns the effect off without taking it out of the chain.", &[("Click", "On / off")]),
     ("fxdrag", "Effect", "The chain runs top to bottom.", &[("Drag the grip", "Reorder")]),
     ("fxremove", "Remove effect", "Takes the effect out of the chain.", &[("⌘Z", "Undo")]),
+    ("fxretry", "Try again", "Starts the stopped FFGL plugin again, wherever it plays.", &[]),
+    (
+        "fxfind",
+        "Find plugin…",
+        "Pick the missing FFGL plugin on this computer. Its folder is looked in from now on; under another file name, the show plays that one.",
+        &[],
+    ),
     ("addfx", "Add effect", "Adds an effect at the end of the chain.", &[]),
     (
         "owncolours",
@@ -777,7 +784,7 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("lights-node", "Node", "An Art-Net node that answered: its name, address and the ports it plays.", &[]),
-    ("lights-use-node", "Use", "Sends this bridge to that node only, instead of to everyone.", &[]),
+    ("lights-use-node", "Use", "Sends this bridge to that node only, on a port the node takes.", &[]),
     ("lights-node-address", "Node", "The node's network address, e.g. 2.0.0.10.", &[]),
     ("lights-rate", "Rate", "Frames a second sent; 44 is the most a full universe of DMX carries.", &[("Double-click", "Reset")]),
     (
@@ -1267,6 +1274,20 @@ pub const TEXTS: &[Text] = &[
     ("set-model", "Model", "Which Claude the Agent asks: *Haiku* answers fastest, *Opus* thinks hardest, *Sonnet* is in between.", &[]),
     ("set-ffmpeg", "ffmpeg", "Decodes video files and the camera, and records Capture's takes. HAP files play without it.", &[]),
     ("set-claude", "Claude Code", "The Agent talks to Claude through this program, signed in with your account: no API key.", &[]),
+    (
+        "set-plugin-folder",
+        "Plugin folder",
+        "Looked in for FFGL plugins, a vendor's own folder inside it too. Resolume's folders and the app's own come by default.",
+        &[],
+    ),
+    ("set-plugin-add", "Plugin folders", "*Add folder…* looks in one more folder; *Look again* finds plugins put in since.", &[]),
+    (
+        "set-plugin",
+        "FFGL plugin",
+        "A plugin found in a plugin folder, or why it cannot run here. An effect is measured on this GPU \
+         when first found; Jam offers it after that.",
+        &[],
+    ),
     ("set-folder", "Settings folder", "Holds settings, the recent list, autosaves, patch templates and crash.log. *Show* opens it.", &[]),
     ("set-version", "Version", "Which Fraktvlizer this is, and the commit it was built from: say it when reporting a problem.", &[]),
     ("set-credit", "3D object", "Comes with the app, made by someone else under this licence. *Source* opens where it came from.", &[]),

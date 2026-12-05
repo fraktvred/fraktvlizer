@@ -232,6 +232,12 @@ fn still_texture(
     (width, height): (u32, u32),
 ) -> Bound {
     use wgpu::util::DeviceExt;
+    let mut pixels = pixels;
+    // a fully see-through texel's colour is whatever the painting program left (often white): black,
+    // so filtering at an edge and the thumbnails, which drop alpha, never show it
+    for texel in pixels.as_chunks_mut::<4>().0.iter_mut().filter(|texel| texel[3] == 0) {
+        texel[..3].fill(0);
+    }
     let texture = device.create_texture_with_data(
         queue,
         &wgpu::TextureDescriptor {
