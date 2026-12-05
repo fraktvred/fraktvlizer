@@ -23,7 +23,7 @@ Clips and generators on a grid, a node patch for your own looks, and the screens
 
 <table>
 <tr>
-<td width="50%">🎛️ <b>Perform</b><br>85 generators, 92 effects, video (native HAP), camera, text, 11 blend modes, A/B crossfader, HDR</td>
+<td width="50%">🎛️ <b>Perform</b><br>90 generators, 94 effects, video (native HAP), images, cameras, text, 11 blend modes, A/B crossfader, HDR</td>
 <td width="50%">🎲 <b>Jam & Autopilot</b><br>Eight variations of your look to pick from; it learns your taste and plays on the music's phrases</td>
 </tr>
 <tr>
@@ -39,8 +39,12 @@ Clips and generators on a grid, a node patch for your own looks, and the screens
 <td>📱 <b>Phone remote</b><br>Pair by QR code and play Jam from your phone. No app to install</td>
 </tr>
 <tr>
-<td>🎬 <b>Capture</b><br>Record takes or the last 60 s, framed for social formats</td>
+<td>🎬 <b>Capture</b><br>Record takes or the last 60 s, framed for social formats; sharp stills at up to 2×</td>
 <td>🤖 <b>Agent</b><br>Let Claude edit the show through Claude Code on your machine (no API key)</td>
+</tr>
+<tr>
+<td>🔌 <b>FFGL plugins</b><br>Your Resolume FreeFrame GL effects and sources, each in its own process so a crash never stops the show</td>
+<td>🕺 <b>Azure Kinect</b><br>Depth, infrared, depth masks, a live 3D depth camera and a people finder; generators that grow out of the dancers</td>
 </tr>
 </table>
 
@@ -73,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/fraktvred/fraktvlizer/main/packagin
 
 Run the same line again to update.
 
-**Needs:** a GPU with Metal, Vulkan or DirectX 12. Optional: a microphone for audio-reactive looks, [Claude Code](https://claude.com/claude-code) for the Agent.
+**Needs:** a GPU with Metal, Vulkan or DirectX 12. Optional: a microphone for audio-reactive looks, an Azure Kinect on a USB 3 port for depth (no Microsoft software needed; Linux needs the udev rule in [`crates/kinect/README.md`](crates/kinect/README.md)), [Claude Code](https://claude.com/claude-code) for the Agent.
 
 ## 🚀 Quick start
 
@@ -81,7 +85,7 @@ Run the same line again to update.
 fraktvlizer [show.json] [output.json] [mappings.json]
 ```
 
-Show, output setup (per venue) and controller mappings (per controller). Without a show, a welcome show opens. Press <kbd>?</kbd> in the app for every shortcut.
+Show, output setup (per venue) and controller mappings (per controller). Without a show, a welcome show opens. Press <kbd>?</kbd> in the app for every shortcut. **File › Package show…** bundles a show and its media into one folder to take to another machine.
 
 ## 🛠️ Build from source
 
@@ -161,6 +165,12 @@ Any MIDI or OSC controller works: press Learn, move a knob, done. Values are sen
 <summary><b>Can I send the picture to Resolume, OBS or TouchDesigner?</b></summary>
 
 Yes: every screen can go out over NDI®, Syphon (macOS) or Spout (Windows). Taking those in as a source is not built yet.
+</details>
+
+<details>
+<summary><b>Can I use my Resolume (FFGL) plugins?</b></summary>
+
+Yes, on macOS, Windows and Linux. Fraktvlizer looks in the standard FreeFrame and Resolume folders, and you can add more in Settings › Plugins. Plugins show up in the browser as effects and sources. Each one runs in its own process: if it crashes or can't keep up, only that plugin stops. A plugin built for another system (Intel-only on Apple silicon, say) is listed with the reason it won't load.
 </details>
 
 <details>
