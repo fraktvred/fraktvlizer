@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "control"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "cpal",
  "midir",
@@ -1449,7 +1449,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "ab_glyph",
  "ash",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "fraktvlizer"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "control",
  "cpu-time",
@@ -2487,7 +2487,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kinect"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "nusb",
  "rayon",
@@ -3598,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "output"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "engine",
  "libloading 0.8.9",
@@ -3705,7 +3705,7 @@ dependencies = [
 
 [[package]]
 name = "people"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "ort",
 ]
