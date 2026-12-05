@@ -65,7 +65,7 @@ pub struct Three {
     importing: Vec<Importing>,
     /// What each model file holds (its animations' names, bones), by path: read once, at Import or
     /// the first time the tab needs it, never each frame. None: it could not be read.
-    models: std::collections::HashMap<String, Option<engine::ModelInfo>>,
+    pub(crate) models: std::collections::HashMap<String, Option<engine::ModelInfo>>,
     /// The view's imported animation paused (the object's id, where in its pass): the view only,
     /// never saved, the audience never sees it held.
     pub held: Option<(u32, f32)>,
@@ -120,35 +120,6 @@ fn kind_icon(object: &Object) -> crate::icons::Icon {
 
 /// New's tiles' pictures under `output::CLIP_SLOT`: after the drawer's (`ALONE + 1` on, a dozen a kind at most).
 const NEW_TILES: usize = ALONE + 40;
-
-/// While a preset tile, a tree row or a source is dragged, a tag with its name rides at the
-/// pointer (user, 2026-11-19: the pointer anchored nothing), on a layer above the columns.
-fn drag_tag(ui: &Ui, show: &Show, models: &std::collections::HashMap<String, Option<engine::ModelInfo>>) {
-    use crate::view::Drag;
-    let Some(drag) = egui::DragAndDrop::payload::<Drag>(ui.ctx()) else { return };
-    let Some(pointer) = ui.ctx().pointer_latest_pos() else { return };
-    let name = match *drag {
-        Drag::Preset(name) => name.to_string(),
-        Drag::Child(id) => {
-            let found = show.objects.iter().find_map(|object| Some((object, object.children.iter().find(|child| child.id == id)?)));
-            let Some((object, child)) = found else { return };
-            let clips = object.path().and_then(|path| models.get(path)?.as_ref()).map_or(&[][..], |info| &info.clips[..]);
-            child_name(child, clips)
-        }
-        Drag::Object(id) => match show.object(id) {
-            Some(object) => object.name.clone(),
-            None => return,
-        },
-        _ => return,
-    };
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("3d drag tag")));
-    let galley = painter.layout_no_wrap(name, body(12.0), FG);
-    let tag = Rect::from_min_size(pointer + Vec2::new(12.0, 10.0), galley.size() + Vec2::new(16.0, ROW - galley.size().y));
-    painter.rect_filled(tag.translate(Vec2::new(0.0, 4.0)), 0.0, Color32::from_black_alpha(90));
-    painter.rect_filled(tag, 0.0, RAISED);
-    painter.rect_stroke(tag, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
-    painter.galley(Pos2::new(tag.left() + 8.0, tag.center().y - galley.size().y / 2.0), galley, FG);
-}
 
 /// What an object is, short, at the right of its row in the tree: the file's name, or the kind.
 fn short_kind(object: &Object) -> String {
@@ -223,7 +194,7 @@ const SOURCES: usize = NEW_TILES + engine::SHAPES.len() + engine::BUNDLED.len() 
 
 /// A child's name as its row says it: a Clip by the animation it plays (the file's name for it),
 /// every other by its preset.
-fn child_name(child: &engine::Child, clips: &[String]) -> String {
+pub(crate) fn child_name(child: &engine::Child, clips: &[String]) -> String {
     if child.kind != "Clip" {
         return child.kind.clone();
     }
@@ -299,7 +270,7 @@ impl App {
         );
         self.delete_object_modal(ui.ctx(), show);
         self.three_map(show);
-        drag_tag(ui, show, &self.three.models);
+        self.drag_tag(ui, show);
         // Jam shows no view: its middle tile is the source
         if let Some(object) = self.three.picked.and_then(|id| show.object(id)).filter(|_| !self.three.composition && !self.three.jam.on) {
             let copy = viewed(object, &self.three);

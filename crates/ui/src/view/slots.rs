@@ -6,6 +6,65 @@ use super::*;
 const NAME_BAND: f32 = 16.0;
 /// How much of the GROUND band covers the picture under the name (UI refresh Decision 7; a guess).
 const NAME_BAND_ALPHA: f32 = 0.78;
+/// How much GROUND covers a clip while it is dragged out of its slot (a guess).
+const DRAGGED_DIM: f32 = 0.55;
+
+/// What a drop does to a slot, said on it while the drag is over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Landing {
+    /// "Drop here" for a new clip on an empty slot, else what happens: "Move", "Swap", "Add effects"…
+    pub word: &'static str,
+    /// The drop stops a clip that plays: the one there, or the one dragged off its layer.
+    pub stops: bool,
+}
+
+/// What dropping `drag` on `at` does, or None where `drop_on` refuses it or does nothing. It follows
+/// `drop_on` and `clips::drop_clip` case by case, and a test runs each case through both.
+pub(crate) fn landing(show: &Show, at: Slot, drag: &Drag, alt: bool, shift: bool) -> Option<Landing> {
+    let filled = clips::clip(show, at).is_some();
+    let live = |(layer, column): Slot| show.layers.get(layer).is_some_and(|layer| layer.playing == Some(column));
+    let said = |word| Some(Landing { word, stops: false });
+    match drag {
+        Drag::Clip(from) if *from == at => None,
+        Drag::Clip(from) => {
+            let fx = clips::clip(show, *from).is_some_and(|clip| clip.fx);
+            // the dragged clip leaves its slot (and its layer stops) unless ⌥ copies it
+            let leaves = !alt && live(*from) && from.0 != at.0;
+            Some(if filled && (shift || fx) {
+                Landing { word: "Add effects", stops: !alt && live(*from) }
+            } else if filled && !alt {
+                Landing { word: "Swap", stops: from.0 != at.0 && (live(*from) || live(at)) }
+            } else if filled {
+                Landing { word: "Replace", stops: live(at) }
+            } else {
+                Landing { word: if alt { "Copy" } else { "Move" }, stops: leaves }
+            })
+        }
+        Drag::Source(_) | Drag::PluginSource(_) | Drag::Media(_) | Drag::Object(_) if filled => said("Replace source"),
+        Drag::Effect(_) if filled => said("Add effect"),
+        Drag::Favourite(_) if filled => said("Replace"),
+        Drag::Shape(_) if filled => None,
+        Drag::Source(_)
+        | Drag::PluginSource(_)
+        | Drag::Media(_)
+        | Drag::Object(_)
+        | Drag::Effect(_)
+        | Drag::Favourite(_)
+        | Drag::Shape(_) => said("Drop here"),
+        Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) => None,
+    }
+}
+
+/// A landing's words in the middle of `area`, wrapped where a narrow slot needs it; one that
+/// stops a playing clip says so in ORANGE.
+fn drop_words(ui: &Ui, area: Rect, landing: Landing) {
+    let (text, colour) =
+        if landing.stops { (format!("{}\nstops playing", landing.word), ORANGE) } else { (landing.word.to_string(), focus()) };
+    let mut job = egui::text::LayoutJob::simple(text, body(TYPE_CAPS), colour, area.width() - 8.0);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(Pos2::new(area.center().x, area.center().y - galley.size().y / 2.0), galley, colour);
+}
 
 /// The swatch the browser gives what a clip is made from: its source's or first effect's folder colour,
 /// the shape or media colour, so a listed clip (the Agent's proposals) reads like the browser.
@@ -30,18 +89,16 @@ impl App {
         let (layer, column) = at;
         let response = ui.interact(rect, ui.scope_id().with(("slot", layer, column)), Sense::click_and_drag());
         let hot = response.hovered();
-        let alt = ui.input(|input| input.modifiers.alt);
+        let (alt, shift) = ui.input(|input| (input.modifiers.alt, input.modifiers.shift));
         let filled = clips::clip(show, at).is_some();
         if filled {
             response.dnd_set_drag_payload(Drag::Clip(at));
         }
-        let dropping = response
-            .dnd_hover_payload::<Drag>()
-            .is_some_and(|drag| !matches!(*drag, Drag::Card(..) | Drag::Layer(_)) && *drag != Drag::Clip(at));
+        let landing = response.dnd_hover_payload::<Drag>().and_then(|drag| landing(show, at, &drag, alt, shift));
         let file_over =
             ui.input(|input| !input.raw.hovered_files.is_empty() && input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos)));
+        let dragged = egui::DragAndDrop::payload::<Drag>(ui.ctx()).is_some_and(|drag| *drag == Drag::Clip(at));
         if let Some(drag) = response.dnd_release_payload::<Drag>() {
-            let shift = ui.input(|input| input.modifiers.shift);
             self.drop_on(show, at, &drag, alt, shift);
         }
         if response.clicked() && !(self.map_mode && filled) {
@@ -72,10 +129,9 @@ impl App {
         let planned = self.autopilot_column() == Some(column);
         let Some(clip) = &lane.clips[column] else {
             painter.rect_filled(rect, 0.0, if planned { focus_band() } else { SLOT });
-            if dropping || file_over {
-                painter.rect_filled(rect, 0.0, drop_tint());
-                dashed(ui, rect.shrink(0.5));
-                painter.text(rect.center(), Align2::CENTER_CENTER, "Drop here", body(TYPE_CAPS), focus());
+            if landing.is_some() || file_over {
+                drop_look(ui, rect);
+                drop_words(ui, rect, landing.unwrap_or(Landing { word: "Drop here", stops: false }));
             } else if hot {
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, LINE_STRONG), StrokeKind::Inside);
             }
@@ -109,23 +165,23 @@ impl App {
             painter.rect_filled(picture, 0.0, WELL);
             painter.text(picture.center(), Align2::CENTER_CENTER, trouble.tag, body(11.0), trouble.colour);
         } else if let Some(effect) = &clip.shape {
-            // a shape effect has no picture: what it does and where stands in for one
+            // a shape effect has no picture: what it does and where stands in for one. Its words are
+            // DIM, not the FX colour, which sits too near the playing ring's focus() in the blue accents
+            // (user, 2026-12-05: FX stays on node edges, swatches and add menus)
             painter.rect_filled(picture, 0.0, WELL);
-            painter.rect_filled(Rect::from_min_size(picture.min, Vec2::new(picture.width(), 2.0)), 0.0, FX);
             let text = format!("{} on {}", effect.kind.name(), effect.group.as_deref().unwrap_or("all slices"));
             painter.with_clip_rect(picture.shrink(2.0)).text(
                 picture.center(),
                 Align2::CENTER_CENTER,
                 text,
                 body(11.0),
-                if lane.shown(soloing) { FX } else { MUTE },
+                if lane.shown(soloing) { DIM } else { MUTE },
             );
         } else if clip.fx {
             // an effect clip has no picture of its own: its effects stand in for one
             painter.rect_filled(picture, 0.0, WELL);
-            painter.rect_filled(Rect::from_min_size(picture.min, Vec2::new(picture.width(), 2.0)), 0.0, FX);
             // the chain as running text under the FX tag, over as many lines as fit, ending in "…"
-            let colour = if lane.shown(soloing) { FX } else { MUTE };
+            let colour = if lane.shown(soloing) { DIM } else { MUTE };
             let area = Rect::from_min_max(picture.min + Vec2::new(4.0, 20.0), Pos2::new(picture.right() - 4.0, label.top() - 2.0));
             let names: Vec<&str> = clip.effects.iter().map(|effect| crate::plugins::shown(&effect.kind)).collect();
             let mut job = egui::text::LayoutJob::simple(names.join(" → "), body(11.0), colour, area.width());
@@ -181,7 +237,15 @@ impl App {
         if let Some(progress) = crate::transitions::incoming(show, layer, column, &self.signals()) {
             crate::transitions::progress_bar(ui, rect, progress);
         }
-        painter.rect_filled(label, 0.0, GROUND.gamma_multiply(NAME_BAND_ALPHA));
+        // picked (the clip ⌫, ⌘C, ⌘D and Dice act on; the inspector shows the layer's playing clip)
+        // is the picked look of every tab: RAISED with the focus() edge along its foot, beside the
+        // playing ring rather than under it
+        let picked = self.clip_picked == Some(at);
+        if picked {
+            crate::widgets::picked_tab(painter, label);
+        } else {
+            painter.rect_filled(label, 0.0, GROUND.gamma_multiply(NAME_BAND_ALPHA));
+        }
         let mut x = label.left() + 5.0;
         if live {
             Icon::Play.paint(painter, Rect::from_center_size(Pos2::new(x + 3.0, label.center().y), Vec2::new(6.0, 7.0)), focus());
@@ -190,7 +254,7 @@ impl App {
         let renaming = self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::Clip(at));
         if !renaming {
             // elided, not clipped: two names cut flat at the edge looked the same (the hover says it whole)
-            let colour = if live { FG } else { DIM };
+            let colour = if live || picked { FG } else { DIM };
             let mut job = egui::text::LayoutJob::simple(clip.title().into_owned(), body(11.0), colour, label.right() - x - 2.0);
             job.wrap.max_rows = 1;
             job.wrap.break_anywhere = true;
@@ -207,7 +271,8 @@ impl App {
             focus()
         } else if self.cue == Some(at) {
             FG.gamma_multiply(0.6)
-        } else if hot || queued || self.clip_picked == Some(at) {
+        } else if hot {
+            // hover alone: queued has its bar and picked its edge, so neither reads as the pointer
             LINE_STRONG
         } else {
             Color32::TRANSPARENT
@@ -220,8 +285,20 @@ impl App {
                 focus().gamma_multiply(0.5),
             );
         }
-        if dropping || file_over || planned {
+        if landing.is_some() || file_over {
+            // the empty slot's drop look over the picture; the name band stays, so it says what is replaced
+            let over = Rect::from_min_max(rect.min, Pos2::new(rect.right(), label.top()));
+            painter.rect_filled(over, 0.0, drop_tint());
             dashed(ui, rect.shrink(0.5));
+            if let Some(landing) = landing {
+                drop_words(ui, over, landing);
+            }
+        } else if planned {
+            dashed(ui, rect.shrink(0.5));
+        }
+        if dragged {
+            // the clip being carried: its place dims, as a dragged layer header's does
+            painter.rect_filled(rect, 0.0, GROUND.gamma_multiply(DRAGGED_DIM));
         }
         let (name, video, lane_name) = (clip.title().to_string(), clip.video.is_some(), lane.name.clone());
         if renaming {

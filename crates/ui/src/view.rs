@@ -292,6 +292,48 @@ fn source_indices<'a>(names: &'a [&str]) -> impl Iterator<Item = usize> + 'a {
 }
 
 impl App {
+    /// While something is dragged, a tag with its name rides at the pointer, on a layer above the
+    /// columns (user, 2026-11-19, in 3D: the pointer anchored nothing; Perform's drags too since
+    /// 2026-12-05). A layer and an effect card leave it out: the header follows the pointer
+    /// itself, and a card only moves within its chain.
+    pub(crate) fn drag_tag(&self, ui: &Ui, show: &Show) {
+        let Some(drag) = egui::DragAndDrop::payload::<Drag>(ui.ctx()) else { return };
+        let Some(pointer) = ui.ctx().pointer_latest_pos() else { return };
+        let name = match &*drag {
+            Drag::Source(index) => source_name(*index).to_string(),
+            Drag::PluginSource(kind) | Drag::Effect(kind) => crate::plugins::shown(kind).to_string(),
+            Drag::Media(path) => std::path::Path::new(path).file_name().map_or(path.clone(), |name| name.to_string_lossy().into_owned()),
+            Drag::Clip(at) => match clips::clip(show, *at) {
+                Some(clip) => clip.title().into_owned(),
+                None => return,
+            },
+            Drag::Shape(kind) => kind.name().to_string(),
+            Drag::Favourite(index) => match self.favourites.get(*index) {
+                Some(favourite) => favourite.name.clone().unwrap_or_else(|| favourite.clip.title().into_owned()),
+                None => return,
+            },
+            Drag::Preset(name) => name.to_string(),
+            Drag::Child(id) => {
+                let found = show.objects.iter().find_map(|object| Some((object, object.children.iter().find(|child| child.id == *id)?)));
+                let Some((object, child)) = found else { return };
+                let clips = object.path().and_then(|path| self.three.models.get(path)?.as_ref()).map_or(&[][..], |info| &info.clips[..]);
+                crate::three::child_name(child, clips)
+            }
+            Drag::Object(id) => match show.object(*id) {
+                Some(object) => object.name.clone(),
+                None => return,
+            },
+            Drag::Layer(_) | Drag::Card(..) => return,
+        };
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("drag tag")));
+        let galley = painter.layout_no_wrap(name, body(TYPE_TEXT), FG);
+        let tag = Rect::from_min_size(pointer + Vec2::new(12.0, 10.0), galley.size() + Vec2::new(16.0, ROW - galley.size().y));
+        painter.rect_filled(tag.translate(Vec2::new(0.0, 4.0)), 0.0, Color32::from_black_alpha(90));
+        painter.rect_filled(tag, 0.0, RAISED);
+        painter.rect_stroke(tag, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
+        painter.galley(Pos2::new(tag.left() + 8.0, tag.center().y - galley.size().y / 2.0), galley, FG);
+    }
+
     /// The modulation signals as the render thread sees them this frame, for the live ticks.
     pub fn signals(&self) -> Signals {
         let seconds = self.start.elapsed().as_secs_f64();
@@ -369,12 +411,13 @@ impl App {
         crate::shell::columns(
             self,
             ui,
-            &mut (show, setup),
+            &mut (&mut *show, setup),
             crate::shell::Sides::new("Browser", "Inspector"),
             |app, ui, (show, _)| app.browser(ui, show),
             |app, ui, (show, _)| app.side(ui, show),
             |app, ui, (show, _)| app.middle(ui, show, wide),
         );
+        self.drag_tag(ui, show);
     }
 
     /// Perform's context keys: ⌫ clears the picked clip, Esc ends Map mode or drops the cue and the

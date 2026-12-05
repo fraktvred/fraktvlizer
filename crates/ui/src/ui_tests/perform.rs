@@ -35,6 +35,64 @@ fn perform_places_plays_cues_and_quantizes_clips() {
     assert_eq!((show(&harness).layers[1].playing, harness.state().queued.len()), (Some(2), 0));
 }
 
+/// The word a slot shows under a drag is what the drop does: each case goes through `landing` and
+/// then the real `drop_on`, and "stops playing" is said exactly where a playing clip stops.
+#[test]
+fn a_drop_says_what_it_does() {
+    use crate::view::{Drag, Landing, landing};
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let mut before = show(&harness);
+    before.layers.truncate(3);
+    for layer in &mut before.layers {
+        layer.clips.iter_mut().for_each(|clip| *clip = None);
+        layer.playing = None;
+    }
+    before.layers[1].clips[1] = Some(engine::Clip::new("Plasma"));
+    before.layers[1].playing = Some(1);
+    before.layers[2].clips[0] = Some(engine::Clip::new("Rings"));
+    before.layers[2].clips[2] = engine::Clip::effect("Kaleido");
+    let none = |word| Some(Landing { word, stops: false });
+    let stops = |word| Some(Landing { word, stops: true });
+    let cases: Vec<(Drag, crate::clips::Slot, bool, bool, Option<Landing>)> = vec![
+        (Drag::Clip((2, 0)), (2, 5), false, false, none("Move")),
+        (Drag::Clip((2, 0)), (2, 5), true, false, none("Copy")),
+        (Drag::Clip((1, 1)), (1, 5), false, false, none("Move")),
+        (Drag::Clip((1, 1)), (2, 5), false, false, stops("Move")),
+        (Drag::Clip((1, 1)), (2, 5), true, false, none("Copy")),
+        (Drag::Clip((2, 0)), (1, 1), false, false, stops("Swap")),
+        (Drag::Clip((1, 1)), (1, 4), false, false, none("Move")),
+        (Drag::Clip((2, 0)), (1, 1), true, false, stops("Replace")),
+        (Drag::Clip((2, 0)), (1, 1), false, true, none("Add effects")),
+        (Drag::Clip((1, 1)), (2, 0), false, true, stops("Add effects")),
+        (Drag::Clip((2, 2)), (2, 0), false, false, none("Add effects")),
+        (Drag::Clip((2, 0)), (2, 0), false, false, None),
+        (Drag::Source(0), (1, 1), false, false, none("Replace source")),
+        (Drag::Source(0), (2, 5), false, false, none("Drop here")),
+        (Drag::Effect("Kaleido".into()), (1, 1), false, false, none("Add effect")),
+        (Drag::Shape(engine::ShapeKind::Chase), (1, 1), false, false, None),
+        (Drag::Shape(engine::ShapeKind::Chase), (2, 5), false, false, none("Drop here")),
+        (Drag::Layer(0), (1, 1), false, false, None),
+    ];
+    for (drag, at, alt, shift, said) in cases {
+        let landed = landing(&before, at, &drag, alt, shift);
+        assert_eq!(landed, said, "{drag:?} onto {at:?}, ⌥ {alt}, ⇧ {shift}");
+        let mut after = before.clone();
+        harness.state_mut().drop_on(&mut after, at, &drag, alt, shift);
+        let stopped = before.layers.iter().zip(&after.layers).any(|(was, now)| was.playing.is_some() && now.playing.is_none());
+        match landed {
+            Some(landing) => assert_eq!(stopped, landing.stops, "{drag:?} onto {at:?}: stops as said"),
+            None => assert_eq!(after.layers, before.layers, "{drag:?} onto {at:?}: nothing said, nothing done"),
+        }
+    }
+    // a swap trades the two clips
+    let mut after = before.clone();
+    harness.state_mut().drop_on(&mut after, (1, 1), &Drag::Clip((2, 0)), false, false);
+    assert_eq!(
+        (after.layers[1].clips[1].as_ref().map(|c| c.generator.as_str()), after.layers[2].clips[0].as_ref().map(|c| c.generator.as_str())),
+        (Some("Rings"), Some("Plasma"))
+    );
+}
+
 #[test]
 fn perform_drags_clips_to_move_and_alt_drags_to_copy() {
     let mut harness = whole_app(crate::Workspace::Perform);
@@ -397,6 +455,44 @@ fn perform_video_transport_and_cue_keys() {
     harness.run_steps(2);
     let at = show(&harness).layers[1].clock.and_then(|clock| clock.at).unwrap();
     assert!((at - 3.0).abs() < 0.2, "{at}");
+}
+
+/// Not a check: renders the deck's states to FRAKTVLIZER_SHOT (a PNG path; `-drag` and `-violet`
+/// beside it): a picked clip, a playing one, a queued one, two selected layers, then a clip held
+/// mid-drag over the playing clip of another layer, with its tag, and the same in Violet.
+#[test]
+#[ignore]
+fn render_the_deck_states() {
+    use crate::clips::Fire;
+    let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") else { return };
+    let sibling = |suffix: &str| path.replace(".png", &format!("-{suffix}.png"));
+    for (accent, file) in [("Blue", path.clone()), ("Violet", sibling("violet"))] {
+        style::set_accent(accent);
+        let mut harness = whole_app(crate::Workspace::Perform);
+        let live = show(&harness).layers[1].clips.iter().position(Option::is_some).expect("a clip on layer 2");
+        edit_show(&mut harness, |show| show.layers[1].playing = Some(live));
+        {
+            let state = harness.state_mut();
+            state.clip_picked = Some((2, 0));
+            state.selected = 1;
+            state.also_selected = vec![2];
+            state.queued = vec![(f64::INFINITY, Fire::Clip((3, 1)))];
+        }
+        harness.run_steps(4);
+        harness.render().expect("a GPU to render with").save(&file).unwrap();
+        if accent == "Blue" {
+            // held, not let go: the drag's tag, the dimmed source and the live slot's landing
+            let (from, to) = (slot_centre(&harness, (2, 0)), slot_centre(&harness, (1, live)));
+            harness.event(Event::PointerMoved(from));
+            press(&harness, from, true, Modifiers::NONE);
+            for step in 1..=8 {
+                harness.event(Event::PointerMoved(from + (to - from) * (step as f32 / 8.0)));
+                harness.run_steps(1);
+            }
+            harness.run_steps(2);
+            harness.render().expect("a GPU to render with").save(sibling("drag")).unwrap();
+        }
+    }
 }
 
 /// Not a check: renders Perform with a video playing on the picked layer to the PNG named by

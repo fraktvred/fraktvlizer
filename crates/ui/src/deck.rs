@@ -14,7 +14,7 @@ use crate::structure::{self, Moved};
 use crate::style::*;
 use crate::view::{Drag, Inspect, Rename};
 use crate::widgets::{Button, Value, picked_row, picker_sized, reachable, section};
-use eframe::egui::{self, Pos2, Rect, Role, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use eframe::egui::{self, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo};
 use engine::{Effect, Show};
 
 /// Height of a group's row above its layers.
@@ -317,7 +317,7 @@ impl App {
             ui.painter().rect_filled(rect, 0.0, CONTROL);
         }
         if dropping {
-            ui.painter().rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(1.0, focus()), egui::StrokeKind::Inside);
+            crate::view::drop_look(ui, rect);
         }
         let layers = structure::members(show, index).len();
         let group = &mut show.groups[index];

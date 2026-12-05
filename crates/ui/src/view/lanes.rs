@@ -372,9 +372,13 @@ impl App {
                 _ => {}
             }
         }
-        ui.painter().rect_filled(rect, 0.0, if selected { CONTROL } else { PANEL });
+        if selected {
+            crate::widgets::picked_row(ui.painter(), rect);
+        } else {
+            ui.painter().rect_filled(rect, 0.0, PANEL);
+        }
         if dropping {
-            dashed(ui, rect.shrink(1.0));
+            drop_look(ui, rect);
         }
         if let Some(y) = lands {
             ui.painter().hline(rect.x_range(), y, Stroke::new(2.0, focus()));
@@ -395,11 +399,12 @@ impl App {
         ui.interact(label, ui.scope_id().with(("layer-transition", index)), Sense::hover())
             .hint_with(ui, || crate::transitions::kind_info(Some(crate::transitions::shown_kind(&layer.transition))));
         // the layer's own effects, so a look that comes from the layer and not its clips shows here:
-        // how many are on, in the effect colour; all off it stays, faint
+        // how many are on, in MUTE as the group row's count (not the FX colour, which is the playing
+        // ring's blue in the blue accents); all off it stays, faint
         let mut label = label;
         if !layer.effects.is_empty() {
             let on = layer.effects.iter().filter(|effect| effect.enabled).count();
-            let colour = if on > 0 { FX } else { FAINT };
+            let colour = if on > 0 { MUTE } else { FAINT };
             let at = Pos2::new(label.left() - 8.0, label.center().y);
             let tag = ui.painter().text(at, egui::Align2::RIGHT_CENTER, format!("FX {on}"), mono(10.0), colour);
             ui.interact(tag, ui.scope_id().with(("layer-fx", index)), Sense::hover()).hint(ui, "layerfx");

@@ -21,6 +21,14 @@ pub(crate) fn dashed(ui: &Ui, rect: Rect) {
     ui.painter().extend(Shape::dashed_line(&corners, Stroke::new(1.0, focus()), 4.0, 3.0));
 }
 
+/// What a drop target in the deck looks like while something it takes is over it: the drop tint
+/// and the dashed outline, the same on a slot, a layer header and a group row. Dashes alone also
+/// mark Autopilot's plan (its next column, Jam's planned tile), so a target always gets the tint.
+pub(crate) fn drop_look(ui: &Ui, rect: Rect) {
+    ui.painter().rect_filled(rect, 0.0, drop_tint());
+    dashed(ui, rect.shrink(0.5));
+}
+
 pub(crate) fn add_effect(effects: &mut Vec<Effect>, name: &str) {
     if let Some(effect) = Effect::new(name) {
         effects.push(effect);
