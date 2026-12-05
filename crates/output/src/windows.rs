@@ -37,6 +37,11 @@ pub struct Output {
     hdr: Arc<AtomicBool>,
     /// Whether the pointer hides over the output windows (`set_cursor_hidden`), and what `sync` last applied.
     hide_cursor: AtomicBool,
+    /// Each window's size in pixels as the render thread was last told it (`Change::Resized`).
+    /// `sync` compares it every turn: a size request winit applies at once (macOS) sends no
+    /// `Resized`, so Fit window, snapping and the size put back after full screen left the surface
+    /// at its old shape, stretched over the window (2026-12-05: the strip squeezed on a 4:5 output).
+    told: HashMap<WindowId, (u32, u32)>,
     /// Per window, whether `sync` last hid the pointer over it.
     cursor_hidden: HashMap<WindowId, bool>,
     /// The pointer over each plain window, by screen index: the render thread draws its strip
@@ -96,6 +101,7 @@ impl Output {
             hdr: Arc::new(AtomicBool::new(false)),
             hide_cursor: AtomicBool::new(false),
             cursor_hidden: HashMap::new(),
+            told: HashMap::new(),
             windowed: HashMap::new(),
             capture: Default::default(),
             lights: Default::default(),
@@ -168,6 +174,7 @@ impl Output {
             if let Some((window, _)) = self.windows.last() {
                 self.windowed.remove(&window.id());
                 self.cursor_hidden.remove(&window.id());
+                self.told.remove(&window.id());
             }
             engine::lock(&self.hovers).remove(&(self.windows.len() - 1));
             self.closing.extend(self.windows.pop().map(|(window, _)| window));
@@ -207,6 +214,7 @@ impl Output {
             };
             self.opening_failed = None;
             let size = window.inner_size();
+            self.told.insert(window.id(), (size.width, size.height));
             let _ = self.changes.send(Change::Open(surface, (size.width, size.height)));
             self.windows.push((window, (None, off, false, false)));
         }
@@ -256,6 +264,13 @@ impl Output {
             let hide = hide_cursor && shown.0.is_some();
             if self.cursor_hidden.insert(window.id(), hide) != Some(hide) {
                 window.set_cursor_visible(!hide);
+            }
+            let size = window.inner_size();
+            if size.width > 0
+                && size.height > 0
+                && self.told.insert(window.id(), (size.width, size.height)) != Some((size.width, size.height))
+            {
+                let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
             }
             // a window filling a display never shows a strip
             if shown.0.is_some() || shown.1 {
@@ -456,6 +471,7 @@ impl Output {
         // closing an output window is ignored: the show must not go dark by accident
         if let WindowEvent::Resized(size) = event
             && let Some(index) = self.windows.iter().position(|(window, _)| window.id() == id)
+            && self.told.insert(id, (size.width, size.height)) != Some((size.width, size.height))
         {
             let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
         }
