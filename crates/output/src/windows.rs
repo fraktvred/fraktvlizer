@@ -41,6 +41,17 @@ pub struct Output {
     /// Each output window's size as a window before it last went fullscreen, and when it came back
     /// from fullscreen (`RESTORING`), to put that size back (see `window_event`).
     windowed: HashMap<WindowId, (winit::dpi::LogicalSize<f64>, Option<Instant>)>,
+    /// Each window's size in pixels as the render thread was last told it (`Change::Resized`).
+    /// `sync` compares it every turn: a size request winit applies at once (macOS) sends no
+    /// `Resized`, so the size put back after full screen left the surface at its full-screen
+    /// shape, stretched over the window (2026-12-05: seen on a 4:5 show).
+    told: HashMap<WindowId, (u32, u32)>,
+    /// Screens Esc made windows again (`escape`), kept windows here until the setup says so too,
+    /// and the ones the UI has yet to write into the setup (`take_windowed`). A fullscreen output
+    /// over the control window stops that window's frames (eframe runs no UI for a window it can't
+    /// see), so Esc can't wait for them (2026-12-05: Esc did nothing and the user was stuck).
+    leaving: std::collections::HashSet<usize>,
+    windowed_by_esc: Vec<usize>,
     /// What Capture wants grabbed from the composition (`capture`).
     capture: SharedCapture,
     /// The way from the render thread to the DMX sender, once started (`start_lights`).
@@ -81,6 +92,9 @@ impl Output {
             hide_cursor: AtomicBool::new(false),
             cursor_hidden: false,
             windowed: HashMap::new(),
+            told: HashMap::new(),
+            leaving: Default::default(),
+            windowed_by_esc: Vec::new(),
             capture: Default::default(),
             lights: Default::default(),
         }
@@ -138,14 +152,20 @@ impl Output {
                 })
                 .collect();
         }
-        let wanted: Vec<(Option<usize>, bool, bool)> =
+        let mut wanted: Vec<(Option<usize>, bool, bool)> =
             // a Send screen's window stays hidden like an off one's (`Screen::windowless`)
             engine::lock(&self.setup).screens.iter().map(|screen| (screen.display_in(&self.names), screen.windowless(), screen.on_top)).collect();
+        // a window by Esc until the setup says so too
+        self.leaving.retain(|index| wanted.get(*index).is_some_and(|(display, ..)| display.is_some()));
+        for index in &self.leaving {
+            wanted[*index].0 = None;
+        }
         let count = wanted.len().max(1); // the render thread needs a window to start
         let hide_cursor = self.hide_cursor.load(Ordering::Relaxed);
         while self.windows.len() > count {
             if let Some((window, _)) = self.windows.last() {
                 self.windowed.remove(&window.id());
+                self.told.remove(&window.id());
             }
             self.closing.extend(self.windows.pop().map(|(window, _)| window));
             let _ = self.changes.send(Change::Close);
@@ -182,6 +202,7 @@ impl Output {
             self.opening_failed = None;
             window.set_cursor_visible(!hide_cursor);
             let size = window.inner_size();
+            self.told.insert(window.id(), (size.width, size.height));
             let _ = self.changes.send(Change::Open(surface, (size.width, size.height)));
             self.windows.push((window, (None, off, false, false)));
         }
@@ -230,7 +251,28 @@ impl Output {
                 window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
                 shown.2 = on_top;
             }
+            let size = window.inner_size();
+            let size = (size.width, size.height);
+            if size.0 > 0 && size.1 > 0 && self.told.insert(window.id(), size) != Some(size) {
+                let _ = self.changes.send(Change::Resized(index, size));
+            }
         }
+    }
+
+    /// Esc, typed on output window `typed_on` (None: on the control window, whose middle is `control`
+    /// in pixels at its scale): a fullscreen output it was typed on, else one covering the control
+    /// window, becomes a window now, and `take_windowed` hands it to the UI for the setup.
+    pub fn escape(&mut self, typed_on: Option<usize>, control: Option<((f64, f64), f64)>) {
+        let filling = |index: &usize| self.windows.get(*index).is_some_and(|(_, shown)| shown.0.is_some());
+        let Some(index) = typed_on.filter(filling).or_else(|| control.and_then(|(at, scale)| self.covering(at, scale))) else { return };
+        if self.leaving.insert(index) {
+            self.windowed_by_esc.push(index);
+        }
+    }
+
+    /// The screens Esc made windows since the last call (`escape`), for the UI to write into the setup.
+    pub fn take_windowed(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.windowed_by_esc)
     }
 }
 
@@ -375,6 +417,7 @@ impl Output {
         // closing an output window is ignored: the show must not go dark by accident
         if let WindowEvent::Resized(size) = event
             && let Some(index) = self.windows.iter().position(|(window, _)| window.id() == id)
+            && self.told.insert(id, (size.width, size.height)) != Some((size.width, size.height))
         {
             let _ = self.changes.send(Change::Resized(index, (size.width, size.height)));
         }

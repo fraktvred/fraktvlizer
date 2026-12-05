@@ -323,6 +323,18 @@ impl App {
         // stay with the control window while an output is in front, so asking only the window typed
         // on missed it (2026-11-22). Before everything else, since a popup or text field on the
         // hidden control window must not keep the key.
+        // An output Esc took out of full screen before this frame could run (`Output::escape`)
+        // is written into the setup here, and the key it came with is spent.
+        let windowed = self.output.as_ref().map(|output| output.borrow_mut().take_windowed()).unwrap_or_default();
+        for index in windowed {
+            if let Some(screen) = setup.screens.get_mut(index)
+                && screen.display.is_some()
+            {
+                (screen.display, screen.display_name) = (None, None);
+                self.say(Ok(format!("{} is a window again", screen.name)));
+                ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+            }
+        }
         if ctx.input(|input| input.key_pressed(Key::Escape)) {
             let fullscreen = |index: &usize| setup.screens.get(*index).is_some_and(|screen| screen.display.is_some());
             let typed_on = TYPED_ON_SCREEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1).filter(fullscreen);

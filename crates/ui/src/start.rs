@@ -20,6 +20,15 @@ struct Windows<'a> {
     output: Rc<RefCell<Output>>,
     /// The control window, known by its first event: keys typed on an output window go to it.
     control_id: Option<WindowId>,
+    /// The control window's context, once eframe made it: where Esc finds the control window.
+    context: Arc<OnceLock<egui::Context>>,
+}
+
+/// The control window's middle in pixels at its scale, as its last frame left it (`Output::escape`).
+fn control_middle(context: &egui::Context) -> Option<((f64, f64), f64)> {
+    let (rect, scale) = context.input(|input| (input.viewport().outer_rect, input.viewport().native_pixels_per_point));
+    let middle = rect?.center() * context.pixels_per_point();
+    Some(((middle.x as f64, middle.y as f64), scale? as f64))
 }
 
 impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
@@ -36,6 +45,15 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
         let screen = self.output.borrow().screen_of(id);
         if let WindowEvent::KeyboardInput { .. } = event {
             keys::TYPED_ON_SCREEN.store(screen.map_or(0, |screen| screen + 1), std::sync::atomic::Ordering::Relaxed);
+        }
+        // Esc out of full screen is done here, not in the control window's frame: an output covering
+        // that window stops its frames, so the key would wait there for good (keys.rs writes the setup)
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state == winit::event::ElementState::Pressed
+            && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+        {
+            let control = self.context.get().and_then(control_middle);
+            self.output.borrow_mut().escape(screen, control);
         }
         if screen.is_some() {
             // keys typed with an output window in front are the control window's (user, 2026-11-18:
@@ -552,6 +570,7 @@ pub(crate) fn run() {
         ..Default::default()
     };
     let app_output = output.clone();
+    let escape_context = context.clone();
     let control = eframe::create_native(
         "fraktvlizer",
         options,
@@ -612,7 +631,7 @@ pub(crate) fn run() {
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut Windows { control, output, control_id: None }).expect("the window loop failed");
+    event_loop.run_app(&mut Windows { control, output, control_id: None, context: escape_context }).expect("the window loop failed");
     std::process::exit(0); // the render thread never returns
 }
 
