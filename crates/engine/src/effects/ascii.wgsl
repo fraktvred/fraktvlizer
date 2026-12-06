@@ -1,12 +1,12 @@
 // 7 × 7 bitmaps, bit y * 7 + x from the top left, bits 0..31 in x and 32..48 in y. First 14 shades of two glyphs of
-// about the same cover, in order of how much they cover: (space space) (. `) (: ,) (; -) (~ +) (v =) (r x) (c *) (% o)
+// about the same cover, in order of how much they cover: (space space) (. `) (: ,) (; ^) (~ +) (v =) (r x) (c *) (% o)
 // (a e) (H N) (S $) (B 0) (# @); then the edge glyphs - \ | /, in the order of `ascii_edge`'s turn, each the whole
 // cell long so an outline joins up. # sits in the top shade, where white lands (user, 2026-12-04: one shade lower it
-// never showed).
+// never showed). ^ where - was, since a dash in every dim cell read as outline (user, 2026-12-06).
 fn ascii_glyph(i: u32) -> vec2u {
     var glyphs = array<vec2u, 32>(
         vec2u(0u, 0u), vec2u(0u, 0u), vec2u(0u, 64u), vec2u(1028u, 0u),
-        vec2u(1024u, 64u), vec2u(2147483648u, 4160u), vec2u(2147484672u, 4160u), vec2u(130023424u, 0u),
+        vec2u(1024u, 64u), vec2u(2147483648u, 4160u), vec2u(2147484672u, 4160u), vec2u(71631872u, 0u),
         vec2u(422674432u, 3u), vec2u(2277639168u, 64u), vec2u(674250752u, 8354u), vec2u(3759112192u, 3u),
         vec2u(342310912u, 1032u), vec2u(3293593600u, 66833u), vec2u(338132992u, 30984u), vec2u(2547139584u, 68u),
         vec2u(1090785731u, 100112u), vec2u(405766144u, 64012u), vec2u(3825696768u, 63755u), vec2u(4096229376u, 63499u),
@@ -28,12 +28,13 @@ fn ascii_slope(cell: vec2f, grid: vec2f) -> vec2f {
     return vec2f(l.y + l.w - l.x - l.z, l.z + l.w - l.x - l.y);
 }
 // The edge glyph along a cell's outline (28 + one of four turns), or 0 where the cell holds no edge. The outline runs
-// across `slope`. 1.3 is 0.65 of the most a sharp edge gives (2), a guess, so a soft gradient keeps its shades; and only
-// the cell whose slope is steepest of it and its neighbours across the outline draws it (user, 2026-12-04: every cell
-// a band's edge touched drew one, so thin bands turned to all / | \).
+// across `slope`. 1.6 is 0.8 of the most a sharp edge gives (2), so only near black-to-white outlines draw one (user,
+// 2026-12-06: at 1.3 there were too many - / | \); and only the cell whose slope is steepest of it and its neighbours
+// across the outline draws it (user, 2026-12-04: every cell a band's edge touched drew one, so thin bands turned to all
+// / | \).
 fn ascii_edge(cell: vec2f, grid: vec2f, slope: vec2f) -> u32 {
     let steep = length(slope);
-    if steep < 1.3 { return 0u; }
+    if steep < 1.6 { return 0u; }
     let step = round(slope / steep);
     if length(ascii_slope(cell + step, grid)) > steep || length(ascii_slope(cell - step, grid)) >= steep { return 0u; }
     let turn = atan2(slope.x, -slope.y);
