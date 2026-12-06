@@ -48,6 +48,31 @@ fn a_value_box_drags_by_distance_fine_with_shift_types_and_resets() {
 }
 
 #[test]
+fn tab_while_typing_commits_and_opens_the_next_box_for_typing() {
+    let mut harness = Harness::builder().with_size(Vec2::new(300.0, 80.0)).with_step_dt(STEP).build_ui_state(
+        |ui, (w, h): &mut (f32, f32)| {
+            ui.horizontal(|ui| {
+                Value::new("Width", w, 1.0..=8192.0).integer().show(ui, 140.0).hint(ui, "value");
+                Value::new("Height", h, 1.0..=8192.0).integer().show(ui, 140.0).hint(ui, "value");
+            });
+        },
+        (1920.0, 1080.0),
+    );
+    style::theme(&harness.ctx);
+    harness.run_steps(2);
+    let width = harness.get_by_label("Width").rect().center();
+    click(&mut harness, width);
+    harness.run_steps(10);
+    harness.event(Event::Text("1280".into()));
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    harness.event(Event::Text("720".into()));
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), (1280.0, 720.0));
+}
+
+#[test]
 fn hovering_a_control_fills_the_info_view_and_it_stays() {
     let mut harness = value_box();
     style::theme(&harness.ctx);

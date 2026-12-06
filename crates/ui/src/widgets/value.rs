@@ -252,6 +252,12 @@ impl<'a> Value<'a> {
                 *self.value = (*self.value + moved / size.x * span).clamp(*self.range.start(), *self.range.end());
             }
         }
+        if response.gained_focus()
+            && editing.is_none()
+            && ui.data_mut(|data| data.remove_temp::<f64>(tabbed_id())).is_some_and(|at| now - at < 0.5)
+        {
+            editing = Some(Editing::Typing(self.typed_start()));
+        }
         if response.has_focus() && !matches!(editing, Some(Editing::Typing(_))) {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() })
@@ -387,12 +393,20 @@ impl<'a> Value<'a> {
                         *self.value = value;
                     }
                     editing = None;
-                    response.request_focus(); // so the arrows keep working on it
+                    if ui.input(|input| input.key_pressed(Key::Tab)) {
+                        // Tab moved the focus on: the box it lands on opens for typing, as this one was
+                        ui.data_mut(|data| data.insert_temp(tabbed_id(), now));
+                    } else {
+                        response.request_focus(); // so the arrows keep working on it
+                    }
                 } else {
                     editing = Some(Editing::Typing(typed));
                 }
             }
             _ => {
+                // the id the typing field takes, so the widgets after this box keep theirs when it
+                // comes and goes (the next box, tabbed into, lost its typing with a new id)
+                ui.skip_ahead_auto_ids(1);
                 let shown = if mixed { "Mixed".to_string() } else { self.shown(*self.value) };
                 // violet while something moves it; mute at a default the fill runs out from, the box then empty
                 let origin = self.fill_origin();
@@ -448,6 +462,11 @@ impl<'a> Value<'a> {
         }
         format!("{:.*}", self.format.decimals, *self.value * self.format.scale)
     }
+}
+
+/// When a typing value box last handed the focus on with Tab.
+fn tabbed_id() -> egui::Id {
+    egui::Id::unique("value tabbed from typing")
 }
 
 /// Whether a value box `width` wide holds its label and its value side by side: each `inset` (7 px)
