@@ -128,6 +128,37 @@ fn auto_tempo_hears_the_kick() {
     assert!(silent.found().is_none());
 }
 
+/// A track that fades out into faint noise is no new tempo: every estimate is the track's, and in
+/// the quiet there is none, so the tempo holds (2026-12-05: an echo out read 192 and held it).
+#[test]
+fn a_fade_into_silence_reads_no_tempo() {
+    let levels = Levels::default();
+    levels.set_auto_tempo(AutoTempo { min: 115.0, max: 192.0, ..AutoTempo::default() });
+    let (rate, beat) = (48000.0, 60.0 / 140.0);
+    let mut noise = Rng(3);
+    let samples: Vec<f32> = (0..(rate * 30.0) as usize)
+        .map(|i| {
+            let t = i as f32 / rate;
+            // 10 s of kicks, 2 s fading out, then noise 80 dB down
+            let fade = (1.0 - (t - 10.0) / 2.0).clamp(0.0, 1.0);
+            let kick = t % beat;
+            fade * 0.5 * (-kick * 30.0).exp() * (kick * 60.0 * std::f32::consts::TAU).sin() + 1e-4 * noise.next()
+        })
+        .collect();
+    let (mut analyzer, start) = (Analyzer::new(rate, levels.clone()), Instant::now());
+    let mut heard = Vec::new();
+    for (i, chunk) in samples.chunks(512).enumerate() {
+        analyzer.process(chunk, 1, start + Duration::from_secs_f32(i as f32 * 512.0 / rate));
+        analyzer.settle();
+        if let Some(found) = levels.found() {
+            heard.push(found.bpm);
+        }
+    }
+    assert!(heard.iter().any(|bpm| (bpm - 140.0).abs() < 0.5), "{heard:?}");
+    assert!(heard.iter().all(|bpm| (bpm - 140.0).abs() < 0.5), "{heard:?}");
+    assert!(levels.found().is_none(), "nothing read in the quiet");
+}
+
 /// Following keeps the beat count going through a tempo change and pulls the beats onto the heard ones.
 #[test]
 fn following_glides_and_keeps_the_count() {

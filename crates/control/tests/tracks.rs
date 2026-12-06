@@ -69,5 +69,6 @@ fn auto_tempo_on_real_tracks() {
         println!("{:>4.0}% {bpm:>5} median {median:>6.1} {path}", 100.0 * hits as f32 / found.len().max(1) as f32);
         (right, all) = (right + hits, all + found.len());
     }
-    println!("overall {:.1}%", 100.0 * right as f32 / all.max(1) as f32);
+    // the count too: a rule that holds back more estimates scores higher on fewer of them
+    println!("overall {:.1}% of {all} estimates", 100.0 * right as f32 / all.max(1) as f32);
 }

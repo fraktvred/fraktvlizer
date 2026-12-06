@@ -77,8 +77,11 @@ fn estimate_thread(levels: Levels, windows: Receiver<Window>, done: SyncSender<W
         let settings = lock(&levels.beat).settings;
         let n = window.onsets.len();
         let frames = ((settings.window.clamp(2.0, MAX_WINDOW) * ONSET_RATE) as usize).min(n);
+        let onsets = &window.onsets[n - frames..];
         // half a frame back: the rise is somewhere in the frame, not at its end
-        let found = estimate(&window.onsets[n - frames..], &window.kicks[n - frames..], ONSET_RATE, settings.min, settings.max)
+        let found = (!fading(onsets))
+            .then(|| estimate(onsets, &window.kicks[n - frames..], ONSET_RATE, settings.min, settings.max))
+            .flatten()
             .map(|(bpm, since)| Found { bpm, at: window.end - Duration::from_secs_f32((since + 0.5) / ONSET_RATE) });
         lock(&levels.beat).found = found;
         if done.send(window).is_err() {
@@ -211,6 +214,20 @@ pub const MAX_WINDOW: f32 = 16.0;
 /// an estimate to count. 0.15 held back 5.7 % of estimates on 15 drum and bass tracks and 3.2 % on 34
 /// others, and 78 % of a room microphone's wrong ones (2026-11-15).
 pub(super) const CLEAR_BEAT: f32 = 0.15;
+
+/// A window whose newer half has less than this share of its older half's onsets is a fade, and one
+/// whose newer half averages under `SILENT_ONSET` a frame is silence: neither is read, so the tempo
+/// holds. `CLEAR_BEAT` is relative, so faint noise passes it: on 2026-12-05 a track's echo out read
+/// 192 (the range's top), held through 12 minutes of silence. 0.25 a guess.
+const FADING: f32 = 0.25;
+/// A frame's onset (log energy, before gain) that only noise stays under; a kick's passes 1 (`KICK_ONSET`).
+const SILENT_ONSET: f32 = 1e-3;
+
+fn fading(onsets: &[f32]) -> bool {
+    let (older, newer) = onsets.split_at(onsets.len() / 2);
+    let (older, newer) = (older.iter().sum::<f32>(), newer.iter().sum::<f32>());
+    newer < SILENT_ONSET * onsets.len().div_ceil(2) as f32 || newer < FADING * older
+}
 
 /// Frames between two tempo estimates: two a second.
 const ESTIMATE_EVERY: usize = 50;
