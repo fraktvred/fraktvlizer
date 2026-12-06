@@ -170,6 +170,7 @@ pub(crate) fn render_loop(
     engine::trail::note(format!("output window 1 opened at {}×{}", first_size.0, first_size.1));
     let Gpu { adapter, device, queue, .. } = gpu;
     let largest = device.limits().max_texture_dimension_2d;
+    let set_up_from = Instant::now();
     let targets = vec![new_target((&adapter, &device, largest, hdr.load(Ordering::Relaxed)), first, first_size, true, false)];
 
     let first = engine::lock(&show).clone();
@@ -245,8 +246,9 @@ pub(crate) fn render_loop(
         held: 0,
         shown_hdr: Vec::new(),
         slow_log: std::env::var_os("FRAKTVLIZER_SLOW_FRAMES").is_some(),
-        loop_start: Instant::now(),
-        phases: Vec::new(),
+        // the first turn counts from the set-up's start, so a slow one is timed too
+        loop_start: set_up_from,
+        phases: vec![("set up", Instant::now())],
         slow_layers: String::new(),
         slow_windows: String::new(),
     };
@@ -276,20 +278,18 @@ pub(crate) fn render_loop(
 }
 
 impl RenderLoop {
-    /// Notes when a phase of this turn ended, for the slow-frames log.
+    /// Notes when a phase of this turn ended, for the slow-frames log and a stuck turn's warning.
     fn mark(&mut self, phase: &'static str) {
-        if self.slow_log {
-            self.phases.push((phase, Instant::now()));
-        }
+        self.phases.push((phase, Instant::now()));
     }
 
     /// The last turn, if it took over 50 ms, by phase into `SLOW_FRAMES_FILE`; then starts timing this one.
+    /// A turn the watchdog warned about (`STUCK`) goes to `crash.log` by phase whatever the setting: the
+    /// stall at start (2026-11-21 to 12-05, seven times, never reproduced by hand) said only that it stalled.
     fn log_slow_frame(&mut self) {
-        if !self.slow_log {
-            return;
-        }
         let took = self.loop_start.elapsed();
-        if took > Duration::from_millis(50) {
+        let stuck = took >= crate::STUCK;
+        if stuck || (self.slow_log && took > Duration::from_millis(50)) {
             let mut from = self.loop_start;
             let parts: Vec<String> = (self.phases.iter())
                 .map(|(name, at)| {
@@ -298,6 +298,14 @@ impl RenderLoop {
                     part
                 })
                 .collect();
+            if stuck {
+                engine::trail::warn(format!(
+                    "the render thread's turn took {:.1} s, in ms: {} | rest {:.1}",
+                    took.as_secs_f32(),
+                    parts.join(", "),
+                    from.elapsed().as_secs_f32() * 1000.0
+                ));
+            }
             let line = format!(
                 "{} ms {:.1}: {} | rest {:.1} | gpu {:.1} | windows{} | {}\n",
                 RENDER_CLOCK.elapsed().as_millis(),
@@ -309,7 +317,10 @@ impl RenderLoop {
                 self.slow_layers,
             );
             use std::io::Write;
-            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join(SLOW_FRAMES_FILE)) {
+            if self.slow_log
+                && let Ok(mut file) =
+                    std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join(SLOW_FRAMES_FILE))
+            {
                 let _ = file.write_all(line.as_bytes());
             }
         }
