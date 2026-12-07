@@ -438,6 +438,123 @@ fn a_mended_show_with_nan_values_round_trips() {
     assert_eq!(again, show);
 }
 
+/// A show's JSON read with every fraction as NaN, which JSON itself cannot say: only the numbers
+/// written with a point are fractions, so counts, ids and sizes stay as they are.
+struct Poisoned(serde_json::Value);
+
+impl<'de> serde::de::IntoDeserializer<'de, serde_json::Error> for Poisoned {
+    type Deserializer = Self;
+    fn into_deserializer(self) -> Self {
+        self
+    }
+}
+
+impl<'de> serde::Deserializer<'de> for Poisoned {
+    type Error = serde_json::Error;
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        use serde::de::value::{MapDeserializer, SeqDeserializer};
+        use serde_json::Value;
+        match self.0 {
+            Value::Null => visitor.visit_unit(),
+            Value::Bool(flag) => visitor.visit_bool(flag),
+            Value::Number(number) => match (number.as_u64(), number.as_i64()) {
+                (Some(whole), _) => visitor.visit_u64(whole),
+                (None, Some(whole)) => visitor.visit_i64(whole),
+                (None, None) => visitor.visit_f64(f64::NAN),
+            },
+            Value::String(text) => visitor.visit_string(text),
+            Value::Array(items) => visitor.visit_seq(SeqDeserializer::new(items.into_iter().map(Poisoned))),
+            Value::Object(fields) => {
+                visitor.visit_map(MapDeserializer::new(fields.into_iter().map(|(name, value)| (name, Poisoned(value)))))
+            }
+        }
+    }
+
+    fn deserialize_option<V: serde::de::Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        if self.0.is_null() { visitor.visit_none() } else { visitor.visit_some(self) }
+    }
+
+    fn deserialize_newtype_struct<V: serde::de::Visitor<'de>>(self, _: &'static str, visitor: V) -> Result<V::Value, Self::Error> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_enum<V: serde::de::Visitor<'de>>(
+        self,
+        name: &'static str,
+        variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        use serde::de::IntoDeserializer;
+        use serde::de::value::{MapAccessDeserializer, MapDeserializer};
+        match self.0 {
+            serde_json::Value::String(variant) => visitor.visit_enum(variant.into_deserializer()),
+            serde_json::Value::Object(fields) => {
+                let fields = MapDeserializer::new(fields.into_iter().map(|(name, value)| (name, Poisoned(value))));
+                MapAccessDeserializer::new(fields).deserialize_enum(name, variants, visitor)
+            }
+            other => Poisoned(other).deserialize_any(visitor),
+        }
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf unit unit_struct
+        seq tuple tuple_struct map struct identifier ignored_any
+    }
+}
+
+/// The places where `before` holds a fraction and `after`, the same show mended and written again,
+/// holds `null`: a NaN that `mend` left.
+fn left_as_nan(before: &serde_json::Value, after: &serde_json::Value, at: &str, found: &mut Vec<String>) {
+    use serde_json::Value;
+    match (before, after) {
+        (Value::Number(number), Value::Null) if number.is_f64() => found.push(at.to_string()),
+        (Value::Array(before), Value::Array(after)) => {
+            (before.iter().zip(after).enumerate())
+                .for_each(|(index, (before, after))| left_as_nan(before, after, &format!("{at}[{index}]"), found));
+        }
+        (Value::Object(before), Value::Object(after)) => {
+            for (name, before) in before {
+                if let Some(after) = after.get(name) {
+                    left_as_nan(before, after, &format!("{at}.{name}"), found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// `Show::mend` is a list by hand, and the test above pokes chosen fields: a number field added to the show
+// without its line there let a NaN through to the file, where it is written as `null` and won't load.
+// Reaches only what the fixture writes: a value left out of the file at its default is not tried.
+#[test]
+fn mend_leaves_no_fraction_of_a_show_as_nan() {
+    let mut show = Show::demo();
+    show.layers[1].clips[2] = Some(Clip { colours: vec![crate::Colour::from([0.2, 0.4, 0.9])], ..Clip::shader() });
+    (show.master.lights, show.master.strobe_rate, show.master.strobe_colour) = (0.5, 0.9, crate::Colour::from([0.2, 0.4, 0.9]));
+    (show.master.opacity, show.master.speed, show.crossfader.position) = (0.5, 0.5, 0.25);
+    show.effects.push(Effect::new("Hue").unwrap());
+    show.layers[2].effects.push(Effect::new("Hue").unwrap());
+    show.layers[2].transition.length = 2.5;
+    let clip = show.layers[2].clips[0].as_mut().unwrap();
+    (clip.transport.speed, clip.transport.cues[1]) = (0.5, Some(0.25));
+    clip.effects.push(Effect::new("Hue").unwrap());
+    clip.params[0].modulation = Some(Modulation { source: Source::Bass, amount: 0.5, shape: Shape::Sine, beats: 1.5, gate: 0.25 });
+    let before = serde_json::to_value(&show).unwrap();
+    let mut poisoned = Show::deserialize(Poisoned(before.clone())).unwrap();
+    let mut found = Vec::new();
+    left_as_nan(&before, &serde_json::to_value(&poisoned).unwrap(), "show", &mut found);
+    assert!(found.len() > 60, "the fixture's fractions were read as NaN, {} of them", found.len());
+    poisoned.mend();
+    let after = serde_json::to_value(&poisoned).unwrap();
+    found.clear();
+    left_as_nan(&before, &after, "show", &mut found);
+    assert!(found.is_empty(), "give each of these a line in `Show::mend` (or the `mend` of what holds it): {found:#?}");
+    let mut again = poisoned.clone();
+    again.mend();
+    assert_eq!(again, poisoned);
+}
+
 /// What a live field is, for the message of `live_state_is_said_the_same_in_every_place`.
 const LIVE_IN_FOUR_PLACES: &str = "what is live is said in four places that must agree: the field's \
     `#[serde(skip)]`, `Show::saved_part` (cleared), `Show::with_live_from` (carried over) and \
