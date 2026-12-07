@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Said when a wire dropped would close a loop: the drop is refused, else the whole patch stops compiling.
+const LOOPS: &str = "That wire would make a loop, which no patch can draw.";
+
 /// A wire's curve: leaves `from` to the right and enters `to` from the left.
 pub(crate) fn curve(from: Pos2, to: Pos2) -> [Pos2; 4] {
     let bend = Vec2::new(((to.x - from.x).abs() * 0.5).max(30.0), 0.0);
@@ -406,7 +409,7 @@ impl App {
             }
             let node = &patch.nodes[index];
             let picked = self.node == Some(id) || self.nodes_picked.contains(&id);
-            let target = self.wiring.is_some_and(|(from, pointer)| from != id && inputs > 0 && rect.contains(pointer));
+            let target = self.wiring.is_some_and(|(from, pointer)| !patch.would_loop(from, id) && inputs > 0 && rect.contains(pointer));
             let (colour, tag) = category(&node.kind);
             // a generator's one input colours it (its `vivid`, through a Ramp or any picture)
             let generator = GENERATORS.iter().any(|def| def.name == node.kind);
@@ -686,6 +689,7 @@ impl App {
                             .map(|(to, _, inputs)| (*to, (0..*inputs).find(|input| patch.source(*to, *input).is_none()).unwrap_or(0)))
                     };
                     match on_dot.or_else(on_body) {
+                        Some((to, _)) if to != from && patch.would_loop(from, to) => self.say(Err(LOOPS.into())),
                         Some((to, input)) if to != from => patch.connect(from, to, input),
                         Some(_) => {}
                         None if area.contains(now) && !boxes.iter().any(|(_, rect, _)| rect.contains(now)) => {
@@ -714,6 +718,7 @@ impl App {
                         .iter()
                         .find(|(from, rect, _)| *from != to && rect.contains(now) && patch.node(*from).is_some_and(|n| n.kind != OUTPUT))
                     {
+                        Some((from, _, _)) if patch.would_loop(*from, to) => self.say(Err(LOOPS.into())),
                         Some((from, _, _)) => patch.connect(*from, to, input),
                         None if area.contains(now) => self.open_quick(now, origin, None, Some((to, input)), None),
                         None => {}

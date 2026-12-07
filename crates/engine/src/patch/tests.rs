@@ -70,6 +70,16 @@ fn faults_name_their_node() {
 }
 
 #[test]
+fn a_wire_back_up_the_chain_would_loop() {
+    let mut patch = Patch::starter();
+    let (a, b, c) = (patch.add("Add", [0.0; 2]), patch.add("Add", [0.0; 2]), patch.add("Add", [0.0; 2]));
+    patch.connect(a, b, 0);
+    patch.connect(b, c, 0);
+    assert!(patch.would_loop(c, a) && patch.would_loop(b, b));
+    assert!(!patch.would_loop(a, c), "a second way down the chain is no loop");
+}
+
+#[test]
 fn a_named_node_names_its_parameters_in_perform() {
     let mut patch = Patch::starter();
     let id = patch.add(SHADER, [0.0; 2]);

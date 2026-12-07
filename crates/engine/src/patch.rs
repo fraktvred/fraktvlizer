@@ -775,6 +775,11 @@ impl Patch {
         faults
     }
 
+    /// Whether a wire from `from` into `to` would close a loop, which no patch compiles.
+    pub fn would_loop(&self, from: u32, to: u32) -> bool {
+        from == to || self.reaches(to, from)
+    }
+
     /// Whether the picture of `from` reaches `to` along wires, one wire at least.
     fn reaches(&self, from: u32, to: u32) -> bool {
         let mut seen = Vec::new();
