@@ -247,7 +247,9 @@ fn chain(kinds: &[&str], shown: &[(usize, usize)]) -> Patch {
 /// it in order, then the output. Every parameter is shown in Perform, in the order a mapping finds
 /// it: the generator's, then each effect's. None for a clip that is not a generator.
 pub fn convert(clip: &Clip) -> Option<Patch> {
-    if clip.patch.is_some() || clip.video.is_some() || !GENERATORS.iter().any(|def| def.name == clip.generator) {
+    // as the library: a patch stubs a simulation's state and a clock-stepped generator's steps (`engine::patch::define`)
+    let playable = GENERATORS.iter().any(|def| def.name == clip.generator && !def.steps() && !def.simulates());
+    if clip.patch.is_some() || clip.video.is_some() || !playable {
         return None;
     }
     let kinds: Vec<&str> = std::iter::once(clip.generator.as_str()).chain(clip.effects.iter().map(|effect| effect.kind.as_str())).collect();
@@ -419,5 +421,7 @@ mod tests {
         let mut shown = patch.clone();
         assert_eq!(shown.exposed()[converted_index(&clip, Some(1), 0)].0, "Hue: Shift");
         assert!(convert(&Clip::patch()).is_none());
+        // a patch stubs a simulation's state: Life stays a clip, as the library leaves it out
+        assert!(convert(&Clip::new("Life")).is_none());
     }
 }

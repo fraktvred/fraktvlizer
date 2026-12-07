@@ -590,9 +590,16 @@ fn why_not_convert(clip: &Clip) -> Option<&'static str> {
         Some("Already a patch")
     } else if clip.video.is_some() {
         Some("A video goes into a patch as a Video node")
+    } else if simulates(clip) {
+        Some("A simulation plays only as a clip")
     } else {
         Some("Has no generator to convert")
     }
+}
+
+/// Its generator keeps a state of its own or steps on its clock, which a patch can't run.
+fn simulates(clip: &Clip) -> bool {
+    clip.object.is_none() && engine::GENERATORS.iter().any(|def| def.name == clip.generator && (def.steps() || def.simulates()))
 }
 
 /// The tag beside a clip Convert can't take.
@@ -601,6 +608,8 @@ fn tag_for(clip: &Clip) -> &'static str {
         "patch"
     } else if clip.video.is_some() {
         "video"
+    } else if simulates(clip) {
+        "simulation"
     } else if clip.text.is_some() {
         "text"
     } else if clip.object.is_some() {
