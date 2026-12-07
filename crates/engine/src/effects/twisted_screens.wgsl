@@ -29,6 +29,8 @@ fn fx(uv: vec2f) -> vec3f {
         let a = quarters * 1.5707963 + u.p.y * 3.14159265 * sin(s.y * 2.5 - u.beat * 0.7853982 + id * u.p.z * 1.5);
         let ro = twisted_screens_rot(vec2f(s.x - cx, -4.0), -a);
         let raw = twisted_screens_rot(vec2f(0.0, 1.0), -a);
+        // guarded only for the divisions: the place met is taken along `raw`, or a bar standing square would
+        // show its strip a hair to the side
         let rd = select(raw, vec2f(0.00001), abs(raw) < vec2f(0.00001));
         let tn = (-h * sign(rd) - ro) / rd;
         let tf = (h * sign(rd) - ro) / rd;
@@ -36,7 +38,7 @@ fn fx(uv: vec2f) -> vec3f {
         if t0 < min(tf.x, tf.y) && t0 < best {
             best = t0;
             let face = select(vec2f(0.0, -sign(rd.y)), vec2f(-sign(rd.x), 0.0), tn.x > tn.y);
-            along = dot(ro + rd * t0, vec2f(-face.y, face.x));
+            along = dot(ro + raw * t0, vec2f(-face.y, face.x));
             facing = twisted_screens_rot(face, a);
             centre = cx;
         }
