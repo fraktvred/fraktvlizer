@@ -20,6 +20,10 @@ pub(crate) enum Job {
     Glow,
     Glitch,
     Beat,
+    /// marks drawn over the finished picture (a tracker's boxes, a scope's trace): after everything
+    /// else in a chain, so nothing bends, tints or glitches them
+    Overlay,
+    /// an FFGL plugin, of which Jam knows nothing
     Other,
 }
 
@@ -29,7 +33,7 @@ pub(crate) fn job(effect: &str) -> Job {
         | "Droste" | "Nest" | "Polar" | "Tunnel wrap" | "Cube tiles" | "Sphere" | "Plane" | "Kaleido tunnel" | "Twisted screens"
         | "Rollers" | "Pleats" | "Hall" | "Lattice" | "Terraces" => Job::Structure,
         "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" => Job::Warp,
-        "Feedback" | "Trails" | "Zoom blur" | "Spin blur" | "Slit-scan" | "Time displace" => Job::Time,
+        "Feedback" | "Trails" | "Zoom blur" | "Spin blur" | "Slit-scan" | "Time displace" | "Hold" | "Delay" => Job::Time,
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
         "Threshold" | "Pixelate" | "LED screen" | "Halftone" | "CRT" | "Venetian" | "ASCII" | "Dither" | "Film grain" | "Oil paint"
@@ -54,6 +58,7 @@ pub(crate) fn job(effect: &str) -> Job {
         | "Movement"
         | "Inverted tiles" => Job::Glitch,
         "Strobe" | "Bump" | "Shake" | "Iris" => Job::Beat,
+        "Scope trace" | "Track Sparks" | "Track Field" => Job::Overlay,
         _ => Job::Other,
     }
 }

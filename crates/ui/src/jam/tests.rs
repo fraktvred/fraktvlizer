@@ -224,6 +224,18 @@ fn every_offered_body_effect_has_a_vibe() {
     assert!(homeless.is_empty(), "list these in a `Vibe::effects` or `ANY_VIBE`: {homeless:?}");
 }
 
+// `job` ends in `_ => Job::Other`, which is the bucket plugins get: a built-in effect forgotten there
+// passed every test and went in at the wrong place in a chain
+#[test]
+fn every_offered_effect_has_a_job() {
+    let jobless: Vec<&str> = (EFFECTS.iter())
+        .filter(|def| !def.keys() && !def.reads_depth() && !NOT_OFFERED.contains(&def.name))
+        .filter(|def| job(def.name) == Job::Other)
+        .map(|def| def.name)
+        .collect();
+    assert!(jobless.is_empty(), "give these an arm in `taste::job`: {jobless:?}");
+}
+
 // The chain of the log's stuck rounds (2026-11-18), at their Heat, Colour and Light: the mood took
 // out Time displace (DARKER) first in every tile and left FM, which no list named, in all eight.
 #[test]
