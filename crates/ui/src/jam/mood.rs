@@ -222,6 +222,14 @@ pub(crate) const LOOKS: &[(&str, f32, f32)] = &[
     ("Depth trails", 0.0, 0.0),
     ("Depth streaks", 0.0, 0.0),
     ("Depth chrome", 0.0, 0.0),
+    ("Web", 0.157, 0.157),
+    ("Chords", 0.055, 0.044),
+    ("Facet tunnel", 0.250, 0.248),
+    ("Columns", 0.353, 0.353),
+    ("Tumblers", 0.108, 0.096),
+    ("Louvres", 0.401, 0.403),
+    ("Twisted bars", 0.356, 0.356),
+    ("Chains", 0.118, 0.117),
 ];
 
 /// Every generator's fine detail and motion at its defaults, as Jam's tiles are measured
@@ -321,9 +329,17 @@ pub(crate) const BUSY: &[(&str, f32, f32)] = &[
     ("Depth trails", 0.0, 0.0),
     ("Depth streaks", 0.0, 0.0),
     ("Depth chrome", 0.0, 0.0),
+    ("Web", 0.147, 0.047),
+    ("Chords", 0.048, 0.025),
+    ("Facet tunnel", 0.021, 0.155),
+    ("Columns", 0.193, 0.207),
+    ("Tumblers", 0.024, 0.047),
+    ("Louvres", 0.121, 0.212),
+    ("Twisted bars", 0.051, 0.073),
+    ("Chains", 0.086, 0.130),
 ];
 
-/// How busy a generator is next to the others, 0 (the calmest) to 1: the mean of its rank by
+///How busy a generator is next to the others, 0 (the calmest) to 1: the mean of its rank by
 /// detail and its rank by motion in `BUSY`; 0.5 for one not measured.
 pub(crate) fn busy(name: &str) -> f32 {
     let Some((_, detail, motion)) = BUSY.iter().find(|(busy, ..)| *busy == name) else { return 0.5 };

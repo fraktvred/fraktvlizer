@@ -199,6 +199,26 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         &[("Lines", 1.024), ("Scale", 1.222), ("Flow", 0.056), ("Bold", 0.277), ("Width", 0.868), ("Kick", 0.023), ("Colour", 0.533)],
     ),
     ("Tunnel truchet", &[("Cells", 0.648), ("Width", 0.090), ("Flip", 0.031), ("Colour", 0.232)]),
+    (
+        "Web",
+        &[("Spokes", 0.858), ("Threads", 0.815), ("Sag", 0.210), ("Tremble", 0.014), ("Pulse", 0.222), ("Spin", 0.026), ("Colour", 0.324)],
+    ),
+    ("Chords", &[("Lines", 0.252), ("Table", 0.058), ("Drift", 0.014), ("Kick", 0.022), ("Pulse", 0.293), ("Colour", 0.074)]),
+    (
+        "Facet tunnel",
+        &[("Sides", 0.312), ("Height", 0.163), ("Jitter", 0.075), ("Edges", 1.416), ("Speed", 0.051), ("Pulse", 0.132), ("Colour", 0.103)],
+    ),
+    ("Columns", &[("Zoom", 0.688), ("Height", 0.293), ("Ripple", 0.240), ("Turn", 0.185), ("Tilt", 0.478), ("Colour", 0.486)]),
+    ("Tumblers", &[("Cells", 0.762), ("Ripple", 0.262), ("Speed", 0.240), ("Flip", 0.203), ("Size", 0.272), ("Colour", 0.358)]),
+    ("Louvres", &[("Slats", 0.912), ("Panels", 0.423), ("Phase", 0.140), ("Speed", 0.021), ("Flip", 0.037), ("Colour", 0.010)]),
+    (
+        "Twisted bars",
+        &[("Bars", 1.170), ("Twist", 1.045), ("Phase", 0.004), ("Speed", 0.008), ("Flip", 0.010), ("Width", 0.302), ("Colour", 0.009)],
+    ),
+    (
+        "Chains",
+        &[("Zoom", 0.427), ("Twist", 0.140), ("Speed", 0.034), ("Step", 0.031), ("Sway", 0.022), ("Spikes", 0.349), ("Colour", 0.117)],
+    ),
     ("Dot grid", &[("Dots", 1.270), ("Size", 1.817), ("Wave", 0.515), ("Kick", 0.063), ("Colour", 0.172)]),
     ("Brian's Brain", &[("Cells", 0.589), ("Rate", 0.148), ("Trail", 0.052), ("Spark", 0.303), ("Seed", 0.075), ("Colour", 0.181)]),
     ("Half moons", &[("Cells", 1.452), ("Move", 0.076), ("Stagger", 0.037), ("Random", 0.145), ("Colour", 0.423)]),
@@ -511,4 +531,5 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Keep colour", 0.033),
         ],
     ),
+    ("Pin screen", &[("Pins", 0.249), ("Depth", 0.260), ("Tilt", 0.510), ("Sway", 0.000), ("Kick", 0.032)]),
 ];

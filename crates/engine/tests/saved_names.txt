@@ -76,6 +76,14 @@ generator	Pinwheel	Cells|Noise|Slope|Roll|Colour
 generator	Beads	Knot|Beads|Size|Kick|Colour
 generator	Arcs	Bolts|Jitter|Aim|Every|Afterglow|Crackle|Colour|Hue
 generator	Scope	Figure|Detail|Spin|React|Trail|Write|Colour|Hue
+generator	Web	Spokes|Threads|Sag|Tremble|Pulse|Spin|Colour
+generator	Chords	Lines|Table|Drift|Kick|Pulse|Colour
+generator	Facet tunnel	Sides|Height|Jitter|Edges|Speed|Pulse|Colour
+generator	Columns	Zoom|Height|Ripple|Turn|Tilt|Colour
+generator	Tumblers	Cells|Ripple|Speed|Flip|Size|Colour
+generator	Louvres	Slats|Panels|Phase|Speed|Flip|Colour
+generator	Twisted bars	Bars|Twist|Phase|Speed|Flip|Width|Colour
+generator	Chains	Zoom|Twist|Speed|Step|Sway|Spikes|Colour
 effect	Invert	Amount
 effect	Brightness / contrast	Brightness|Contrast
 effect	Exposure	Amount
@@ -161,3 +169,4 @@ effect	Track Sparks	Amount|Size|Level|Hold|Labels|Colour
 effect	Track Field	Amount|Size|Level|Hold|Links|Reach|Diagonals|Colour
 effect	Blur	Amount
 effect	Inverted tiles	Columns|Rows|Amount|Checker|Every|Split|Fade|Mix|Keep colour
+effect	Pin screen	Pins|Depth|Tilt|Sway|Kick

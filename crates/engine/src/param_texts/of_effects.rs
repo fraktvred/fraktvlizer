@@ -730,4 +730,14 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "1 flips only brightness, blue stays blue; 0 the plain negative.",
         ],
     ),
+    (
+        "Pin screen",
+        &[
+            "How many pins across, 24 to 120.",
+            "How high the brightest pins stand.",
+            "0 seen straight down, 1 from low at the front.",
+            "How far the camera swings from side to side; needs Tilt.",
+            "How much higher the pins jump on the beat; 0 none.",
+        ],
+    ),
 ];

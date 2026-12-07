@@ -214,6 +214,20 @@ impl GeneratorDef {
             "Scope" => Some(params[2] * 0.45),
             // Spin: u.q[0].x * 1.6 radians a beat
             "Depth chrome" => Some(params[4] * 1.6),
+            // turn_so_far((u.q[0].y - 0.5) * 0.047) turns
+            "Web" => Some((params[5] - 0.5) * 0.047),
+            // turn_so_far(u.p.z * 0.0234)
+            "Chords" => Some(params[2] * 0.0234),
+            // turn_so_far(0.094 + u.q[0].x * 1.17) cells
+            "Facet tunnel" => Some(0.094 + params[4] * 1.17),
+            // turn_so_far(u.p.w * 0.03) turns
+            "Columns" => Some(params[3] * 0.03),
+            // turn_so_far(u.p.z * 0.0896) turns
+            "Tumblers" => Some(params[2] * 0.0896),
+            // turn_so_far(u.p.w * 0.112) turns
+            "Louvres" | "Twisted bars" => Some(params[3] * 0.112),
+            // turn_so_far(0.45 * (0.2 + 1.8 * u.p.z)) links
+            "Chains" => Some(0.45 * (0.2 + 1.8 * params[2])),
             _ => None,
         }
     }
@@ -371,6 +385,21 @@ impl GeneratorDef {
             ("Contours", 3) => Steps::names(&["None", "Every 10th", "Every 5th", "Every 4th", "Every 2nd"]),
             // 6 + floor(p * 26) tiles round
             ("Tunnel truchet", 0) => Steps::floor(26.0, 6.0, 1.0),
+            // 5 + floor(p * 25) spokes
+            ("Web", 0) => Steps::floor(25.0, 5.0, 1.0),
+            // 20 + floor(p * 100) lines
+            ("Chords", 0) => Steps::floor(100.0, 20.0, 1.0),
+            // 6 + floor(p * 18) cells round
+            ("Facet tunnel", 0) => Steps::floor(18.0, 6.0, 1.0),
+            // 3 + floor(p * 14) rows
+            ("Tumblers", 0) => Steps::floor(14.0, 3.0, 1.0),
+            // 4 + floor(p * 28) slats; 1 + floor(p * 9) panels
+            ("Louvres", 0) => Steps::floor(28.0, 4.0, 1.0),
+            ("Louvres", 1) => Steps::floor(9.0, 1.0, 1.0),
+            // 3 + floor(p * 16) bars
+            ("Twisted bars", 0) => Steps::floor(16.0, 3.0, 1.0),
+            // floor(p * 3 + 0.5): never, or every in_bars(8 / exp2(k)) beats
+            ("Tumblers", 3) | ("Louvres", 4) | ("Twisted bars", 4) => Steps::names(&["Never", "Every bar", "Every 2 beats", "Every beat"]),
             // 54 + floor(p * 162) rows
             ("Brian's Brain", 0) => Steps::floor(162.0, 54.0, 1.0),
             // exp2(1 + floor(p * 3 + 0.5))
@@ -1767,6 +1796,114 @@ pub const GENERATORS: &[GeneratorDef] = &[
          finder runs. Heavy on the GPU.",
         about: "Whoever an Azure Kinect sees between *Near* and *Far* as shiny liquid chrome.",
         wgsl: include_str!("generators/depth_chrome.wgsl"),
+    },
+    // The eight below are the user's picks from the look playground (2026-12-07, WebGL prototypes), with the
+    // defaults chosen there. What a prototype's Speed scaled in time is a turn the engine adds up (`turn_rate`),
+    // and a Kick that gave a share of a quarter turn each beat is Flip, a picker of how often a whole one comes.
+    GeneratorDef {
+        name: "Web",
+        params: &[("Spokes", 0.25), ("Threads", 0.25), ("Sag", 0.5), ("Tremble", 0.5), ("Pulse", 1.0), ("Spin", 0.5), ("Colour", 0.0)],
+        look: "A spider's web of thin glowing white lines on black, filling the frame from its middle: straight spokes and \
+         one thread spiralling out across them, brightest as small stars where thread and spoke meet, mostly black between. \
+         The thread creeps inwards; every two beats a ring of light runs out from the middle. Spokes 5 (0) to 30; Threads \
+         how close the thread's turns lie; Sag how far it hangs towards the middle between two spokes (0 round arcs); \
+         Tremble how far the beat shakes it (0 none); Pulse how much the ring of light outshines the rest (0 an even web); \
+         Spin 0.5 still, below it turning one way, above it the other; Colour 0 white, above it neon colours from the \
+         middle out, the value turning the hue.",
+        about: "A spider's web, lit where thread meets spoke; a ring of light runs out with the beat. *Spokes*, *Sag*.",
+        wgsl: include_str!("generators/web.wgsl"),
+    },
+    GeneratorDef {
+        name: "Chords",
+        params: &[("Lines", 0.5), ("Table", 0.5), ("Drift", 1.0), ("Kick", 0.5), ("Pulse", 0.75), ("Colour", 0.0)],
+        look: "Thin white straight lines on black inside one big circle in the middle of the frame, each joining a point \
+         on the circle to the point a fixed number of times as far round (a times table on a circle), so curves with \
+         one or more lobes burn out white where the lines pile up; black outside the circle. The whole figure turns \
+         slowly and once a bar a light goes round the ring. Lines 20 (0) to 120; Table which table, 2 (0, one lobe) to \
+         8 (seven lobes), in between the figure folding from one to the next; Drift how fast the table counts on by \
+         itself (0 still); Kick how far the circle swells on the beat (0 none); Pulse how much the passing light \
+         outshines the rest (0 even); Colour 0 white, above it neon colours round the ring, the value turning the hue. \
+         Heavy on the GPU.",
+        about: "Straight lines across a circle that pile up into curves. *Table* picks the figure, *Drift* lets it fold on.",
+        wgsl: include_str!("generators/chords.wgsl"),
+    },
+    GeneratorDef {
+        name: "Facet tunnel",
+        params: &[("Sides", 0.5), ("Height", 0.5), ("Jitter", 0.0), ("Edges", 0.0), ("Speed", 0.5), ("Pulse", 0.75), ("Colour", 0.0)],
+        look: "A flight down a round tunnel whose wall is flat triangles, each one flat shade of grey from black to white \
+         by how it faces a lamp wandering round, hard edges between them, a black hole in the middle. Every two beats a \
+         band of light runs out along the wall. Sides 6 (0) to 24 triangles' cells round; Height how rough the wall is \
+         (0 smooth and evenly lit); Jitter 0 an even grid, 1 corners pushed about into uneven triangles; Edges 0 lit \
+         faces, 0.5 faces with white outlines, 1 outlines alone on black; Speed slow (0) to fast; Pulse how much the \
+         band of light outshines the rest (0 even); Colour 0 white, above it neon colours down the tunnel, the value \
+         turning the hue.",
+        about: "A flight down a tunnel of flat, hard-lit triangles. *Edges* turns the faces into a wireframe.",
+        wgsl: include_str!("generators/facet_tunnel.wgsl"),
+    },
+    GeneratorDef {
+        name: "Columns",
+        params: &[("Zoom", 0.5), ("Height", 0.5), ("Ripple", 1.0), ("Turn", 0.0), ("Tilt", 0.5), ("Colour", 0.0)],
+        look: "A floor of square columns side by side seen from above at an angle, filling the frame: white tops with a \
+         thin dark rim, one pair of sides grey, the other nearly black, low columns dimmer, fading into black far away. \
+         The heights rise and fall as rings running out from the middle, a full swing every two beats. Zoom near, few \
+         big columns (0) to far, many small (1); Height how tall they get; Ripple 0 every column swinging slowly by \
+         itself, 1 all of them in the rings; Turn how fast the camera goes round the middle (0 still); Tilt the camera \
+         low, looking along the tops (0), to high, looking down on them (1); Colour 0 white, above it neon colours by \
+         height, the value turning the hue.",
+        about: "A floor of square columns whose heights ripple out from the middle with the beat. *Ripple*, *Tilt*.",
+        wgsl: include_str!("generators/columns.wgsl"),
+    },
+    GeneratorDef {
+        name: "Tumblers",
+        params: &[("Cells", 0.0), ("Ripple", 0.5), ("Speed", 1.0), ("Flip", 0.5), ("Size", 0.5), ("Colour", 0.0)],
+        look: "A flat wall of cubes on a square grid on black, seen straight on without perspective, all tumbling about \
+         two axes at once: under one hard light each face is white, grey or black, so the wall is a pattern of hard \
+         shapes that keeps changing. Cells 3 (0) to 17 rows of cubes; Ripple how much later the cubes further from \
+         the middle flip, so a flip runs outwards (0 all at once); Speed how fast they tumble by themselves (0 still); \
+         Flip how often they all snap a quarter turn on (never, every bar, 2 beats or beat); Size small cubes far \
+         apart (0) to big (1); Colour 0 white, above it neon colours in rings from the middle, the value turning the hue.",
+        about: "A wall of tumbling cubes under one hard light. *Flip* snaps them a quarter turn on the beat, *Ripple* \
+         sends it outwards.",
+        wgsl: include_str!("generators/tumblers.wgsl"),
+    },
+    GeneratorDef {
+        name: "Louvres",
+        params: &[("Slats", 0.25), ("Panels", 0.5), ("Phase", 0.5), ("Speed", 0.5), ("Flip", 1.0), ("Colour", 0.0)],
+        look: "A wall of horizontal slats like window blinds, in panels side by side with thin black gaps, seen straight \
+         on: each slat turns on its long axis, white face on, darkening as it turns away, a thin line edge on with black \
+         above and below, so bright and dark bands run over the wall. Slats 4 (0) to 32 rows; Panels 1 (0) to 10 across; \
+         Phase how far each row and panel is turned on from the last (0 all alike, the wall blinking as one); Speed how \
+         fast they turn by themselves (0 still); Flip how often they all snap a quarter turn on (never, every bar, \
+         2 beats or beat); Colour 0 white, above it a neon colour per panel, the value turning the hue.",
+        about: "A wall of turning slats, like blinds opening and closing in waves. *Phase* sets the wave, *Flip* snaps \
+         them on the beat.",
+        wgsl: include_str!("generators/louvres.wgsl"),
+    },
+    GeneratorDef {
+        name: "Twisted bars",
+        params: &[("Bars", 0.25), ("Twist", 0.25), ("Phase", 0.5), ("Speed", 0.5), ("Flip", 0.5), ("Width", 0.5), ("Colour", 0.0)],
+        look: "Upright square bars side by side on black, seen straight on, each twisted along its length like a barley \
+         sugar stick: under one hard light from the side its faces are white, grey and black stripes winding up the bar, \
+         climbing as the bars turn. Bars 3 (0) to 19; Twist none, plain bars blinking as they turn (0), to tightly \
+         wound (1); Phase how far each bar is turned on from the last (0 all alike); Speed how fast they turn by \
+         themselves (0 still); Flip how often they all snap a quarter turn on (never, every bar, 2 beats or beat); \
+         Width thin bars with black between (0) to bars that touch (1); Colour 0 white, above it a neon colour per bar, \
+         the value turning the hue.",
+        about: "Square bars twisted like barley sugar, their faces winding up as hard stripes. *Twist*, *Flip*.",
+        wgsl: include_str!("generators/twisted_bars.wgsl"),
+    },
+    GeneratorDef {
+        name: "Chains",
+        params: &[("Zoom", 0.5), ("Twist", 0.5), ("Speed", 0.75), ("Step", 0.5), ("Sway", 0.5), ("Spikes", 0.75), ("Colour", 0.0)],
+        look: "Steel chains hanging side by side from top to bottom on black, round links with a thorn out of each side, \
+         under one hard light: lit parts white with small hot glints, the rest black. Every other chain runs up, the \
+         others down. Zoom close, a few big chains (0), to far, many thin ones (1); Twist how far each chain is wound \
+         about itself; Speed how fast they run; Step 0 an even run, 1 standing still and jumping on every beat; Sway \
+         how far they swing towards and away from the camera (0 none); Spikes how long the thorns are (0 plain links); \
+         Colour 0 white steel, above it a neon colour per chain, the value turning the hue.",
+        about: "Spiked steel chains running up and down under a hard light. *Step* makes them jump on the beat, \
+         *Spikes* grows the thorns.",
+        wgsl: include_str!("generators/chains.wgsl"),
     },
 ];
 

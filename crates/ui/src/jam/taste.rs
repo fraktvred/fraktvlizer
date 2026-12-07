@@ -32,7 +32,7 @@ pub(crate) fn job(effect: &str) -> Job {
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
         "Threshold" | "Pixelate" | "LED screen" | "Halftone" | "CRT" | "Venetian" | "ASCII" | "Dither" | "Film grain" | "Oil paint"
-        | "Edges" | "Dilate" | "Scanlines" | "Ridgelines" | "Ring scan" | "FM" | "Blur" | "Tilt-shift" => Job::Texture,
+        | "Edges" | "Dilate" | "Scanlines" | "Ridgelines" | "Ring scan" | "FM" | "Blur" | "Tilt-shift" | "Pin screen" => Job::Texture,
         "Bloom" | "Star flare" | "Neon" | "God rays" => Job::Glow,
         "RGB split"
         | "Slice glitch"
@@ -135,7 +135,8 @@ pub(crate) const THIN: &[&str] = &[
     "Clovers",
 ];
 
-pub(crate) const COARSE: &[&str] = &["Threshold", "Halftone", "Dither", "ASCII", "Pixelate", "Oil paint", "Edges", "Venetian"];
+pub(crate) const COARSE: &[&str] =
+    &["Threshold", "Halftone", "Dither", "ASCII", "Pixelate", "Oil paint", "Edges", "Venetian", "Pin screen"];
 
 /// Sources that already repeat a cell, and the effects that would only repeat it again.
 pub(crate) const REPEATED: &[&str] = &["Grid", "Checker", "LED wall", "Hex", "Truchet", "Drift", "Gears", "Clovers"];

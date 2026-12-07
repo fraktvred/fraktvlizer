@@ -236,6 +236,8 @@ impl EffectDef {
             ("Inverted tiles", 4) => {
                 Steps::names(&["Every 4 beats", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
             }
+            // 24 + floor(p * 96) pins across
+            ("Pin screen", 0) => Steps::floor(96.0, 24.0, 1.0),
             // 2 + floor(p * 30)
             ("Venetian", 0) => Steps::floor(30.0, 2.0, 1.0),
             // p >= 0.5
@@ -1416,6 +1418,21 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "Inverts tiles of a grid, flickering on the beat. *Checker* makes it a strict checkerboard, *Keep colour* \
                 flips only brightness.",
         wgsl: include_str!("effects/inverted_tiles.wgsl"),
+    },
+    // Pin screen: the user's pick from the look playground (2026-12-07, a WebGL prototype), with the defaults chosen there
+    EffectDef {
+        name: "Pin screen",
+        params: &[("Pins", 0.5), ("Depth", 0.5), ("Tilt", 0.0), ("Sway", 0.0), ("Kick", 0.0)],
+        look: "The picture as a pin screen, the toy of sliding pins: a grid of square pins, each in the picture's colour \
+                there and as high as it is bright, seen from above, so bright parts stand up as blocks with darker \
+                sides and lean outwards towards the frame's edges, hiding what is behind them. Black stays flat. Pins \
+                24 (0) to 120 across; Depth how high the brightest pins stand; Tilt 0 seen straight down, up to 1 from \
+                low at the front, the relief as a landscape with black beyond its far edge; Sway how far the camera \
+                swings from side to side (0 none; shows only with Tilt); Kick how much higher the pins jump on the \
+                beat (0 none). Heavy on the GPU with Tilt and Depth up.",
+        about: "The picture pressed into a screen of pins, bright parts standing up as blocks. *Tilt* looks across \
+                the relief.",
+        wgsl: include_str!("effects/pin_screen.wgsl"),
     },
 ];
 

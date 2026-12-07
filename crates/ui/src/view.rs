@@ -109,6 +109,7 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
         &[
             "Corridor",
             "Crystal dive",
+            "Facet tunnel",
             "Gyroid dive",
             "Helix dive",
             "Lattice dive",
@@ -126,9 +127,9 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     ),
     ("Flow", WGSL, &["Aurora", "Caustics", "Cells", "Clouds", "Metaballs", "Noise flow", "Plasma", "Ridges", "Strudel"]),
     // single raymarched things in a void, or a field of them
-    ("Objects", Color32::from_rgb(0xb0, 0xc4, 0xde), &["Blob", "Cubes", "Knot"]),
+    ("Objects", Color32::from_rgb(0xb0, 0xc4, 0xde), &["Blob", "Chains", "Cubes", "Knot", "Louvres", "Tumblers", "Twisted bars"]),
     // raymarched heightfields and fields of solids the camera flies over
-    ("Landscapes", Color32::from_rgb(0x7c, 0xd8, 0x9a), &["Mountains", "Spikes", "Waves"]),
+    ("Landscapes", Color32::from_rgb(0x7c, 0xd8, 0x9a), &["Columns", "Mountains", "Spikes", "Waves"]),
     (
         "Fractals",
         Color32::from_rgb(0xc8, 0x8a, 0xe8),
@@ -162,6 +163,7 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
         OP,
         &[
             "Beads",
+            "Chords",
             "Contours",
             "Field lines",
             "Net",
@@ -172,6 +174,7 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Sine waves",
             "Strings",
             "Synapse",
+            "Web",
             "Wireframe",
             "Woven",
         ],
@@ -217,6 +220,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "LED screen",
             "Neon",
             "Oil paint",
+            "Pin screen",
             "Pixel sort",
             "Pixelate",
             "RGB split",
