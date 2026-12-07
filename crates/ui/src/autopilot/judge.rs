@@ -51,7 +51,7 @@ pub fn last_night(lines: &[Line]) -> Option<Night> {
 
 /// When Autopilot's choosing last changed, in Unix milliseconds: the report's second column
 /// counts only picks after it. Set it to now in the same commit as any change to how
-/// `autopilot_plan_tile` chooses or to a number there. Last: a look turned down (Skip, ↓, Back off
+/// `autopilot_plan_tile` (its rules are `jam::pick`) chooses or to a number there. Last: a look turned down (Skip, ↓, Back off
 /// an auto pick) is never planned again that run, held tiles are no candidates, a source landed in
 /// the last 10 minutes waits while another is on offer, no candidates at all rerolls, the "safe"
 /// fallback keeps flicker out (2026-11-24, after `judge_autopilot` on 2026-11-23's night); then

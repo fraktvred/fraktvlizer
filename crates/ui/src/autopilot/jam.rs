@@ -475,147 +475,44 @@ impl App {
             return;
         }
         let live = show.layers.get(self.selected).and_then(|layer| layer.live()).map(plain).unwrap_or_else(|| self.jam_base(show));
-        let vibe = vibe_of(section);
-        // a tile held by right-click is the user's to fire, never Autopilot's
-        let unseen = |at: &usize| {
-            let look = plain(&tiles[*at].clip);
-            look != live && !self.autopilot.refused.contains(&look) && !self.jam.held.iter().any(|(held, _)| held == at)
-        };
-        // every vibe's tiles, weighed below by how the user picks in this section; a caught drop takes a Drop tile
-        let only = vibe.filter(|_| caught);
-        let mut candidates: Vec<usize> =
-            (0..tiles.len()).filter(|at| only.is_none_or(|vibe| tiles[*at].vibe == vibe)).filter(unseen).collect();
-        if candidates.is_empty() {
-            candidates = (0..tiles.len()).filter(unseen).collect();
-        }
-        // a tile not measured yet fails no check, so of eight it would often be the one that passes:
-        // the measured ones only, where there are any; on a camera or a file, whose tiles are never measured, its
-        // own tiles stay too, or Autopilot would always leave it (user, 2026-12-04: it jams those like any look)
-        let stays = |clip: &Clip| plays_media(&live) && plays_media(clip);
-        if candidates.iter().any(|at| self.autopilot_look(&tiles[*at].clip).is_some()) {
-            candidates.retain(|at| stays(&tiles[*at].clip) || self.autopilot_look(&tiles[*at].clip).is_some());
-        }
-        // a source Autopilot played lately comes back only when nothing else is on offer
+        let extras = vibe_of(section)
+            .map_or_else(Vec::new, |vibe| self.autopilot_extras(show, vibe, [self.jam.heat, self.jam.colour, self.jam.light]));
         let now = self.start.elapsed().as_secs_f64();
-        let lately = |clip: &Clip| clip.generator != live.generator && self.autopilot.played_lately(&clip.generator, now);
-        let fresh: Vec<usize> = candidates.iter().copied().filter(|at| !lately(&tiles[*at].clip)).collect();
-        let passing_over = !fresh.is_empty() && fresh.len() < candidates.len();
-        if !fresh.is_empty() {
-            candidates = fresh;
-        }
-        // the drift guard: after a run under one chain, the look moves on
-        if self.autopilot.streak >= DRIFT {
-            let moving: Vec<usize> =
-                candidates.iter().copied().filter(|at| matches!(tiles[*at].kind, Kind::Source | Kind::Effects)).collect();
-            if !moving.is_empty() {
-                candidates = moving;
-            }
-        }
-        // no kind three times in a row
-        if let [.., a, b] = self.autopilot.kinds[..]
-            && a == b
-        {
-            let other: Vec<usize> = candidates.iter().copied().filter(|at| tiles[*at].kind != a).collect();
-            if !other.is_empty() {
-                candidates = other;
-            }
-        }
-        // the candidates' further draws, where measured: unmeasured, nothing could check them
-        let extras: Vec<(usize, Variant)> = (vibe
-            .map_or_else(Vec::new, |vibe| self.autopilot_extras(show, vibe, [self.jam.heat, self.jam.colour, self.jam.light]))
-            .into_iter())
-        .filter(|(at, extra)| {
-            let look = plain(&extra.clip);
-            candidates.contains(at)
-                && look != live
-                && !self.autopilot.refused.contains(&look)
-                && !(passing_over && lately(&extra.clip))
-                && self.autopilot_look(&extra.clip).is_some()
-        })
-        .collect();
-        // each candidate with the tile it is, or would show on
-        let pool: Vec<(usize, &Variant)> =
-            candidates.iter().map(|at| (*at, &tiles[*at])).chain(extras.iter().map(|(at, extra)| (*at, extra))).collect();
-        let profile = &self.taste.profile;
-        let steers = profile.steers();
-        // the shape ranks from the first pick on, so a new user is shown the house taste
-        let shape = (!profile.off).then_some(&profile.shape);
-        let heat = self.jam.heat;
-        let score = |tile: &Variant| {
-            let features = features(&base_look, &tile.clip, Some(tile.kind), Some(tile.vibe), heat);
-            profile.steering(&features, &tile.clip)
-        };
-        let morph = show.layers.get(self.selected).is_some_and(|layer| layer.transition.kind == TransitionKind::Morph);
-        // each vibe's share of the user's hand picks in this section, split among its candidates, so the
-        // section's vibe, with its further draws, is not drawn more for having more of them
-        let lean = |tile: &Variant| match vibe.filter(|_| !caught) {
-            Some(_) => {
-                let alike = pool.iter().filter(|(_, other)| other.vibe == tile.vibe).count() as f32;
-                (profile.vibe_share(section, tile.vibe) / alike).ln()
-            }
-            None => 0.0,
-        };
-        // by place in `pool`, each with what its `Auto` line will say of it
-        let judged: Vec<(usize, f32, f32, Vec<Fail>, log::Why)> = (pool.iter().enumerate())
-            .map(|(at, (_, tile))| {
-                let score = score(tile);
-                let taste = taste_of(score);
-                let looks = live_look.zip(self.autopilot_look(&tile.clip));
-                let looks = looks.as_ref().map(|(a, b)| (a, b));
-                let fails = checks(steers.then_some(taste), &live, &tile.clip, looks, section, morph);
-                let steer = if steers { score } else { 0.0 };
-                let why = log::Why {
-                    pool: pool.len(),
-                    steer,
-                    shape: ranked(0.0, looks, shape),
-                    lean: lean(tile),
-                    taste,
-                    fails: fails.iter().map(|fail| fail.name().to_string()).collect(),
-                    near: looks.map(|(live, tile)| [tile.light - live.light, live.print_distance(tile), tile.flicker, tile.jitter]),
-                    ..log::Why::default()
-                };
-                (at, steer + why.shape + why.lean, taste, fails, why)
-            })
-            .collect();
-        let plan_of = |at: usize, chance: f32, how: &str, passing: usize| TilePlan {
+        let held: Vec<usize> = self.jam.held.iter().map(|(held, _)| *held).collect();
+        let picked = pick(&Picking {
+            tiles: &tiles,
+            extras: &extras,
+            base: &base_look,
+            live: &live,
+            live_look,
+            look: &|clip| self.autopilot_look(clip),
+            refused: &self.autopilot.refused,
+            held: &held,
+            lately: &|source| self.autopilot.played_lately(source, now),
+            streak: self.autopilot.streak,
+            kinds: &self.autopilot.kinds,
+            stayed: self.autopilot.stayed,
+            best: self.autopilot.best.as_ref().map(|(best, ..)| *best),
+            section,
+            caught,
+            climbing,
+            morph: show.layers.get(self.selected).is_some_and(|layer| layer.transition.kind == TransitionKind::Morph),
+            profile: &self.taste.profile,
+            heat: self.jam.heat,
             seed: self.jam.seed,
-            tile: pool[at].0,
-            clip: pool[at].1.clip.clone(),
-            label: pool[at].1.label.clone(),
-            kind: pool[at].1.kind,
-            vibe: pool[at].1.vibe,
-            chance,
-            taste: judged[at].2,
-            older: false,
-            why: log::Why { how: how.into(), passing, ..judged[at].4.clone() },
-        };
-        // the best of this phrase's rounds that fails only on taste or closeness, or, after two phrases with nothing, only safely
-        let fallback = if self.autopilot.stayed >= 2 { "safe" } else { "best" };
-        for (at, score, _, fails, _) in &judged {
-            let allowed = |fail: &Fail| matches!(fail, Fail::Taste | Fail::TooClose);
-            // Flicker only fails in Chill and Breakdown, and frantic motion stays out of those too
-            let calm = matches!(section, Section::Chill | Section::Breakdown);
-            let safe = |fail: &Fail| {
-                !matches!(fail, Fail::LightJump | Fail::Dark | Fail::Morph | Fail::Flicker) && !(calm && *fail == Fail::Jitter)
-            };
-            let ok = if self.autopilot.stayed >= 2 { fails.iter().all(safe) } else { fails.iter().all(allowed) };
-            if ok && self.autopilot.best.as_ref().is_none_or(|(best, ..)| score > best) {
-                self.autopilot.best = Some((*score, plan_of(*at, 1.0, fallback, 0), fails.clone()));
-            }
+            at,
+        });
+        if picked.best.is_some() {
+            self.autopilot.best = picked.best;
         }
-        // out of black anything lit will do: taste, closeness and the jump in light don't count
-        let passes = |fails: &[Fail]| fails.iter().all(|fail| climbing && matches!(fail, Fail::Taste | Fail::TooClose | Fail::LightJump));
-        let passing: Vec<&(usize, f32, f32, Vec<Fail>, log::Why)> = judged.iter().filter(|(_, _, _, fails, _)| passes(fails)).collect();
-        let planned = if !passing.is_empty() {
-            let mut rng = Rng(self.jam.seed.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ (at.to_bits() | 1));
-            // with Steer off the scores are the vibes' leans alone, so the draw follows the user's habit
-            let chances = soft(&passing.iter().map(|(_, score, ..)| *score).collect::<Vec<_>>());
-            let picked = draw(&chances, rng.next());
-            Some(plan_of(passing[picked].0, chances[picked], "drawn", passing.len()))
+        // the further draws that were candidates: one planned shows on its tile
+        let extras: Vec<(usize, Variant)> =
+            extras.into_iter().enumerate().filter(|(place, _)| picked.extras.contains(place)).map(|(_, extra)| extra).collect();
+        let planned = if picked.drawn.is_some() {
+            picked.drawn
         // nothing on offer at all (every tile skipped, held or the live look) rerolls too, within the phrase's limit
-        } else if (self.autopilot.rerolls < REROLLS || (climbing && !judged.is_empty())) && !caught && !self.autopilot_hands_on() {
-            let failed: Vec<(usize, Vec<String>)> = judged.iter().map(|(at, _, _, _, why)| (pool[*at].0, why.fails.clone())).collect();
-            return self.autopilot_reroll(show, section, failed);
+        } else if (self.autopilot.rerolls < REROLLS || (climbing && !picked.failed.is_empty())) && !caught && !self.autopilot_hands_on() {
+            return self.autopilot_reroll(show, section, picked.failed);
         } else {
             self.autopilot.best.take().map(|(_, mut plan, _)| {
                 plan.older = plan.seed != self.jam.seed;
@@ -735,9 +632,294 @@ impl App {
     }
 }
 
+/// What the choice of a Jam tile goes by (`pick`), as Classic's `Choosing` is for a column: all read,
+/// nothing of `App`, so a rule is tried on made-up tiles.
+pub(super) struct Picking<'a> {
+    /// The round's tiles as shown.
+    pub tiles: &'a [Variant],
+    /// The section's further draws, each with its tile (`autopilot_extras`), measured or not.
+    pub extras: &'a [(usize, Variant)],
+    /// The look Jam works from, which a tile's features are told against.
+    pub base: &'a Clip,
+    /// What the layer plays, `plain`, and its measured look.
+    pub live: &'a Clip,
+    pub live_look: Option<Look>,
+    /// A look's measures, where the looks thread has them.
+    pub look: &'a dyn Fn(&Clip) -> Option<Look>,
+    /// Looks turned down this run (`Autopilot::refused`) and the tiles held by right-click.
+    pub refused: &'a [Clip],
+    pub held: &'a [usize],
+    /// Whether Autopilot landed this source lately (`Autopilot::played_lately`).
+    pub lately: &'a dyn Fn(&str) -> bool,
+    /// `Autopilot::streak`, `kinds` and `stayed`.
+    pub streak: u32,
+    pub kinds: &'a [Kind],
+    pub stayed: u32,
+    /// The score of the phrase's best so far, which a new best must beat.
+    pub best: Option<f32>,
+    pub section: Section,
+    /// A caught drop: Drop tiles only.
+    pub caught: bool,
+    /// Out of a near-black look.
+    pub climbing: bool,
+    /// The layer's transition is a Morph.
+    pub morph: bool,
+    pub profile: &'a crate::jam::profile::Profile,
+    pub heat: f32,
+    /// The round's seed and the beat the tile is to land on, which the draw is seeded from.
+    pub seed: u64,
+    pub at: f64,
+}
+
+/// What `pick` found.
+pub(super) struct Picked {
+    /// The tile drawn among those that pass every check; None when none does.
+    pub drawn: Option<TilePlan>,
+    /// A candidate better than the phrase's best so far, with its failed checks.
+    pub best: Option<(f32, TilePlan, Vec<Fail>)>,
+    /// Every candidate's tile with the checks it failed, for a Reroll's line. Empty: nothing on offer.
+    pub failed: Vec<(usize, Vec<String>)>,
+    /// The places in `Picking::extras` of the further draws that were candidates.
+    pub extras: Vec<usize>,
+}
+
+/// The tile to plan among `p`'s (section 5): who is a candidate, how each ranks and what it fails, the
+/// soft draw among those that pass, and the best of the rest for the phrase's fallback.
+pub(super) fn pick(p: &Picking) -> Picked {
+    let (tiles, live, section, caught, climbing) = (p.tiles, p.live, p.section, p.caught, p.climbing);
+    let vibe = vibe_of(section);
+    // a tile held by right-click is the user's to fire, never Autopilot's
+    let unseen = |at: &usize| {
+        let look = plain(&tiles[*at].clip);
+        look != *live && !p.refused.contains(&look) && !p.held.contains(at)
+    };
+    // every vibe's tiles, weighed below by how the user picks in this section; a caught drop takes a Drop tile
+    let only = vibe.filter(|_| caught);
+    let mut candidates: Vec<usize> = (0..tiles.len()).filter(|at| only.is_none_or(|vibe| tiles[*at].vibe == vibe)).filter(unseen).collect();
+    if candidates.is_empty() {
+        candidates = (0..tiles.len()).filter(unseen).collect();
+    }
+    // a tile not measured yet fails no check, so of eight it would often be the one that passes:
+    // the measured ones only, where there are any; on a camera or a file, whose tiles are never measured, its
+    // own tiles stay too, or Autopilot would always leave it (user, 2026-12-04: it jams those like any look)
+    let stays = |clip: &Clip| plays_media(live) && plays_media(clip);
+    if candidates.iter().any(|at| (p.look)(&tiles[*at].clip).is_some()) {
+        candidates.retain(|at| stays(&tiles[*at].clip) || (p.look)(&tiles[*at].clip).is_some());
+    }
+    // a source Autopilot played lately comes back only when nothing else is on offer
+    let lately = |clip: &Clip| clip.generator != live.generator && (p.lately)(&clip.generator);
+    let fresh: Vec<usize> = candidates.iter().copied().filter(|at| !lately(&tiles[*at].clip)).collect();
+    let passing_over = !fresh.is_empty() && fresh.len() < candidates.len();
+    if !fresh.is_empty() {
+        candidates = fresh;
+    }
+    // the drift guard: after a run under one chain, the look moves on
+    if p.streak >= DRIFT {
+        let moving: Vec<usize> = candidates.iter().copied().filter(|at| matches!(tiles[*at].kind, Kind::Source | Kind::Effects)).collect();
+        if !moving.is_empty() {
+            candidates = moving;
+        }
+    }
+    // no kind three times in a row
+    if let [.., a, b] = p.kinds[..]
+        && a == b
+    {
+        let other: Vec<usize> = candidates.iter().copied().filter(|at| tiles[*at].kind != a).collect();
+        if !other.is_empty() {
+            candidates = other;
+        }
+    }
+    // the candidates' further draws, where measured: unmeasured, nothing could check them
+    let extras: Vec<usize> = (0..p.extras.len())
+        .filter(|place| {
+            let (at, extra) = &p.extras[*place];
+            let look = plain(&extra.clip);
+            candidates.contains(at)
+                && look != *live
+                && !p.refused.contains(&look)
+                && !(passing_over && lately(&extra.clip))
+                && (p.look)(&extra.clip).is_some()
+        })
+        .collect();
+    // each candidate with the tile it is, or would show on
+    let pool: Vec<(usize, &Variant)> = candidates
+        .iter()
+        .map(|at| (*at, &tiles[*at]))
+        .chain(extras.iter().map(|place| (p.extras[*place].0, &p.extras[*place].1)))
+        .collect();
+    let profile = p.profile;
+    let steers = profile.steers();
+    // the shape ranks from the first pick on, so a new user is shown the house taste
+    let shape = (!profile.off).then_some(&profile.shape);
+    let score = |tile: &Variant| {
+        let features = features(p.base, &tile.clip, Some(tile.kind), Some(tile.vibe), p.heat);
+        profile.steering(&features, &tile.clip)
+    };
+    // each vibe's share of the user's hand picks in this section, split among its candidates, so the
+    // section's vibe, with its further draws, is not drawn more for having more of them
+    let lean = |tile: &Variant| match vibe.filter(|_| !caught) {
+        Some(_) => {
+            let alike = pool.iter().filter(|(_, other)| other.vibe == tile.vibe).count() as f32;
+            (profile.vibe_share(section, tile.vibe) / alike).ln()
+        }
+        None => 0.0,
+    };
+    // by place in `pool`, each with what its `Auto` line will say of it
+    let judged: Vec<(usize, f32, f32, Vec<Fail>, log::Why)> = (pool.iter().enumerate())
+        .map(|(at, (_, tile))| {
+            let score = score(tile);
+            let taste = taste_of(score);
+            let looks = p.live_look.zip((p.look)(&tile.clip));
+            let looks = looks.as_ref().map(|(a, b)| (a, b));
+            let fails = checks(steers.then_some(taste), live, &tile.clip, looks, section, p.morph);
+            let steer = if steers { score } else { 0.0 };
+            let why = log::Why {
+                pool: pool.len(),
+                steer,
+                shape: ranked(0.0, looks, shape),
+                lean: lean(tile),
+                taste,
+                fails: fails.iter().map(|fail| fail.name().to_string()).collect(),
+                near: looks.map(|(live, tile)| [tile.light - live.light, live.print_distance(tile), tile.flicker, tile.jitter]),
+                ..log::Why::default()
+            };
+            (at, steer + why.shape + why.lean, taste, fails, why)
+        })
+        .collect();
+    let plan_of = |at: usize, chance: f32, how: &str, passing: usize| TilePlan {
+        seed: p.seed,
+        tile: pool[at].0,
+        clip: pool[at].1.clip.clone(),
+        label: pool[at].1.label.clone(),
+        kind: pool[at].1.kind,
+        vibe: pool[at].1.vibe,
+        chance,
+        taste: judged[at].2,
+        older: false,
+        why: log::Why { how: how.into(), passing, ..judged[at].4.clone() },
+    };
+    // the best of this phrase's rounds that fails only on taste or closeness, or, after two phrases with nothing, only safely
+    let fallback = if p.stayed >= 2 { "safe" } else { "best" };
+    let mut best: Option<(f32, TilePlan, Vec<Fail>)> = None;
+    for (at, score, _, fails, _) in &judged {
+        let allowed = |fail: &Fail| matches!(fail, Fail::Taste | Fail::TooClose);
+        // Flicker only fails in Chill and Breakdown, and frantic motion stays out of those too
+        let calm = matches!(section, Section::Chill | Section::Breakdown);
+        let safe =
+            |fail: &Fail| !matches!(fail, Fail::LightJump | Fail::Dark | Fail::Morph | Fail::Flicker) && !(calm && *fail == Fail::Jitter);
+        let ok = if p.stayed >= 2 { fails.iter().all(safe) } else { fails.iter().all(allowed) };
+        if ok && best.as_ref().map(|(best, ..)| *best).or(p.best).is_none_or(|best| *score > best) {
+            best = Some((*score, plan_of(*at, 1.0, fallback, 0), fails.clone()));
+        }
+    }
+    // out of black anything lit will do: taste, closeness and the jump in light don't count
+    let passes = |fails: &[Fail]| fails.iter().all(|fail| climbing && matches!(fail, Fail::Taste | Fail::TooClose | Fail::LightJump));
+    let passing: Vec<&(usize, f32, f32, Vec<Fail>, log::Why)> = judged.iter().filter(|(_, _, _, fails, _)| passes(fails)).collect();
+    let drawn = (!passing.is_empty()).then(|| {
+        let mut rng = Rng(p.seed.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ (p.at.to_bits() | 1));
+        // with Steer off the scores are the vibes' leans alone, so the draw follows the user's habit
+        let chances = soft(&passing.iter().map(|(_, score, ..)| *score).collect::<Vec<_>>());
+        let picked = draw(&chances, rng.next());
+        plan_of(passing[picked].0, chances[picked], "drawn", passing.len())
+    });
+    let failed = judged.iter().map(|(at, _, _, _, why)| (pool[*at].0, why.fails.clone())).collect();
+    Picked { drawn, best, failed, extras }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A round's eight tiles round a Tunnel, and the Tunnel as what plays.
+    fn round(seed: u64) -> (Vec<Variant>, Clip) {
+        let live = Clip::new("Tunnel");
+        (crate::jam::variants(&live, seed, 0.6, 0.3, 0.0, [false; 4], None), plain(&live))
+    }
+
+    /// A choice among `tiles` with nothing measured, held, refused or played, in a Chill, by a
+    /// profile that knows nothing: every tile but one showing the live look is a candidate and passes.
+    fn picking<'a>(tiles: &'a [Variant], live: &'a Clip, profile: &'a crate::jam::profile::Profile) -> Picking<'a> {
+        Picking {
+            tiles,
+            extras: &[],
+            base: live,
+            live,
+            live_look: None,
+            look: &|_| None,
+            refused: &[],
+            held: &[],
+            lately: &|_| false,
+            streak: 0,
+            kinds: &[],
+            stayed: 0,
+            best: None,
+            section: Section::Chill,
+            caught: false,
+            climbing: false,
+            morph: false,
+            profile,
+            heat: 0.6,
+            seed: 7,
+            at: 32.0,
+        }
+    }
+
+    /// What `pick` draws on each of 40 beats, so a rule is seen whatever the draw.
+    fn drawn<'a>(p: &Picking<'a>) -> Vec<TilePlan> {
+        (0..40).map(|bar| pick(&Picking { at: 4.0 * f64::from(bar), ..*p }).drawn.expect("a tile that passes")).collect()
+    }
+
+    #[test]
+    fn a_held_or_refused_tile_is_never_picked_and_with_none_left_nothing_is() {
+        let ((tiles, live), profile) = (round(3), Default::default());
+        let all = picking(&tiles, &live, &profile);
+        let tiles_drawn: std::collections::HashSet<usize> = drawn(&all).iter().map(|plan| plan.tile).collect();
+        assert!(tiles_drawn.len() > 3, "the soft draw reaches several tiles: {tiles_drawn:?}");
+        let held = [0, 1, 2, 3, 4, 5];
+        let refused = [plain(&tiles[6].clip)];
+        let one = Picking { held: &held, refused: &refused, ..all };
+        assert!(drawn(&one).iter().all(|plan| plan.tile == 7 && plan.why.how == "drawn" && plan.why.pool == 1));
+        let none = pick(&Picking { held: &[0, 1, 2, 3, 4, 5, 7], ..one });
+        assert!(none.drawn.is_none() && none.best.is_none() && none.failed.is_empty(), "nothing on offer: the caller rerolls");
+    }
+
+    #[test]
+    fn a_caught_drop_takes_a_drop_tile_and_the_guards_move_the_look_on() {
+        let ((tiles, live), profile) = (round(3), Default::default());
+        let all = picking(&tiles, &live, &profile);
+        let caught = Picking { section: Section::Drop, caught: true, ..all };
+        assert!(drawn(&caught).iter().all(|plan| plan.vibe == Vibe::Drop));
+        let drifted = Picking { streak: DRIFT, ..all };
+        assert!(drawn(&drifted).iter().all(|plan| matches!(plan.kind, Kind::Source | Kind::Effects)), "after a run under one chain");
+        let twice = [Kind::Source, Kind::Source];
+        assert!(drawn(&Picking { kinds: &twice, ..all }).iter().all(|plan| plan.kind != Kind::Source), "no kind three times in a row");
+    }
+
+    #[test]
+    fn a_source_played_lately_and_an_unmeasured_tile_wait_while_others_are_on_offer() {
+        let ((tiles, live), profile) = (round(3), Default::default());
+        let all = picking(&tiles, &live, &profile);
+        let other = tiles.iter().find(|tile| tile.clip.generator != live.generator).expect("a Source tile").clip.generator.clone();
+        let lately = |source: &str| source == other;
+        assert!(drawn(&Picking { lately: &lately, ..all }).iter().all(|plan| plan.clip.generator != other));
+        // only what Autopilot itself played counts, and never the source that plays
+        let live_lately = |source: &str| source == live.generator;
+        assert!(drawn(&Picking { lately: &live_lately, ..all }).iter().any(|plan| plan.clip.generator == live.generator));
+        let measured = tiles[5].clip.clone();
+        let look = |clip: &Clip| (*clip == measured).then(|| Look { light: 0.4, ..Look::default() });
+        let judged = pick(&Picking { look: &look, ..all }).failed;
+        assert_eq!(judged.iter().map(|(tile, _)| *tile).collect::<Vec<_>>(), [5], "where one is measured, only the measured are judged");
+    }
+
+    #[test]
+    fn a_new_best_must_beat_the_phrases_best_so_far() {
+        let ((tiles, live), profile) = (round(3), Default::default());
+        let all = picking(&tiles, &live, &profile);
+        let (_, plan, fails) = pick(&all).best.expect("a tile that fails nothing is the best so far");
+        assert!(plan.why.how == "best" && fails.is_empty());
+        assert_eq!(pick(&Picking { stayed: 2, ..all }).best.unwrap().1.why.how, "safe", "after two phrases with nothing");
+        assert!(pick(&Picking { best: Some(f32::MAX), ..all }).best.is_none());
+    }
 
     #[test]
     fn only_a_tile_the_profile_dislikes_fails_taste() {
