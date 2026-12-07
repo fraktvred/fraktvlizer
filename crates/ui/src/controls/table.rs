@@ -88,14 +88,14 @@ impl App {
             .filter(|mapping| mapping.source.as_ref() == Some(&event.source))
             // a stepped input ("Acts as" Trigger or Steps) sends only when it reaches another step
             .filter(|mapping| mapping.steps.is_none() || before.is_none_or(|before| mapping.value(before) != mapping.value(event.value)))
-            // a toggle flips only when the value crosses half, so a knob moving above half is one press
+            // a toggle flips only when the value crosses half, so a knob moving above half is one press; not the
+            // strobe's, which tells a tap from a hold by its release and takes its own edges (`strobe_pressed`)
             .filter(|mapping| {
                 !matches!(
                     mapping.target,
                     Target::Bypass(_)
                         | Target::Solo(_)
                         | Target::BlackoutToggle
-                        | Target::StrobeToggle
                         | Target::FrameRate(_)
                         | Target::SpeedDouble
                         | Target::SpeedHalf

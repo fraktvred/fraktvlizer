@@ -276,3 +276,24 @@ fn a_mapped_colour_channel_moves_that_colour() {
     assert_eq!(text.shown(&mut show), None, "no text on that clip");
     assert_eq!((own.layer(), own.column(), background.layer()), (Some(0), Some(0), None));
 }
+
+/// The strobe's key or pad through the mappings, as a press really arrives: a tap switches it on, the
+/// next off again, and held past `STROBE_HELD` it strobes only while held.
+#[test]
+fn a_mapped_strobe_pad_taps_on_and_off_and_strobes_while_held() {
+    let mut app = crate::test_app(crate::Workspace::Perform);
+    let pad = Source::Note { channel: 10, number: 37 };
+    app.mappings = vec![Mapping::new(Some(pad.clone()), Target::StrobeToggle)];
+    let mut show = Show::demo();
+    let mut press = |app: &mut App, value: f32| {
+        app.control(Event::new(pad.clone(), value), &mut show);
+        show.master.strobe
+    };
+    assert!(press(&mut app, 1.0), "a tap switches it on");
+    assert!(press(&mut app, 0.0), "and it stays on when let go");
+    assert!(!press(&mut app, 1.0), "the next tap switches it off");
+    assert!(!press(&mut app, 0.0));
+    assert!(press(&mut app, 1.0));
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    assert!(!press(&mut app, 0.0), "held: off as it is let go");
+}
