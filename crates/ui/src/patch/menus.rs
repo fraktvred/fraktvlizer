@@ -277,7 +277,7 @@ impl App {
                     "",
                     "Move a knob or press a key: the node’s first parameter follows it and shows in Perform.",
                 ) {
-                    self.map_node = Some(id);
+                    self.map_node = Some((id, 0));
                 }
             } else {
                 menu::disabled(ui, "Map to control…", "", "This node has no parameters to map.");

@@ -583,8 +583,8 @@ impl App {
                 Owner::Layer(id) => target.at(now.layers.iter().position(|now| *now == id)?),
                 Owner::Group(id) => target.at(now.groups.iter().position(|now| *now == id)?),
                 Owner::Column(id) => target.at_column(now.columns.iter().position(|now| *now == id)?),
-                // `follow_objects` brings these back
-                Owner::Object(_) | Owner::Child(_) => return None,
+                // `follow_objects` and `follow_patch_values` bring these back
+                Owner::Object(_) | Owner::Child(_) | Owner::PatchValue { .. } => return None,
             })
         });
     }

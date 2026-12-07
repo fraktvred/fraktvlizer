@@ -479,8 +479,8 @@ impl App {
             let changed = graph::dice(patch, &[id], &mut self.rng);
             self.say(Ok(format!("Dice changed {changed} values. ⌘Z undoes.")));
         }
-        if let Some((node, port)) = map {
-            self.map_patch_param(show, node, port);
+        if map.is_some() {
+            self.map_node = map;
         }
         let Some(patch) = patch_at(show, self.patch_at) else { return };
         match ramp_act {

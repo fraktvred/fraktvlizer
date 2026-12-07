@@ -62,6 +62,70 @@ pub fn patch_at(show: &mut Show, (layer, column): (usize, usize)) -> Option<&mut
 }
 
 /// Every patch clip of the show as (layer, column), with a name for a list.
+/// A value a patch shows in Perform as mappings follow it: its node and its name there, None for the snapshots'
+/// Blend; beside it the port it is (`BLEND` for the Blend).
+type Shown = (Option<(u32, String)>, u32);
+
+/// The node and port that stand for the snapshots' Blend where a value is named by numbers (`controls::Owner`).
+const BLEND: u32 = u32::MAX;
+
+/// What `Patch::exposed` lists, in its order, which is the order a mapping's index counts.
+fn shown_values(patch: &Patch) -> Vec<Shown> {
+    let mut shown: Vec<Shown> = patch
+        .nodes
+        .iter()
+        .flat_map(|node| {
+            let names = node.params();
+            (node.ports.iter().zip(names).enumerate())
+                .filter(|(_, (port, _))| port.exposed)
+                .map(|(index, (_, (name, _)))| (Some((node.id, name)), index as u32))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if patch.snapshots.as_ref().is_some_and(|snapshots| snapshots.blend.exposed) {
+        shown.push((None, BLEND));
+    }
+    shown
+}
+
+/// A patch clip's layer and column ids, its place, and its shown values.
+type ClipValues = ((u32, u32), (usize, usize), Vec<Shown>);
+
+/// Every patch clip's shown values, with its layer and column ids and its place.
+fn patch_values(show: &Show) -> Vec<ClipValues> {
+    let ids = crate::structure::Ids::of(show);
+    let mut found = Vec::new();
+    for (l, layer) in show.layers.iter().enumerate() {
+        for (c, clip) in layer.clips.iter().enumerate() {
+            if let Some(patch) = clip.as_ref().and_then(|clip| clip.patch.as_ref()) {
+                found.push(((layer.id, ids.columns.get(c).copied().unwrap_or(0)), (l, c), shown_values(patch)));
+            }
+        }
+    }
+    found
+}
+
+/// A patch clip's layer id and column, its shown ports (node, port) and whether its Blend is shown.
+type Exposure = (u32, usize, Vec<(u32, usize)>, bool);
+
+/// Which ports of which patch clip are shown, by place: what `follow_patch_values` looks at first, since a
+/// frame that drags a value or fires a clip leaves it as it was.
+fn exposure(show: &Show) -> Vec<Exposure> {
+    let mut found = Vec::new();
+    for layer in &show.layers {
+        for (c, clip) in layer.clips.iter().enumerate() {
+            if let Some(patch) = clip.as_ref().and_then(|clip| clip.patch.as_ref()) {
+                let ports = (patch.nodes.iter())
+                    .flat_map(|node| node.ports.iter().enumerate().filter(|(_, port)| port.exposed).map(|(index, _)| (node.id, index)))
+                    .collect();
+                let blend = patch.snapshots.as_ref().is_some_and(|snapshots| snapshots.blend.exposed);
+                found.push((layer.id, c, ports, blend));
+            }
+        }
+    }
+    found
+}
+
 fn patches(show: &Show) -> Vec<((usize, usize), String)> {
     show.layers
         .iter()
@@ -432,6 +496,10 @@ impl App {
             self.nodes_picked.clear();
         }
         self.node_answers();
+        // before anything this frame shows or hides a value: a mapping names it by its place among those published
+        if let Some((node, port)) = self.map_node.take() {
+            self.map_patch_param(show, node, port);
+        }
         self.patch_keys(ui, show);
         crate::shell::columns(
             self,
@@ -442,9 +510,6 @@ impl App {
             |app, ui, (show, _)| app.node_inspector(ui, show),
             |app, ui, (show, patches)| app.graph(ui, show, patches),
         );
-        if let Some(node) = self.map_node.take() {
-            self.map_patch_param(show, node, 0);
-        }
         let monitored = self.monitored(show);
         let mut wanted = self.wanted.borrow_mut();
         wanted.patch = monitored;
@@ -585,23 +650,74 @@ impl App {
         picked
     }
 
-    /// Show port `port` of node `node` in Perform and start Learn for it.
+    /// Show port `port` of node `node` in Perform and start Learn for it. A value not shown yet is shown
+    /// now and learnt next frame: a mapping names a value by its place among those shown as published,
+    /// and the commit's `follow_patch_values` would read a row made now against the list before it.
     fn map_patch_param(&mut self, show: &mut Show, node: u32, port: usize) {
         let at = self.patch_at;
         let Some(patch) = patch_at(show, at) else { return };
-        if let Some(target) = patch.nodes.iter_mut().find(|n| n.id == node).and_then(|n| n.ports.get_mut(port)) {
+        let Some(target) = patch.nodes.iter_mut().find(|n| n.id == node).and_then(|n| n.ports.get_mut(port)) else { return };
+        if !target.exposed {
             target.exposed = true;
+            self.map_node = Some((node, port));
+            return;
         }
-        // its place among what the patch shows in Perform, which is how a mapping names it
-        let index = patch
-            .nodes
+        let index = shown_values(patch)
             .iter()
-            .flat_map(|n| n.ports.iter().enumerate().map(move |(i, p)| (n.id, i, p.exposed)))
-            .filter(|(_, _, exposed)| *exposed)
-            .position(|(n, i, _)| n == node && i == port);
+            .position(|(value, at_port)| value.as_ref().is_some_and(|(n, _)| *n == node) && *at_port == port as u32);
         if let Some(index) = index {
             self.map_to(crate::controls::Target::PatchParam { layer: at.0, column: at.1, index }, show);
         }
+    }
+
+    /// Keep each patch mapping on the value it moved when the values shown in Perform change (one shown or
+    /// hidden, a `uniform` line typed in, undo): a mapping names a value by its place among them, so the
+    /// places are matched by node and name between the show `before` the frame and the `show` after it,
+    /// clip by layer and column id (a column moved this frame has its mappings moved already). A mapping
+    /// whose value is no longer shown is parked until it is again.
+    /// shortcut: a Ramp stop removed renames the later stops, so a mapping on one of them goes to the stop
+    /// now of its name; an Agent answer that changes a patch's values and its mappings together has its
+    /// mappings followed too, as `follow_objects` does. Both would need ids for ports.
+    pub(crate) fn follow_patch_values(&mut self, before: &Show, show: &Show) {
+        use crate::controls::{Owner, Parked, Target};
+        let waiting = self.parked.iter().any(|parked| matches!(parked.owner, Owner::PatchValue { .. }));
+        // names cost a look at each node's definition: only when what is shown, or where, changed
+        if !waiting && exposure(before) == exposure(show) {
+            return;
+        }
+        let (old, now) = (patch_values(before), patch_values(show));
+        let rows = self.mappings.len();
+        let mut kept = Vec::with_capacity(rows);
+        for (row, mut mapping) in std::mem::take(&mut self.mappings).into_iter().enumerate() {
+            if let Target::PatchParam { layer, column, index } = mapping.target
+                && let Some((ids, _, values)) = now.iter().find(|(_, at, _)| *at == (layer, column))
+                && let Some((_, _, was)) = old.iter().find(|(had, _, _)| had == ids)
+                && let Some((value, port)) = was.get(index)
+            {
+                match values.iter().position(|(other, _)| other == value) {
+                    Some(index) => mapping.target = Target::PatchParam { layer, column, index },
+                    None => {
+                        let node = value.as_ref().map_or(BLEND, |(node, _)| *node);
+                        self.parked.push(Parked { row, mapping, owner: Owner::PatchValue { node, port: *port } });
+                        continue;
+                    }
+                }
+            }
+            kept.push(mapping);
+        }
+        if kept.len() != rows {
+            // they are row numbers
+            (self.learning, self.conflict, self.mapping_picked) = (None, None, None);
+        }
+        self.mappings = kept;
+        self.return_parked_to(|parked| {
+            let (Owner::PatchValue { node, port }, Target::PatchParam { layer, column, .. }) = (parked.owner, parked.mapping.target) else {
+                return None;
+            };
+            let (_, _, values) = now.iter().find(|(_, at, _)| *at == (layer, column))?;
+            let index = values.iter().position(|(value, at_port)| *at_port == port && value.as_ref().map_or(BLEND, |(n, _)| *n) == node)?;
+            Some(Target::PatchParam { layer, column, index })
+        });
     }
 
     /// Give the user's template `index` the name typed, unless it is empty; ends the rename.

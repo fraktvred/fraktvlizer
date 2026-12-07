@@ -89,6 +89,66 @@ fn patch_node_bypass_and_delete_joins_the_chain() {
     assert_eq!(patch(&harness).source(1, 0).map(|node| node.id), Some(2), "Plasma feeds Output again");
 }
 
+// A mapping stays on its patch value when a value before it is shown in Perform, is parked while its node is
+// deleted, and comes back to it with undo.
+#[test]
+fn a_patch_mapping_stays_on_its_value_when_others_are_shown() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    let hue = {
+        let mut shared = harness.state_mut().show.lock().unwrap();
+        let show = std::sync::Arc::make_mut(&mut shared);
+        let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
+        let hue = crate::patch::add_after(patch, Some(2), "Hue");
+        patch.nodes.iter_mut().find(|node| node.id == hue).unwrap().ports[0].exposed = true;
+        hue
+    };
+    let names = |harness: &Harness<crate::App>| -> Vec<String> { patch(harness).exposed().into_iter().map(|(name, _)| name).collect() };
+    let mapped = |harness: &Harness<crate::App>| -> Vec<usize> {
+        let index = |m: &crate::controls::Mapping| match m.target {
+            crate::controls::Target::PatchParam { layer: 0, column: 4, index } => Some(index),
+            _ => None,
+        };
+        harness.state().mappings.iter().filter_map(index).collect()
+    };
+    let at = names(&harness).iter().position(|name| name.starts_with("Hue")).unwrap();
+    let target = crate::controls::Target::PatchParam { layer: 0, column: 4, index: at };
+    harness.state_mut().mappings.push(crate::controls::Mapping::new(None, target));
+    harness.run_steps(3);
+    // Plasma comes before Hue: showing its values pushes Hue's down the list
+    harness.get_by_label("Plasma node").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Show all in Perform").click();
+    harness.run_steps(3);
+    let now = names(&harness);
+    assert!(now.len() > 1 && mapped(&harness).iter().all(|index| now[*index].starts_with("Hue")), "{now:?}, {:?}", mapped(&harness));
+    harness.get_by_label("Hue node").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(mapped(&harness).is_empty(), "parked while its value is gone");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run_steps(3);
+    assert!(patch(&harness).node(hue).is_some(), "undo brings Hue back");
+    let now = names(&harness);
+    assert_eq!(mapped(&harness).iter().map(|index| now[*index].starts_with("Hue")).collect::<Vec<_>>(), [true], "back with undo");
+}
+
+// Map to control… on a value not shown yet shows it, then learns it a frame later, named by its place.
+#[test]
+fn a_patch_value_mapped_from_its_node_learns_that_value() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    harness.run_steps(2);
+    harness.get_by_label("Plasma node").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Map to control…").click();
+    harness.run_steps(4);
+    let learning = harness.state().learning.expect("learning");
+    let crate::controls::Target::PatchParam { layer: 0, column: 4, index } = harness.state().mappings[learning].target else {
+        panic!("a patch value");
+    };
+    assert!(patch(&harness).exposed()[index].0.starts_with("Plasma"));
+}
+
 // Save as template asks the name beside the picker; ↵ keeps the name typed, and Your templates deletes it.
 #[test]
 fn a_template_is_named_as_it_is_saved_and_deleted_from_the_picker() {

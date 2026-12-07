@@ -462,8 +462,9 @@ struct App {
     /// The strobe's key or pad held down: since when (the app's clock) and whether that press turned it on
     /// (`App::strobe_pressed`).
     strobe_press: Option<(f64, bool)>,
-    /// A node whose menu asked Map to control…, handled after the frame's drawing.
-    map_node: Option<u32>,
+    /// A patch value (node, port) Map to control… was asked for, learnt at the next frame's start
+    /// (`App::map_patch_param`).
+    map_node: Option<(u32, usize)>,
     /// What Learn found that another row already uses, until the user answers.
     conflict: Option<controls::Conflict>,
     /// Mappings whose layer or group was deleted, until undo or the Agent brings it back.
