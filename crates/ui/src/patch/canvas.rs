@@ -204,15 +204,18 @@ impl App {
             });
         }
         if let Some(problem) = &problem {
-            let rows = self.faults_by_node(patch);
+            let mut rows = self.faults_by_node(patch);
+            // the patch's own error repeats a shader node's, but stands alone beside faults a compile doesn't refuse
+            let shader_fault =
+                patch.nodes.iter().any(|n| n.kind == SHADER && self.shader_checks.get(&n.code).is_some_and(|check| check.is_err()));
+            if !shader_fault {
+                rows.insert(0, (None, String::new(), problem.clone()));
+            }
             let mut picked = None;
             egui::Frame::new().fill(RED.gamma_multiply(0.1)).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 2.0;
-                // the patch's own error only where no node says why: else it repeats a shader node's
-                let whole = [(None, String::new(), problem.clone())];
-                let rows: &[(Option<u32>, String, String)] = if rows.is_empty() { &whole } else { &rows };
-                for (id, name, why) in rows {
+                for (id, name, why) in &rows {
                     let first = why.lines().next().unwrap_or_default();
                     let line = if name.is_empty() { first.to_string() } else { format!("{name}: {first}") };
                     let text = egui::RichText::new(line).font(body(11.5)).color(FG);

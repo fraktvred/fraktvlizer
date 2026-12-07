@@ -122,8 +122,11 @@ pub enum Owner {
     Object(u32),
     /// A 3D source's child, by its id.
     Child(u32),
-    /// A patch value no longer shown in Perform, by node id and port (`App::follow_patch_values`).
+    /// A patch value no longer shown in Perform: its clip by layer and column id, then node id and port
+    /// (`App::follow_patch_values`).
     PatchValue {
+        layer: u32,
+        column: u32,
         node: u32,
         port: u32,
     },

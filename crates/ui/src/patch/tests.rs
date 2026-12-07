@@ -1,6 +1,35 @@
 use super::inspector::*;
 use super::*;
 
+/// A shown value is followed by its order within its node while the node shows as many (a Ramp stop
+/// removed renames the stops after it), by its name when one of the node's values is shown or hidden,
+/// and not at all into another patch.
+#[test]
+fn a_shown_value_is_followed_through_a_ramp_stop_removed_and_another_value_shown() {
+    let mut show = Show::demo();
+    let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
+    let ramp = add_after(patch, Some(2), engine::RAMP_NODE);
+    patch.add_ramp_stop(ramp, 0.5).unwrap(); // three stops
+    patch.nodes.iter_mut().filter(|node| node.id != ramp).flat_map(|node| &mut node.ports).for_each(|port| port.exposed = false);
+    patch.snapshots = None;
+    fn node(patch: &mut Patch, id: u32) -> &mut engine::Node {
+        patch.nodes.iter_mut().find(|node| node.id == id).unwrap()
+    }
+    node(patch, ramp).ports[engine::ramp_port(2, 0)].exposed = true;
+    let before = patch_values(&show).remove(0);
+    let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
+    patch.remove_ramp_stop(ramp, 1);
+    let removed = patch_values(&show).remove(0);
+    assert_eq!(removed.follow(&before, 0), Some(0), "the third stop is the second now, and still the one shown");
+    let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
+    node(patch, ramp).ports[engine::RAMP_BLEND].exposed = true; // before the stops: the stop's place moves on
+    let shown = patch_values(&show).remove(0);
+    assert_eq!(shown.follow(&removed, 0), Some(1));
+    assert!(shown.same_patch(&removed));
+    let other = ClipValues { nodes: vec![(99, "Tunnel".into())], ..patch_values(&show).remove(0) };
+    assert!(!other.same_patch(&shown), "a patch dropped in shares no node");
+}
+
 /// `unchanged` leaves a history exactly as `record` would for a frame that changed nothing:
 /// a drag still going on keeps joining one step, a drag let go of ends it, and before any
 /// value is known `record` must run.

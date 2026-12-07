@@ -310,7 +310,7 @@ impl App {
         let show_changed = mend_if_changed(&mut show, &before.0);
         self.follow_objects(&before.0, &show);
         // another show loaded: its patches are not the ones the mappings followed
-        if self.edits.loaded.is_none() {
+        if show_changed && self.edits.loaded.is_none() {
             self.follow_patch_values(&before.0, &show);
         }
         let setup_changed = setup != *before.1;

@@ -61,7 +61,6 @@ pub fn patch_at(show: &mut Show, (layer, column): (usize, usize)) -> Option<&mut
     show.layers.get_mut(layer)?.clips.get_mut(column)?.as_mut()?.patch.as_mut()
 }
 
-/// Every patch clip of the show as (layer, column), with a name for a list.
 /// A value a patch shows in Perform as mappings follow it: its node and its name there, None for the snapshots'
 /// Blend; beside it the port it is (`BLEND` for the Blend).
 type Shown = (Option<(u32, String)>, u32);
@@ -88,8 +87,40 @@ fn shown_values(patch: &Patch) -> Vec<Shown> {
     shown
 }
 
-/// A patch clip's layer and column ids, its place, and its shown values.
-type ClipValues = ((u32, u32), (usize, usize), Vec<Shown>);
+/// A patch clip as `follow_patch_values` follows it.
+#[derive(PartialEq)]
+struct ClipValues {
+    /// Its layer's and column's ids, which a move keeps.
+    ids: (u32, u32),
+    /// Its layer and column now.
+    at: (usize, usize),
+    /// Its nodes but the output, by id and kind: another patch dropped into the slot shares none.
+    nodes: Vec<(u32, String)>,
+    values: Vec<Shown>,
+}
+
+impl ClipValues {
+    /// Where the value at `index` of `was` (this clip's values before) is now: by its order among its node's values
+    /// while the node shows as many as before (a `uniform` added or renamed, a Ramp stop removed, which renames the
+    /// stops after it), else by node and name (one of the node's values shown or hidden).
+    fn follow(&self, was: &ClipValues, index: usize) -> Option<usize> {
+        let (value, _) = was.values.get(index)?;
+        let Some((node, _)) = value else { return self.values.iter().position(|(other, _)| other.is_none()) };
+        let of = |values: &[Shown]| -> Vec<usize> {
+            (values.iter().enumerate()).filter(|(_, (other, _))| other.as_ref().is_some_and(|(n, _)| n == node)).map(|(i, _)| i).collect()
+        };
+        let (before, now) = (of(&was.values), of(&self.values));
+        if before.len() == now.len() {
+            return now.get(before.iter().position(|i| *i == index)?).copied();
+        }
+        self.values.iter().position(|(other, _)| other == value)
+    }
+
+    /// Whether this is still the patch `was` was: some node of it is still there as the same kind.
+    fn same_patch(&self, was: &ClipValues) -> bool {
+        was.nodes.iter().any(|node| self.nodes.contains(node))
+    }
+}
 
 /// Every patch clip's shown values, with its layer and column ids and its place.
 fn patch_values(show: &Show) -> Vec<ClipValues> {
@@ -98,7 +129,9 @@ fn patch_values(show: &Show) -> Vec<ClipValues> {
     for (l, layer) in show.layers.iter().enumerate() {
         for (c, clip) in layer.clips.iter().enumerate() {
             if let Some(patch) = clip.as_ref().and_then(|clip| clip.patch.as_ref()) {
-                found.push(((layer.id, ids.columns.get(c).copied().unwrap_or(0)), (l, c), shown_values(patch)));
+                let nodes = (patch.nodes.iter()).filter(|node| node.kind != OUTPUT).map(|node| (node.id, node.kind.clone())).collect();
+                let ids = (layer.id, ids.columns.get(c).copied().unwrap_or(0));
+                found.push(ClipValues { ids, at: (l, c), nodes, values: shown_values(patch) });
             }
         }
     }
@@ -126,6 +159,7 @@ fn exposure(show: &Show) -> Vec<Exposure> {
     found
 }
 
+/// Every patch clip of the show as (layer, column), with a name for a list.
 fn patches(show: &Show) -> Vec<((usize, usize), String)> {
     show.layers
         .iter()
@@ -671,18 +705,19 @@ impl App {
     }
 
     /// Keep each patch mapping on the value it moved when the values shown in Perform change (one shown or
-    /// hidden, a `uniform` line typed in, undo): a mapping names a value by its place among them, so the
-    /// places are matched by node and name between the show `before` the frame and the `show` after it,
-    /// clip by layer and column id (a column moved this frame has its mappings moved already). A mapping
-    /// whose value is no longer shown is parked until it is again.
-    /// shortcut: a Ramp stop removed renames the later stops, so a mapping on one of them goes to the stop
-    /// now of its name; an Agent answer that changes a patch's values and its mappings together has its
-    /// mappings followed too, as `follow_objects` does. Both would need ids for ports.
+    /// hidden, a `uniform` line typed in, a Ramp stop removed, undo): a mapping names a value by its place
+    /// among them, so the places are matched between the show `before` the frame and the `show` after it
+    /// (`ClipValues::follow`), clip by layer and column id (a column moved this frame has its mappings moved
+    /// already). A mapping whose value is no longer shown is parked until it is again. Another patch dropped
+    /// into the slot shares no node, and its mappings stay by place, as before this followed anything.
+    /// shortcut: a Ramp stop removed that had values shown renames the later stops, so their mappings go to
+    /// the stop now of their name; an Agent answer that changes a patch's values and its mappings together has
+    /// its mappings followed too, as `follow_objects` does. Both would need ids for ports.
     pub(crate) fn follow_patch_values(&mut self, before: &Show, show: &Show) {
         use crate::controls::{Owner, Parked, Target};
-        let waiting = self.parked.iter().any(|parked| matches!(parked.owner, Owner::PatchValue { .. }));
-        // names cost a look at each node's definition: only when what is shown, or where, changed
-        if !waiting && exposure(before) == exposure(show) {
+        // names cost a look at each node's definition: only when what is shown, or where, changed. A parked
+        // value comes back only when that changes too
+        if exposure(before) == exposure(show) {
             return;
         }
         let (old, now) = (patch_values(before), patch_values(show));
@@ -690,15 +725,16 @@ impl App {
         let mut kept = Vec::with_capacity(rows);
         for (row, mut mapping) in std::mem::take(&mut self.mappings).into_iter().enumerate() {
             if let Target::PatchParam { layer, column, index } = mapping.target
-                && let Some((ids, _, values)) = now.iter().find(|(_, at, _)| *at == (layer, column))
-                && let Some((_, _, was)) = old.iter().find(|(had, _, _)| had == ids)
-                && let Some((value, port)) = was.get(index)
+                && let Some(clip) = now.iter().find(|clip| clip.at == (layer, column))
+                && let Some(was) = old.iter().find(|was| was.ids == clip.ids && clip.same_patch(was))
+                && let Some((value, port)) = was.values.get(index)
             {
-                match values.iter().position(|(other, _)| other == value) {
+                match clip.follow(was, index) {
                     Some(index) => mapping.target = Target::PatchParam { layer, column, index },
                     None => {
                         let node = value.as_ref().map_or(BLEND, |(node, _)| *node);
-                        self.parked.push(Parked { row, mapping, owner: Owner::PatchValue { node, port: *port } });
+                        let owner = Owner::PatchValue { layer: clip.ids.0, column: clip.ids.1, node, port: *port };
+                        self.parked.push(Parked { row, mapping, owner });
                         continue;
                     }
                 }
@@ -711,12 +747,11 @@ impl App {
         }
         self.mappings = kept;
         self.return_parked_to(|parked| {
-            let (Owner::PatchValue { node, port }, Target::PatchParam { layer, column, .. }) = (parked.owner, parked.mapping.target) else {
-                return None;
-            };
-            let (_, _, values) = now.iter().find(|(_, at, _)| *at == (layer, column))?;
-            let index = values.iter().position(|(value, at_port)| *at_port == port && value.as_ref().map_or(BLEND, |(n, _)| *n) == node)?;
-            Some(Target::PatchParam { layer, column, index })
+            let Owner::PatchValue { layer, column, node, port } = parked.owner else { return None };
+            let clip = now.iter().find(|clip| clip.ids == (layer, column))?;
+            let index =
+                (clip.values.iter()).position(|(value, at_port)| *at_port == port && value.as_ref().map_or(BLEND, |(n, _)| *n) == node)?;
+            Some(Target::PatchParam { layer: clip.at.0, column: clip.at.1, index })
         });
     }
 
