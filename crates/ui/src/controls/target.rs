@@ -635,21 +635,83 @@ impl Target {
         }
     }
 
+    /// Whether a switch the show keeps is on; None for a target that is no such switch, or one the
+    /// show does not have. The mapping table's Value cell and a controller's echo both read it here.
+    pub(super) fn switch(&self, show: &Show) -> Option<bool> {
+        Some(match *self {
+            Target::BlackoutToggle => show.master.blackout,
+            Target::StrobeToggle => show.master.strobe,
+            Target::FrameRate(fps) => frame_rate_on(show, fps),
+            Target::SpeedDouble => speed_at(show, 2.0),
+            Target::SpeedHalf => speed_at(show, 0.5),
+            Target::Bypass(layer) => show.layers.get(layer)?.bypass,
+            Target::Solo(layer) => show.layers.get(layer)?.solo,
+            Target::GroupBypass(group) => show.groups.get(group)?.bypass,
+            Target::GroupSolo(group) => show.groups.get(group)?.solo,
+            Target::ObjectSwitch { object, child } => show.objects.get(object)?.children.get(child)?.enabled,
+            _ => return None,
+        })
+    }
+
+    /// Whether it acts once per press: an input mapped to it counts only as its value crosses half,
+    /// so a knob moving above half flips a switch once. The rest follow the value, or act on every
+    /// value above half. Every target is named, so a new one must say which it is.
+    pub(super) fn presses_once(&self) -> bool {
+        match *self {
+            Target::Bypass(_)
+            | Target::Solo(_)
+            | Target::BlackoutToggle
+            | Target::FrameRate(_)
+            | Target::SpeedDouble
+            | Target::SpeedHalf
+            | Target::AutoTempo
+            | Target::AutoGain
+            | Target::GroupSolo(_)
+            | Target::GroupBypass(_)
+            | Target::ObjectSwitch { .. }
+            | Target::ObjectDice { .. } => true,
+            Target::Jam(control) => control.pressed_once(),
+            Target::Autopilot(control) => control != AutopilotControl::Every,
+            Target::Lights(control) => control.toggles(),
+            // the strobe's switch tells a tap from a hold by its release and takes its own edges (`App::strobe_pressed`)
+            Target::StrobeToggle
+            | Target::Clip { .. }
+            | Target::Column(_)
+            | Target::Stop(_)
+            | Target::LayerOpacity(_)
+            | Target::LayerEffect { .. }
+            | Target::ClipEffect { .. }
+            | Target::ClipParam { .. }
+            | Target::PatchParam { .. }
+            | Target::MasterOpacity
+            | Target::MasterSpeed
+            | Target::Blackout
+            | Target::Tap
+            | Target::StrobeRate
+            | Target::StopAll
+            | Target::Colour { .. }
+            | Target::CompositionEffect { .. }
+            | Target::Crossfader
+            | Target::Cue { .. }
+            | Target::Deck(_)
+            | Target::AudioGain
+            | Target::Capture(_)
+            | Target::LightFeature { .. }
+            | Target::Bpm
+            | Target::ObjectValue { .. }
+            | Target::Gate(_) => false,
+        }
+    }
+
     /// What a controller is told the target holds (echo, M1): a slider's `level`, a switch the show
     /// keeps as 0 or 1; None for a button that holds nothing (Tap, a clip, Stop).
     pub(super) fn shown(&self, show: &mut Show) -> Option<f32> {
         let on = |on: bool| Some(f32::from(u8::from(on)));
+        if let Some(switch) = self.switch(show) {
+            return on(switch);
+        }
         match *self {
-            Target::Blackout | Target::BlackoutToggle => on(show.master.blackout),
-            Target::StrobeToggle => on(show.master.strobe),
-            Target::FrameRate(fps) => on(frame_rate_on(show, fps)),
-            Target::SpeedDouble => on(speed_at(show, 2.0)),
-            Target::SpeedHalf => on(speed_at(show, 0.5)),
-            Target::Bypass(layer) => on(show.layers.get(layer)?.bypass),
-            Target::Solo(layer) => on(show.layers.get(layer)?.solo),
-            Target::GroupBypass(group) => on(show.groups.get(group)?.bypass),
-            Target::GroupSolo(group) => on(show.groups.get(group)?.solo),
-            Target::ObjectSwitch { object, child } => on(show.objects.get(object)?.children.get(child)?.enabled),
+            Target::Blackout => on(show.master.blackout),
             // `level` goes through `own_value`, which fills a short placement list: a read must not edit
             Target::ObjectValue { object, child: None, param } if param < engine::PLACEMENT.len() => {
                 Some(show.objects.get(object)?.placement(param).value)

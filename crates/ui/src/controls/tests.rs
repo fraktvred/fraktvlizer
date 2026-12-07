@@ -297,3 +297,28 @@ fn a_mapped_strobe_pad_taps_on_and_off_and_strobes_while_held() {
     std::thread::sleep(std::time::Duration::from_millis(350));
     assert!(!press(&mut app, 0.0), "held: off as it is let go");
 }
+
+/// Every switch the mapping table shows as on or off flips once per press, or a fader moving above half
+/// would flip it at every step; the strobe's alone takes its own edges. And what a controller is told a
+/// show switch holds is what the table shows.
+#[test]
+fn every_switch_flips_once_a_press_and_echoes_what_the_table_shows() {
+    let app = crate::test_app(crate::Workspace::Perform);
+    let mut show = Show::demo();
+    show.groups.push(engine::Group::new("Group"));
+    show.layers[1].solo = true;
+    let mut targets = Target::all(&show);
+    targets.extend([0, 30].map(Target::FrameRate));
+    targets.extend([0, 1].map(Target::Solo));
+    targets.extend([Target::Bypass(0), Target::GroupSolo(0), Target::GroupBypass(0), Target::ObjectSwitch { object: 0, child: 0 }]);
+    let mut switches = 0;
+    for target in targets {
+        let Some(on) = app.toggle_state(target, &show) else { continue };
+        switches += 1;
+        assert!(target.presses_once() || target == Target::StrobeToggle, "{target:?}");
+        if let Some(told) = target.switch(&show) {
+            assert_eq!((told, target.shown(&mut show)), (on, Some(f32::from(u8::from(on)))), "{target:?}");
+        }
+    }
+    assert!(switches > 20, "{switches} switches");
+}

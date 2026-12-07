@@ -13,17 +13,11 @@ const STROBE_HELD: f64 = 0.3;
 impl App {
     /// Where a switch target stands, for the Value cell; None for a target that is no switch.
     pub(crate) fn toggle_state(&self, target: Target, show: &Show) -> Option<bool> {
+        if let Some(on) = target.switch(show) {
+            return Some(on);
+        }
+        // the switches the app holds itself
         Some(match target {
-            Target::BlackoutToggle => show.master.blackout,
-            Target::StrobeToggle => show.master.strobe,
-            Target::FrameRate(fps) => super::target::frame_rate_on(show, fps),
-            Target::SpeedDouble => super::target::speed_at(show, 2.0),
-            Target::SpeedHalf => super::target::speed_at(show, 0.5),
-            Target::Bypass(layer) => show.layers.get(layer)?.bypass,
-            Target::Solo(layer) => show.layers.get(layer)?.solo,
-            Target::GroupBypass(group) => show.groups.get(group)?.bypass,
-            Target::GroupSolo(group) => show.groups.get(group)?.solo,
-            Target::ObjectSwitch { object, child } => show.objects.get(object)?.children.get(child)?.enabled,
             Target::AutoTempo => engine::lock(&self.tempo).auto,
             Target::AutoGain => self.levels.auto_gain(),
             Target::Jam(JamControl::Toggle) => self.jam.on,
@@ -88,27 +82,9 @@ impl App {
             .filter(|mapping| mapping.source.as_ref() == Some(&event.source))
             // a stepped input ("Acts as" Trigger or Steps) sends only when it reaches another step
             .filter(|mapping| mapping.steps.is_none() || before.is_none_or(|before| mapping.value(before) != mapping.value(event.value)))
-            // a toggle flips only when the value crosses half, so a knob moving above half is one press; not the
-            // strobe's, which tells a tap from a hold by its release and takes its own edges (`strobe_pressed`)
+            // a toggle flips only when the value crosses half, so a knob moving above half is one press
             .filter(|mapping| {
-                !matches!(
-                    mapping.target,
-                    Target::Bypass(_)
-                        | Target::Solo(_)
-                        | Target::BlackoutToggle
-                        | Target::FrameRate(_)
-                        | Target::SpeedDouble
-                        | Target::SpeedHalf
-                        | Target::AutoTempo
-                        | Target::AutoGain
-                        | Target::GroupSolo(_)
-                        | Target::GroupBypass(_)
-                        | Target::ObjectSwitch { .. }
-                        | Target::ObjectDice { .. }
-                ) && !matches!(mapping.target, Target::Jam(control) if control.pressed_once())
-                    && !matches!(mapping.target, Target::Autopilot(control) if control != AutopilotControl::Every)
-                    && !matches!(mapping.target, Target::Lights(control) if control.toggles())
-                    && !(tiles && matches!(mapping.target, Target::Column(_)))
+                !(mapping.target.presses_once() || tiles && matches!(mapping.target, Target::Column(_)))
                     || before.is_none_or(|before| mapping.value(before) <= 0.5)
             })
             .map(|mapping| (mapping.target, mapping.value(event.value), before.map(|before| mapping.value(before))))
