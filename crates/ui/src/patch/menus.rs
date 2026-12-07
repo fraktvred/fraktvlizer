@@ -204,7 +204,8 @@ impl App {
                 graph::tidy(patch, &self.nodes_picked);
             }
             if menu::item(ui, "Mutate patch", "⇧⌘R", "Nudges every value a little; ones shown in Perform stay, unless all are.") {
-                graph::mutate(patch, &mut self.rng);
+                let changed = graph::mutate(patch, &mut self.rng);
+                self.say(Ok(format!("Mutate moved {changed} values. ⌘Z undoes.")));
             }
             if menu::item(ui, "Fit view", "F", "Shows every node.") {
                 self.fit = true;
@@ -225,34 +226,47 @@ impl App {
                 menu::disabled(ui, "Delete", "⌫", "A patch keeps exactly one Output node.");
                 return;
             }
+            // right-clicked among the picked nodes, the menu acts on all of them, as the keys do
+            let mut ids: Vec<u32> = self.picked_nodes();
+            ids.retain(|id| patch.node(*id).is_some_and(|node| node.kind != OUTPUT));
+            if !ids.contains(&id) {
+                ids = vec![id];
+            }
+            let nodes = |verb: &str| if ids.len() > 1 { format!("{verb} {} nodes", ids.len()) } else { verb.to_string() };
             if menu::item(ui, "Solo in monitor", "", "Shows only this node in the monitor; the audience still sees the program.") {
                 self.solo_node = Some(id);
             }
-            if menu::item(ui, "Dice", "⌘R", "Random values for this node; ones shown in Perform stay, unless all are.") {
-                graph::dice(patch, &[id], &mut self.rng);
+            if menu::item(ui, &nodes("Dice"), "⌘R", "Random values; ones shown in Perform stay, unless all are.") {
+                let changed = graph::dice(patch, &ids, &mut self.rng);
+                self.say(Ok(format!("Dice changed {changed} values. ⌘Z undoes.")));
             }
             if menu::item(ui, "Rename", "", "Names the node; Perform calls its parameters after it.") {
                 (self.node, self.name_node) = (Some(id), true);
             }
             menu::separator(ui);
-            if menu::item(ui, "Duplicate", "⌘D", "Copies the node with its values.") {
-                self.node = duplicate(patch, &[id]).first().copied().or(self.node);
+            if menu::item(ui, &nodes("Duplicate"), "⌘D", "Copies with values and the wires between them.") {
+                let copies = duplicate(patch, &ids);
+                if !copies.is_empty() {
+                    (self.node, self.nodes_picked) = (copies.first().copied(), copies);
+                }
             }
-            if menu::item(ui, "Disconnect", "", "Removes every wire into and out of this node.") {
-                graph::disconnect(patch, id);
+            if menu::item(ui, &nodes("Disconnect"), "", "Removes every wire into and out of it.") {
+                for id in &ids {
+                    graph::disconnect(patch, *id);
+                }
             }
             let bypassed = patch.node(id).is_some_and(|node| node.bypass);
-            if menu::choice(ui, "Bypass", "⌘B", bypassed)
-                && let Some(node) = patch.nodes.iter_mut().find(|node| node.id == id)
-            {
-                node.bypass = !node.bypass;
+            if menu::choice(ui, &nodes("Bypass"), "⌘B", bypassed) {
+                for node in patch.nodes.iter_mut().filter(|node| ids.contains(&node.id)) {
+                    node.bypass = !bypassed;
+                }
             }
             menu::separator(ui);
-            if menu::item(ui, "Show all in Perform", "", "Shows every parameter of this node on the clip in Perform.")
-                && let Some(node) = patch.nodes.iter_mut().find(|node| node.id == id)
-            {
-                for port in &mut node.ports {
-                    port.exposed = true;
+            if menu::item(ui, "Show all in Perform", "", "Shows every parameter on the clip in Perform.") {
+                for node in patch.nodes.iter_mut().filter(|node| ids.contains(&node.id)) {
+                    for port in &mut node.ports {
+                        port.exposed = true;
+                    }
                 }
             }
             let has_params = patch.node(id).is_some_and(|node| !node.ports.is_empty());
@@ -269,9 +283,12 @@ impl App {
                 menu::disabled(ui, "Map to control…", "", "This node has no parameters to map.");
             }
             menu::separator(ui);
-            if menu::danger(ui, "Delete", "⌫", "Removes the node; the wires around it join where they can.") {
-                graph::remove_joined(patch, id);
-                self.node = None;
+            if menu::danger(ui, &nodes("Delete"), "⌫", "Removes it; the wires around join where they can.") {
+                for id in &ids {
+                    graph::remove_joined(patch, *id);
+                }
+                (self.node, self.solo_node) = (None, self.solo_node.filter(|solo| !ids.contains(solo)));
+                self.nodes_picked.clear();
             }
         });
     }
