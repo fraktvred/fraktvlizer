@@ -247,6 +247,7 @@ impl App {
         }
         let zoom = self.patch_view.zoom;
         let origin = area.min + self.patch_view.pan;
+        self.patch_view.area = area;
         let space = ui.input(|input| input.key_down(Key::Space));
         let painter = ui.painter_at(area);
         board(&painter, area, origin, zoom);

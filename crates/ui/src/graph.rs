@@ -184,6 +184,13 @@ pub fn copy(patch: &Patch, ids: &[u32]) -> Patch {
     Patch { nodes, wires, snapshots: None }
 }
 
+/// The offset that puts the top left of `copied` at `place`, in patch points.
+pub fn offset_to(copied: &Patch, place: [f32; 2]) -> [f32; 2] {
+    let left = copied.nodes.iter().map(|n| n.pos[0]).fold(f32::INFINITY, f32::min);
+    let top = copied.nodes.iter().map(|n| n.pos[1]).fold(f32::INFINITY, f32::min);
+    [place[0] - left, place[1] - top]
+}
+
 /// Paste `copied` into `patch`, moved by `offset`, with new ids; nothing comes out shown in
 /// Perform (that belongs to the clip it was copied from). Returns the new ids.
 pub fn paste(patch: &mut Patch, copied: &Patch, offset: [f32; 2]) -> Vec<u32> {

@@ -215,17 +215,11 @@ fn set_pos(patch: &mut Patch, id: u32, pos: [f32; 2]) {
     }
 }
 
-/// A copy of node `id` (not the output) with its parameters and code, a little down and right, not
-/// wired and not shown in Perform. Returns the copy's id.
-pub fn duplicate(patch: &mut Patch, id: u32) -> Option<u32> {
-    let node = patch.node(id).filter(|node| node.kind != OUTPUT)?.clone();
-    let copy = patch.add(&node.kind, [node.pos[0] + 24.0, node.pos[1] + 24.0]);
-    let new = patch.nodes.last_mut()?; // `add` appends
-    (new.code, new.ports, new.bypass) = (node.code, node.ports, node.bypass);
-    for port in &mut new.ports {
-        (port.exposed, port.label) = (false, None);
-    }
-    Some(copy)
+/// Copies of nodes `ids` (not the output) with their parameters, code and the wires between them, a
+/// little down and right, not shown in Perform. Returns the copies' ids.
+pub fn duplicate(patch: &mut Patch, ids: &[u32]) -> Vec<u32> {
+    let copied = graph::copy(patch, ids);
+    graph::paste(patch, &copied, [24.0, 24.0])
 }
 
 /// Undo and redo for what an editor edits (the patch in Patch, the setup in Output, the show in
@@ -328,11 +322,13 @@ pub struct PatchView {
     /// The canvas size, zoom and pan the last Fit left. While zoom and pan are still those, the
     /// view is fitted and fits again when the canvas changes size; a hand pan or zoom keeps its view.
     pub fitted: Option<(Vec2, f32, Vec2)>,
+    /// Where the canvas was drawn last frame: the keys run before it draws.
+    pub area: egui::Rect,
 }
 
 impl Default for PatchView {
     fn default() -> PatchView {
-        PatchView { zoom: 1.0, pan: Vec2::ZERO, at: (usize::MAX, usize::MAX), fitted: None }
+        PatchView { zoom: 1.0, pan: Vec2::ZERO, at: (usize::MAX, usize::MAX), fitted: None, area: egui::Rect::NOTHING }
     }
 }
 
@@ -502,7 +498,13 @@ impl App {
         if pressed(Key::V, command)
             && let Some(copied) = self.node_clipboard.clone()
         {
-            self.nodes_picked = graph::paste(patch, &copied, [30.0, 30.0]);
+            // under the pointer where it is over the canvas, as the menu's Paste; else beside the copied nodes
+            let view = &self.patch_view;
+            let offset = ui.input(|input| input.pointer.hover_pos()).filter(|p| view.area.contains(*p)).map_or([30.0, 30.0], |p| {
+                let place = (p - view.area.min - view.pan) / view.zoom;
+                graph::offset_to(&copied, [place.x, place.y])
+            });
+            self.nodes_picked = graph::paste(patch, &copied, offset);
             self.node = self.nodes_picked.first().copied();
         }
         if picked.is_empty() {
@@ -519,7 +521,7 @@ impl App {
             self.nodes_picked.clear();
         }
         if pressed(Key::D, command) {
-            let copies: Vec<u32> = picked.iter().filter_map(|id| duplicate(patch, *id)).collect();
+            let copies = duplicate(patch, &picked);
             if !copies.is_empty() {
                 (self.node, self.nodes_picked) = (copies.first().copied(), copies);
             }

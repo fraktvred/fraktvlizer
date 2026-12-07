@@ -192,9 +192,7 @@ impl App {
                 Some(copied) => {
                     if menu::item(ui, "Paste", "⌘V", "Pastes copied nodes here, also from another patch.") {
                         let place = (at - origin) / self.patch_view.zoom;
-                        let left = copied.nodes.iter().map(|n| n.pos[0]).fold(f32::INFINITY, f32::min);
-                        let top = copied.nodes.iter().map(|n| n.pos[1]).fold(f32::INFINITY, f32::min);
-                        self.nodes_picked = graph::paste(patch, &copied, [place.x - left, place.y - top]);
+                        self.nodes_picked = graph::paste(patch, &copied, graph::offset_to(&copied, [place.x, place.y]));
                     }
                 }
                 None => menu::disabled(ui, "Paste", "⌘V", "Nothing copied yet: select nodes and press [⌘C]."),
@@ -237,8 +235,8 @@ impl App {
                 (self.node, self.name_node) = (Some(id), true);
             }
             menu::separator(ui);
-            if menu::item(ui, "Duplicate", "⌘D", "Copies the node with its values, unwired.") {
-                self.node = duplicate(patch, id).or(self.node);
+            if menu::item(ui, "Duplicate", "⌘D", "Copies the node with its values.") {
+                self.node = duplicate(patch, &[id]).first().copied().or(self.node);
             }
             if menu::item(ui, "Disconnect", "", "Removes every wire into and out of this node.") {
                 graph::disconnect(patch, id);

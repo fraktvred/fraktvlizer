@@ -58,16 +58,20 @@ fn nodes_added_from_the_library_chain_after_the_picked_one() {
 }
 
 #[test]
-fn a_duplicate_keeps_values_but_not_wires_or_exposure() {
+fn a_duplicate_keeps_values_and_inner_wires_but_not_outer_wires_or_exposure() {
     let mut patch = Patch::starter();
     let hue = add_after(&mut patch, Some(2), "Hue");
     let port = &mut patch.nodes.iter_mut().find(|node| node.id == hue).unwrap().ports[0];
     (port.param.value, port.exposed) = (0.8, true);
-    let copy = duplicate(&mut patch, hue).unwrap();
+    let [copy] = duplicate(&mut patch, &[hue])[..] else { panic!("one copy") };
     let node = patch.node(copy).unwrap();
     assert_eq!((node.kind.as_str(), node.ports[0].param.value, node.ports[0].exposed), ("Hue", 0.8, false));
     assert!(patch.wires.iter().all(|wire| wire.from != copy && wire.to != copy));
-    assert_eq!(duplicate(&mut patch, 1), None); // the output is not copied
+    assert!(duplicate(&mut patch, &[1]).is_empty()); // the output is not copied
+    // a chain keeps the wire between its nodes
+    let copies = duplicate(&mut patch, &[2, hue]);
+    assert_eq!(copies.len(), 2);
+    assert!(patch.wires.iter().any(|wire| copies.contains(&wire.from) && copies.contains(&wire.to)));
 }
 
 #[test]
