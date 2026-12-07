@@ -604,6 +604,25 @@ impl App {
         }
     }
 
+    /// Give the user's template `index` the name typed, unless it is empty; ends the rename.
+    fn rename_template(&mut self, index: usize, name: String) {
+        self.template_renaming = None;
+        if let Some(template) = self.templates.get_mut(index).filter(|(had, _)| !name.is_empty() && *had != name) {
+            template.0 = name;
+            let saved = self.save_templates().map(|()| "Template renamed".to_string());
+            self.say(saved);
+        }
+    }
+
+    fn delete_template(&mut self, index: usize) {
+        if index < self.templates.len() {
+            let (name, _) = self.templates.remove(index);
+            self.template_renaming = None;
+            let saved = self.save_templates().map(|()| format!("Deleted the template {name}"));
+            self.say(saved);
+        }
+    }
+
     /// Write the user's templates into the settings folder.
     fn save_templates(&self) -> Result<(), String> {
         let file = self

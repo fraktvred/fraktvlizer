@@ -77,7 +77,8 @@ impl App {
         );
         bar.spacing_mut().item_spacing.x = 4.0;
         let current = patches.iter().find(|(place, _)| *place == at).map_or("no patch".to_string(), |(_, name)| name.clone());
-        let (mut picked, mut new, mut template) = (None, false, false);
+        let (mut picked, mut new, mut template, mut delete) = (None, false, false, None);
+        let mine: Vec<String> = self.templates.iter().map(|(name, _)| name.clone()).collect();
         picker_sized(&mut bar, "", &current, Vec2::new(170.0, ROW), true, |ui| {
             for (place, name) in patches {
                 if menu::choice(ui, name, "", *place == at) {
@@ -94,12 +95,29 @@ impl App {
                 new = true;
             }
             if patches.iter().any(|(place, _)| *place == at)
-                && menu::item(ui, "Save as template…", "", "Adds this patch to *New patch*'s templates, named after its clip.")
+                && menu::item(ui, "Save as template…", "", "Adds this patch to *New patch*'s templates, then asks its name.")
             {
                 template = true;
             }
+            if !mine.is_empty() {
+                menu::submenu(ui, "Your templates", "Rename or delete the templates you saved.", |ui| {
+                    for (index, name) in mine.iter().enumerate() {
+                        menu::submenu(ui, name, "", |ui| {
+                            if menu::item(ui, "Rename", "", "Gives your template another name.") {
+                                self.template_renaming = Some((index, name.clone()));
+                            }
+                            if menu::danger(ui, "Delete template", "", "Removes it from *New patch*; patches made from it stay.") {
+                                delete = Some(index);
+                            }
+                        });
+                    }
+                });
+            }
         })
         .hint(ui, "patch-pick");
+        if let Some(index) = delete {
+            self.delete_template(index);
+        }
         if let Some(place) = picked {
             (self.patch_at, self.node, self.solo_node, self.monitor_patch) = (place, None, None, false);
             self.nodes_picked.clear();
@@ -121,8 +139,10 @@ impl App {
             let name = (1..).map(|n| if n == 1 { template_name.clone() } else { format!("{template_name} {n}") }).find(|name| !taken(name));
             let name = name.unwrap_or(template_name);
             self.templates.push((name.clone(), patch.clone()));
-            let saved = self.save_templates().map(|()| format!("Saved as the template {name}: New patch shows it, right-click to rename"));
+            let saved = self.save_templates().map(|()| format!("Saved as the template {name}. Type its name, ↵ keeps it."));
             self.say(saved);
+            // saved at once under the clip's name, so a name never typed still leaves the template
+            self.template_renaming = Some((self.templates.len() - 1, name));
             return;
         }
         // checking parses the whole shader, so only when the patch changed
@@ -135,6 +155,14 @@ impl App {
         // the actions after the patch picker, quiet as one press each; the readout at the right end.
         // None while the start page shows: there are no nodes to act on yet
         if !empty {
+            // the start page names a template on its tile; elsewhere it is named here, beside the picker
+            if let Some((index, typed)) = &mut self.template_renaming {
+                let index = *index;
+                if crate::widgets::draft_field(&mut bar, typed, "Template name", 170.0) {
+                    let name = typed.trim().to_string();
+                    self.rename_template(index, name);
+                }
+            }
             crate::toolbar::hairline(&mut bar);
             if Button::new("Tidy").quiet().show(&mut bar).hint(ui, "patch-tidy").clicked() {
                 graph::tidy(patch, &self.nodes_picked);

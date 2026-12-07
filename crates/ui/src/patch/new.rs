@@ -358,17 +358,10 @@ impl App {
             }
         });
         if let Some((index, name)) = rename {
-            self.template_renaming = None;
-            if let Some(template) = self.templates.get_mut(index).filter(|_| !name.is_empty()) {
-                template.0 = name;
-                let saved = self.save_templates().map(|()| "Template renamed".to_string());
-                self.say(saved);
-            }
+            self.rename_template(index, name);
         }
-        if let Some(index) = delete.filter(|index| *index < self.templates.len()) {
-            let (name, _) = self.templates.remove(index);
-            let saved = self.save_templates().map(|()| format!("Deleted the template {name}"));
-            self.say(saved);
+        if let Some(index) = delete {
+            self.delete_template(index);
         }
         if let Some(index) = chosen
             && let Some(patch) = patch_at(show, self.patch_at)

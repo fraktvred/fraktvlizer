@@ -89,6 +89,33 @@ fn patch_node_bypass_and_delete_joins_the_chain() {
     assert_eq!(patch(&harness).source(1, 0).map(|node| node.id), Some(2), "Plasma feeds Output again");
 }
 
+// Save as template asks the name beside the picker; ↵ keeps the name typed, and Your templates deletes it.
+#[test]
+fn a_template_is_named_as_it_is_saved_and_deleted_from_the_picker() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    harness.run_steps(2);
+    harness.get_by_label("Base › column 5").click();
+    harness.run_steps(2);
+    harness.get_by_label("Save as template…").click();
+    harness.run_steps(3);
+    assert!(harness.state().template_renaming.is_some(), "the name is asked");
+    harness.event(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
+    harness.event(Event::Text("Acid tunnel".into()));
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    let names: Vec<&str> = harness.state().templates.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["Acid tunnel"]);
+    harness.get_by_label("Base › column 5").click();
+    harness.run_steps(2);
+    harness.get_by_label("Your templates").hover();
+    harness.run_steps(2);
+    harness.get_by_label("Acid tunnel").hover();
+    harness.run_steps(2);
+    harness.get_by_label("Delete template").click();
+    harness.run_steps(2);
+    assert!(harness.state().templates.is_empty());
+}
+
 // Two broken nodes are two rows under the header, neither hiding the other, and a click on one picks it.
 #[test]
 fn every_node_that_breaks_the_patch_has_a_row_that_picks_it() {
