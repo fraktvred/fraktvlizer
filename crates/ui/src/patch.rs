@@ -396,6 +396,33 @@ impl App {
         self.shader_checks[&node.code].clone().err()
     }
 
+    /// Every node at fault, as its node box says: its shader's error, else what the patch knows is wrong
+    /// there (a loop, a missing kind, no room). Node id, name and why.
+    fn faults_by_node(&mut self, patch: &Patch) -> Vec<(Option<u32>, String, String)> {
+        let faults = patch.faults();
+        let mut rows = Vec::new();
+        for node in &patch.nodes {
+            let why = match self.shader_error(node) {
+                Some((Some(line), message)) => format!("line {line}: {message}"),
+                Some((None, message)) => message,
+                None => match faults.iter().find(|(at, _)| *at == node.id) {
+                    Some((_, why)) => why.clone(),
+                    None => continue,
+                },
+            };
+            rows.push((Some(node.id), node.title().to_string(), why));
+        }
+        rows
+    }
+
+    /// Pick node `id` alone and move the view so it sits in the middle of the canvas.
+    fn frame_node(&mut self, patch: &Patch, id: u32) {
+        let Some(node) = patch.node(id) else { return };
+        let middle = self.node_rect(Pos2::ZERO, node, true).center().to_vec2();
+        self.patch_view.pan = self.patch_view.area.size() / 2.0 - middle;
+        (self.node, self.nodes_picked) = (Some(id), vec![id]);
+    }
+
     /// The whole workspace under the top bar.
     pub fn patching(&mut self, ui: &mut Ui, show: &mut Show) {
         // follow the show: the clip being edited may have been removed or loaded away

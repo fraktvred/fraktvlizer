@@ -89,6 +89,32 @@ fn patch_node_bypass_and_delete_joins_the_chain() {
     assert_eq!(patch(&harness).source(1, 0).map(|node| node.id), Some(2), "Plasma feeds Output again");
 }
 
+// Two broken nodes are two rows under the header, neither hiding the other, and a click on one picks it.
+#[test]
+fn every_node_that_breaks_the_patch_has_a_row_that_picks_it() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    let ids = {
+        let mut shared = harness.state_mut().show.lock().unwrap();
+        let show = std::sync::Arc::make_mut(&mut shared);
+        let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
+        ["Left", "Right"].map(|name| {
+            let id = crate::patch::add_after(patch, Some(2), engine::SHADER);
+            let node = patch.nodes.iter_mut().find(|node| node.id == id).unwrap();
+            node.set_code("fn node(uv: vec2f) -> vec3f { return colr; }".into());
+            node.name = Some(name.into());
+            id
+        })
+    };
+    harness.run_steps(3);
+    assert!(harness.query_by_label_contains("Left: ").is_some() && harness.query_by_label_contains("Right: ").is_some());
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        harness.render().expect("a GPU to render with").save(path).unwrap();
+    }
+    harness.get_by_label_contains("Right: ").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().node, Some(ids[1]), "the row picks its node");
+}
+
 // A Ramp's bar: a stop dragged moves, Add puts one between the picked and the next and picks it, Remove takes the
 // picked one off, the inspector shows only the picked stop's Position, and its colour picker shows a channel in
 // Perform. `FRAKTVLIZER_SHOT=<file>.png` saves the tab with the picker open.

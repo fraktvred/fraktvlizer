@@ -175,13 +175,30 @@ impl App {
                 response.hint_with(ui, || if failing { info::text("patch-failing").error() } else { info::text("patch-compiles") });
             });
         }
-        let shader_fault =
-            patch.nodes.iter().any(|n| n.kind == SHADER && self.shader_checks.get(&n.code).is_some_and(|check| check.is_err()));
-        if let Some(problem) = problem.as_ref().filter(|_| !shader_fault) {
+        if let Some(problem) = &problem {
+            let rows = self.faults_by_node(patch);
+            let mut picked = None;
             egui::Frame::new().fill(RED.gamma_multiply(0.1)).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(problem.lines().next().unwrap_or_default()).font(body(11.5)).color(FG));
+                ui.spacing_mut().item_spacing.y = 2.0;
+                // the patch's own error only where no node says why: else it repeats a shader node's
+                let whole = [(None, String::new(), problem.clone())];
+                let rows: &[(Option<u32>, String, String)] = if rows.is_empty() { &whole } else { &rows };
+                for (id, name, why) in rows {
+                    let first = why.lines().next().unwrap_or_default();
+                    let line = if name.is_empty() { first.to_string() } else { format!("{name}: {first}") };
+                    let text = egui::RichText::new(line).font(body(11.5)).color(FG);
+                    let row = ui.add(egui::Label::new(text).truncate().sense(if id.is_some() { Sense::click() } else { Sense::hover() }));
+                    let title = if name.is_empty() { "Does not compile".to_string() } else { name.clone() };
+                    let row = row.hint_with(ui, || Info::new(title, info::literal(why)).error());
+                    if row.clicked() {
+                        picked = *id;
+                    }
+                }
             });
+            if let Some(id) = picked.filter(|id| patch.node(*id).is_some()) {
+                self.frame_node(patch, id);
+            }
         }
         let shader = self.node.and_then(|id| patch.node(id)).filter(|node| node.kind == SHADER).map(|node| node.id);
         // the Ask bar sits above the code and takes its room from the canvas, so the code keeps its rows
