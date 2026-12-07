@@ -238,6 +238,21 @@ impl EffectDef {
             }
             // 24 + floor(p * 96) pins across
             ("Pin screen", 0) => Steps::floor(96.0, 24.0, 1.0),
+            // 4 + floor(p * 36) bars or studs across
+            ("Twisted screens", 0) | ("Studs", 0) => Steps::floor(36.0, 4.0, 1.0),
+            // 3 + floor(p * 21) drums or steps
+            ("Rollers", 0) | ("Terraces", 0) => Steps::floor(21.0, 3.0, 1.0),
+            // 3 + floor(p * 29) folds
+            ("Pleats", 0) => Steps::floor(29.0, 3.0, 1.0),
+            // floor(p * 3 + 0.5): in_bars(8 / exp2(k)) beats
+            ("Twisted screens", 3) | ("Rollers", 3) => Steps::names(&["Never", "Every bar", "Every 2 beats", "Every beat"]),
+            // floor(p * 4.99): in_bars(16 / exp2(k)) beats
+            ("Rollers", 2) => Steps::names(&["Still", "Every 2 bars", "Every bar", "Every 2 beats", "Every beat"]).floored(4.99),
+            ("Hall", 1) | ("Lattice", 2) => {
+                Steps::names(&["Own pace", "Every 2 bars", "Every bar", "Every 2 beats", "Every beat"]).floored(4.99)
+            }
+            // 1 + floor(p * 3.99) pairs of the picture to a cell
+            ("Lattice", 3) => Steps::floor(3.99, 1.0, 1.0),
             // 2 + floor(p * 30)
             ("Venetian", 0) => Steps::floor(30.0, 2.0, 1.0),
             // p >= 0.5
@@ -1433,6 +1448,99 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "The picture pressed into a screen of pins, bright parts standing up as blocks. *Tilt* looks across \
                 the relief.",
         wgsl: include_str!("effects/pin_screen.wgsl"),
+    },
+    // The seven below: the user's picks from the raymarch effect playground (2026-12-07, WebGL prototypes), at the
+    // values shown there. What a prototype's Speed or Roll scaled in time is a picker of beat paces here.
+    EffectDef {
+        name: "Twisted screens",
+        params: &[("Bars", 0.3), ("Twist", 0.25), ("Phase", 0.5), ("Flip", 0.667)],
+        look: "Cuts the picture into upright square bars seen straight on, each carrying its own strip of the picture on \
+                all four sides: a twist runs up and down every bar in a slow wave, so strips lean, narrow and show their \
+                darker side faces, and Flip turns the bars a quarter, one after another from left to right. Faces turned \
+                away are darker. Bars 4 (0) to 40; Twist how far the bars twist (0 none); Phase how far each bar runs \
+                behind its neighbour, in the twist and in the flip (0 all together); Flip never (0), or every bar, 2 \
+                beats or beat (1). Twist 0 with Flip on never is the picture as it was.",
+        about: "The picture on upright square bars that twist and turn. *Flip* turns them a quarter on the beat, *Phase* \
+                one after another.",
+        wgsl: include_str!("effects/twisted_screens.wgsl"),
+    },
+    EffectDef {
+        name: "Rollers",
+        params: &[("Rows", 0.35), ("Round", 1.0), ("Roll", 0.25), ("Flip", 0.667), ("Stagger", 0.5)],
+        look: "Shows the picture on a stack of horizontal drums seen straight on, each wrapped with its own strip of the \
+                picture twice round, so the strip scrolls up or down within its row and half a turn brings the whole \
+                picture back; every other drum rolls the other way. Each drum is lit from above and dark at its lower \
+                edge. Rows 3 (0) to 24; Round 0 flat bands with no shading, 1 the drum's curve; Roll still (0), or half a \
+                turn every 2 bars, bar, 2 beats or beat (1), running evenly; Flip never (0), or half a turn in a third \
+                of a beat every bar, 2 beats or beat (1); Stagger how far each drum's flip runs behind the one below.",
+        about: "The picture on a stack of drums, every other one rolling the other way. *Flip* rolls them half a turn on \
+                the beat.",
+        wgsl: include_str!("effects/rollers.wgsl"),
+    },
+    EffectDef {
+        name: "Pleats",
+        params: &[("Folds", 0.3), ("Depth", 0.5), ("Sway", 0.5), ("Angle", 0.0), ("Kick", 0.5)],
+        look: "Shows the picture printed on a sheet folded like an accordion: one side of every fold is the picture as it \
+                was, the other in the dark, and the camera swings slowly from side to side so the folds hide and show \
+                each other. Black beyond the sheet's edges. Folds 3 (0) to 32 across; Depth how deep the folds are; Sway \
+                how far the camera swings (0 none); Angle 0 upright folds, 1 lying; Kick how much deeper the folds jump \
+                on the beat (0 none). Depth 0 with Sway 0 is the picture as it was.",
+        about: "The picture on an accordion-folded sheet, one side of each fold in the dark. *Sway* swings the camera \
+                past it.",
+        wgsl: include_str!("effects/pleats.wgsl"),
+    },
+    EffectDef {
+        name: "Hall",
+        params: &[("Width", 0.6), ("Pace", 0.5), ("Sway", 0.4), ("Fog", 0.4), ("Kick", 0.3)],
+        look: "A flight straight down an endless hall of square columns on black: every face of every column shows the \
+                whole picture, stacked upwards with every other copy mirrored, the faces along the hall darker than those \
+                across it, all fading into black with distance. The picture is repeated many times and small in the \
+                distance. Width how wide the columns are (1 nearly touching); Pace its own pace (0), or a row of columns \
+                every 2 bars, bar, 2 beats or beat (1); Sway how far the camera looks from side to side (0 straight \
+                ahead); Fog how soon the columns fade (0 far); Kick how much the columns swell on the beat (0 none).",
+        about: "A flight down an endless hall of columns, the picture on every face. *Pace* ties the flight to the beat.",
+        wgsl: include_str!("effects/hall.wgsl"),
+    },
+    EffectDef {
+        name: "Lattice",
+        params: &[("Zoom", 0.4), ("Thick", 0.4), ("Pace", 0.25), ("Tile", 0.0), ("Body", 0.5), ("Kick", 0.3)],
+        look: "A flight through an endless lattice of curved walls (a gyroid) with a round shaft bored through it, the \
+                camera rolling slowly: the picture is wrapped over every wall as its paint, mirrored where it repeats, \
+                under one hard light, black where the walls face away from it and fading into black with distance. The \
+                picture is bent and repeated beyond recognition; its lines and colours are what show. Zoom coarse walls \
+                (0) to fine; Thick thin walls (0) to nearly solid; Pace its own pace (0), or a cell every 2 bars, bar, 2 \
+                beats or beat (1); Tile 1 (0) to 4 copies of the picture and its mirror image to a cell; Body how much \
+                the lit walls show where the picture is black (0 not at all); Kick how much the walls thicken on the \
+                beat (0 none).",
+        about: "A flight through a lattice of curved walls painted with the picture. *Body* shows the walls where the \
+                picture is black.",
+        wgsl: include_str!("effects/lattice.wgsl"),
+    },
+    EffectDef {
+        name: "Terraces",
+        params: &[("Steps", 0.35), ("Height", 0.5), ("Tilt", 0.5), ("Sway", 0.5), ("Kick", 0.3)],
+        look: "Cuts the picture into flat plates stacked like a contour model, a plate higher for every step in \
+                brightness (of the brightest colour channel), each in the picture's own colours, seen from a camera \
+                leaning back and swinging slowly from side to side, so bright parts stand out towards the viewer with \
+                dark walls at their edges and hide what is behind them. Black stays on the floor; black beyond the \
+                picture's edges. Steps 3 (0) to 24 plates; Height how high the brightest plate stands (0 flat); Tilt 0 \
+                seen straight on, 1 from far below; Sway how far the camera swings (0 none); Kick how much higher the \
+                plates jump on the beat (0 none).",
+        about: "The picture as a stack of plates, brighter parts standing higher. *Tilt* looks along them.",
+        wgsl: include_str!("effects/terraces.wgsl"),
+    },
+    EffectDef {
+        name: "Studs",
+        params: &[("Studs", 0.3), ("Height", 0.4), ("Top", 0.2), ("Angle", 0.0), ("Kick", 0.5)],
+        look: "Shows the picture through a wall of square glass pyramids: each of a stud's four sides shifts the picture \
+                its own way, so every stud holds four displaced pieces of it, the sides towards the upper left lighter, \
+                the others darker, with dark seams between studs and along their ridges. Studs 4 (0) to 40 across; \
+                Height how far the sides shift the picture (0 is the picture as it was); Top the flat middle of each \
+                stud, which leaves the picture in place (0 a point, 1 all flat); Angle turns the grid up to an eighth of \
+                a turn; Kick how much higher the studs jump on the beat (0 none).",
+        about: "The picture through a wall of glass pyramids, each side bending it its own way. *Top* cuts the points \
+                off flat.",
+        wgsl: include_str!("effects/studs.wgsl"),
     },
 ];
 

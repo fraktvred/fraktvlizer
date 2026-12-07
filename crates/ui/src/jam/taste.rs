@@ -26,8 +26,9 @@ pub(crate) enum Job {
 pub(crate) fn job(effect: &str) -> Job {
     match effect {
         "Mirror" | "Kaleido" | "Hex kaleido" | "Bendoscope" | "Tile" | "Tile spin" | "Slices" | "Clone" | "Time clone" | "Fold"
-        | "Droste" | "Nest" | "Polar" | "Tunnel wrap" | "Cube tiles" | "Sphere" | "Plane" | "Kaleido tunnel" => Job::Structure,
-        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" => Job::Warp,
+        | "Droste" | "Nest" | "Polar" | "Tunnel wrap" | "Cube tiles" | "Sphere" | "Plane" | "Kaleido tunnel" | "Twisted screens"
+        | "Rollers" | "Pleats" | "Hall" | "Lattice" | "Terraces" => Job::Structure,
+        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" | "Studs" => Job::Warp,
         "Feedback" | "Trails" | "Zoom blur" | "Spin blur" | "Slit-scan" | "Time displace" => Job::Time,
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
@@ -141,7 +142,7 @@ pub(crate) const COARSE: &[&str] =
 /// Sources that already repeat a cell, and the effects that would only repeat it again.
 pub(crate) const REPEATED: &[&str] = &["Grid", "Checker", "LED wall", "Hex", "Truchet", "Drift", "Gears", "Clovers"];
 
-pub(crate) const REPEATS: &[&str] = &["Tile", "Tile spin", "Slices", "Clone", "Time clone", "Cube tiles"];
+pub(crate) const REPEATS: &[&str] = &["Tile", "Tile spin", "Slices", "Clone", "Time clone", "Cube tiles", "Hall", "Lattice"];
 
 /// Generators that are no look on their own, so no Source tile offers them.
 pub(crate) const PLAIN: &[&str] = &["Solid", "Gradient"];

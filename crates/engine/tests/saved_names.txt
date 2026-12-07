@@ -170,3 +170,10 @@ effect	Track Field	Amount|Size|Level|Hold|Links|Reach|Diagonals|Colour
 effect	Blur	Amount
 effect	Inverted tiles	Columns|Rows|Amount|Checker|Every|Split|Fade|Mix|Keep colour
 effect	Pin screen	Pins|Depth|Tilt|Sway|Kick
+effect	Twisted screens	Bars|Twist|Phase|Flip
+effect	Rollers	Rows|Round|Roll|Flip|Stagger
+effect	Pleats	Folds|Depth|Sway|Angle|Kick
+effect	Hall	Width|Pace|Sway|Fog|Kick
+effect	Lattice	Zoom|Thick|Pace|Tile|Body|Kick
+effect	Terraces	Steps|Height|Tilt|Sway|Kick
+effect	Studs	Studs|Height|Top|Angle|Kick

@@ -740,4 +740,74 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How much higher the pins jump on the beat; 0 none.",
         ],
     ),
+    (
+        "Twisted screens",
+        &[
+            "How many bars across, 4 to 40.",
+            "How far the bars twist along their length; 0 none.",
+            "How far each bar runs behind its neighbour.",
+            "How often the bars turn a quarter.",
+        ],
+    ),
+    (
+        "Rollers",
+        &[
+            "How many drums, 3 to 24.",
+            "0 flat bands, 1 round drums.",
+            "How fast the drums roll evenly.",
+            "How often the drums roll half a turn at once.",
+            "How far each drum's flip runs behind the one below.",
+        ],
+    ),
+    (
+        "Pleats",
+        &[
+            "How many folds across, 3 to 32.",
+            "How deep the folds are; 0 flat.",
+            "How far the camera swings from side to side.",
+            "0 upright folds, 1 lying.",
+            "How much deeper the folds jump on the beat; 0 none.",
+        ],
+    ),
+    (
+        "Hall",
+        &[
+            "How wide the columns are.",
+            "How fast it flies.",
+            "How far the camera looks from side to side.",
+            "How soon the columns fade into the dark.",
+            "How much the columns swell on the beat; 0 none.",
+        ],
+    ),
+    (
+        "Lattice",
+        &[
+            "Coarse walls to fine ones.",
+            "Thin walls to nearly solid.",
+            "How fast it flies.",
+            "How many times the picture repeats on the walls.",
+            "How much the walls show where the picture is black.",
+            "How much the walls thicken on the beat; 0 none.",
+        ],
+    ),
+    (
+        "Terraces",
+        &[
+            "How many plates, 3 to 24.",
+            "How high the brightest plate stands; 0 flat.",
+            "0 seen straight on, 1 from far below.",
+            "How far the camera swings from side to side.",
+            "How much higher the plates jump on the beat; 0 none.",
+        ],
+    ),
+    (
+        "Studs",
+        &[
+            "How many studs across, 4 to 40.",
+            "How far each side shifts the picture; 0 none.",
+            "The flat middle of each stud; 0 a point.",
+            "Turns the grid, up to an eighth of a turn.",
+            "How much higher the studs jump on the beat; 0 none.",
+        ],
+    ),
 ];

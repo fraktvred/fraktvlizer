@@ -269,6 +269,8 @@ impl Vibe {
                 "Movement",
                 "Hold",
                 "Inverted tiles",
+                "Twisted screens",
+                "Studs",
             ],
             Vibe::Build => &[
                 "Pixelate",
@@ -302,6 +304,11 @@ impl Vibe {
                 "Iris",
                 "Delay",
                 "Pin screen",
+                "Rollers",
+                "Pleats",
+                "Hall",
+                "Lattice",
+                "Terraces",
             ],
             Vibe::Chill => &[
                 "Hue",

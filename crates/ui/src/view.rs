@@ -259,8 +259,26 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Time clone",
         ],
     ),
-    ("Transform", FX, &["Cube tiles", "Plane", "Scroll", "Skew", "Sphere", "Tunnel wrap", "Zoom rotate"]),
-    ("Distort", WGSL, &["Bulge", "Displace", "Polar", "Reeded glass", "Ring spin", "Ripple", "Swirl"]),
+    (
+        "Transform",
+        FX,
+        &[
+            "Cube tiles",
+            "Hall",
+            "Lattice",
+            "Plane",
+            "Pleats",
+            "Rollers",
+            "Scroll",
+            "Skew",
+            "Sphere",
+            "Terraces",
+            "Tunnel wrap",
+            "Twisted screens",
+            "Zoom rotate",
+        ],
+    ),
+    ("Distort", WGSL, &["Bulge", "Displace", "Polar", "Reeded glass", "Ring spin", "Ripple", "Studs", "Swirl"]),
     // not "Beat": the sources have a Beat folder, and folders fold by name
     ("Hits", Color32::from_rgb(0xe8, 0x6a, 0x8a), &["Bump", "Iris", "Shake", "Strobe"]),
     // all but Interlace and Noise mosh read earlier frames (`engine::Memory`)
