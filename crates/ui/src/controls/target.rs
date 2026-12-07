@@ -480,7 +480,16 @@ impl Target {
             Target::FrameRate(fps) => format!("{fps} fps"),
             Target::SpeedDouble => "Speed ×2".into(),
             Target::SpeedHalf => "Speed ×½".into(),
-            _ => "Parameter".into(),
+            Target::LayerOpacity(_)
+            | Target::LayerEffect { .. }
+            | Target::ClipEffect { .. }
+            | Target::ClipParam { .. }
+            | Target::PatchParam { .. }
+            | Target::CompositionEffect { .. }
+            | Target::Colour { .. }
+            | Target::ObjectValue { .. }
+            | Target::ObjectSwitch { .. }
+            | Target::ObjectDice { .. } => "Parameter".into(),
         }
     }
 
@@ -495,79 +504,87 @@ impl Target {
         Some(Target::Colour { layer, column, effect: Some(effect), colour: Some(colour), channel })
     }
 
-    /// The layer it points into, by position.
-    pub fn layer(&self) -> Option<usize> {
-        match *self {
-            Target::Clip { layer, .. }
-            | Target::Stop(layer)
+    /// The layer, column, group and deck it names by position. The one place that says so, with no
+    /// arm for "the rest": a new kind of target must say here where it points, or renumbering the
+    /// show would leave its mappings behind without a word.
+    fn places(&mut self) -> Places<'_> {
+        let mut places = Places { layer: None, column: None, group: None, deck: None };
+        match self {
+            Target::Clip { layer, column }
+            | Target::ClipEffect { layer, column, .. }
+            | Target::ClipParam { layer, column, .. }
+            | Target::PatchParam { layer, column, .. } => (places.layer, places.column) = (Some(layer), Some(column)),
+            Target::Stop(layer)
             | Target::LayerOpacity(layer)
             | Target::LayerEffect { layer, .. }
-            | Target::ClipEffect { layer, .. }
-            | Target::ClipParam { layer, .. }
-            | Target::PatchParam { layer, .. }
-            | Target::Colour { layer: Some(layer), .. }
             | Target::Bypass(layer)
-            | Target::Solo(layer) => Some(layer),
-            _ => None,
+            | Target::Solo(layer) => places.layer = Some(layer),
+            Target::Column(column) => places.column = Some(column),
+            Target::Colour { layer, column, .. } => (places.layer, places.column) = (layer.as_mut(), column.as_mut()),
+            Target::GroupSolo(group) | Target::GroupBypass(group) => places.group = Some(group),
+            Target::Deck(deck) => places.deck = Some(deck),
+            Target::MasterOpacity
+            | Target::MasterSpeed
+            | Target::Blackout
+            | Target::Tap
+            | Target::BlackoutToggle
+            | Target::StrobeToggle
+            | Target::StrobeRate
+            | Target::StopAll
+            | Target::CompositionEffect { .. }
+            | Target::Crossfader
+            | Target::Cue { .. }
+            | Target::AudioGain
+            | Target::Jam(_)
+            | Target::Capture(_)
+            | Target::Autopilot(_)
+            | Target::Lights(_)
+            | Target::LightFeature { .. }
+            | Target::AutoTempo
+            | Target::Bpm
+            | Target::AutoGain
+            | Target::ObjectValue { .. }
+            | Target::ObjectSwitch { .. }
+            | Target::ObjectDice { .. }
+            | Target::Gate(_)
+            | Target::FrameRate(_)
+            | Target::SpeedDouble
+            | Target::SpeedHalf => {}
         }
+        places
+    }
+
+    /// The layer it points into, by position.
+    pub fn layer(&self) -> Option<usize> {
+        { *self }.places().layer.copied()
     }
 
     /// The group it points at, by position.
     pub fn group(&self) -> Option<usize> {
-        match *self {
-            Target::GroupSolo(group) | Target::GroupBypass(group) => Some(group),
-            _ => None,
-        }
+        { *self }.places().group.copied()
     }
 
     /// The column it points into, by position (the built-in column keys aside, which the caller
     /// leaves alone).
     pub fn column(&self) -> Option<usize> {
-        match *self {
-            Target::Clip { column, .. }
-            | Target::Column(column)
-            | Target::ClipEffect { column, .. }
-            | Target::ClipParam { column, .. }
-            | Target::Colour { column: Some(column), .. }
-            | Target::PatchParam { column, .. } => Some(column),
-            _ => None,
-        }
+        { *self }.places().column.copied()
     }
 
     /// The same target in the column at `at`.
-    pub fn at_column(self, at: usize) -> Target {
-        let mut target = self;
-        match &mut target {
-            Target::Clip { column, .. }
-            | Target::Column(column)
-            | Target::ClipEffect { column, .. }
-            | Target::ClipParam { column, .. }
-            | Target::Colour { column: Some(column), .. }
-            | Target::PatchParam { column, .. } => *column = at,
-            _ => {}
+    pub fn at_column(mut self, at: usize) -> Target {
+        if let Some(column) = self.places().column {
+            *column = at;
         }
-        target
+        self
     }
 
     /// The same target on the layer or group at `at`, whichever of the two it points at.
-    pub fn at(self, at: usize) -> Target {
-        let mut target = self;
-        match &mut target {
-            Target::Clip { layer, .. }
-            | Target::Stop(layer)
-            | Target::LayerOpacity(layer)
-            | Target::LayerEffect { layer, .. }
-            | Target::ClipEffect { layer, .. }
-            | Target::ClipParam { layer, .. }
-            | Target::PatchParam { layer, .. }
-            | Target::Colour { layer: Some(layer), .. }
-            | Target::Bypass(layer)
-            | Target::Solo(layer)
-            | Target::GroupSolo(layer)
-            | Target::GroupBypass(layer) => *layer = at,
-            _ => {}
+    pub fn at(mut self, at: usize) -> Target {
+        let places = self.places();
+        if let Some(place) = places.layer.or(places.group) {
+            *place = at;
         }
-        target
+        self
     }
 
     /// Where a 3D target points: the source's place and the row's (None: the source's own value).
@@ -591,34 +608,18 @@ impl Target {
 
     /// The same target after layers or columns were renumbered; None when what it named is gone.
     pub fn moved(&self, moved: &crate::structure::Moved) -> Option<Target> {
-        let (l, c) = (|layer: usize| moved.layer(layer), |column: usize| moved.column(column));
-        Some(match *self {
-            Target::Clip { layer, column } => Target::Clip { layer: l(layer)?, column: c(column)? },
-            Target::Column(column) => Target::Column(c(column)?),
-            Target::Stop(layer) => Target::Stop(l(layer)?),
-            Target::LayerOpacity(layer) => Target::LayerOpacity(l(layer)?),
-            Target::Bypass(layer) => Target::Bypass(l(layer)?),
-            Target::Solo(layer) => Target::Solo(l(layer)?),
-            Target::LayerEffect { layer, effect, param } => Target::LayerEffect { layer: l(layer)?, effect, param },
-            Target::ClipEffect { layer, column, effect, param } => {
-                Target::ClipEffect { layer: l(layer)?, column: c(column)?, effect, param }
-            }
-            Target::ClipParam { layer, column, param } => Target::ClipParam { layer: l(layer)?, column: c(column)?, param },
-            Target::PatchParam { layer, column, index } => Target::PatchParam { layer: l(layer)?, column: c(column)?, index },
-            Target::Colour { layer, column, effect, colour, channel } => {
-                let layer = match layer {
-                    Some(layer) => Some(l(layer)?),
-                    None => None,
-                };
-                let column = match column {
-                    Some(column) => Some(c(column)?),
-                    None => None,
-                };
-                Target::Colour { layer, column, effect, colour, channel }
-            }
-            Target::Deck(deck) => Target::Deck(moved.deck(deck)?),
-            other => other,
-        })
+        let mut target = *self;
+        let places = target.places();
+        if let Some(layer) = places.layer {
+            *layer = moved.layer(*layer)?;
+        }
+        if let Some(column) = places.column {
+            *column = moved.column(*column)?;
+        }
+        if let Some(deck) = places.deck {
+            *deck = moved.deck(*deck)?;
+        }
+        Some(target)
     }
 
     /// Where a slider target stands now, as the value `apply` would set; None for a button target
@@ -721,10 +722,23 @@ impl Target {
                 }
             }
             Target::StrobeRate => show.master.strobe_rate = value,
-            Target::FrameRate(0) if pressed => show.master.freeze = !show.master.freeze,
-            Target::FrameRate(fps) if pressed => (show.fps, show.master.freeze) = (fps.clamp(1, 240), false),
-            Target::SpeedDouble if pressed => toggle_speed(show, 2.0),
-            Target::SpeedHalf if pressed => toggle_speed(show, 0.5),
+            Target::FrameRate(fps) => {
+                if pressed && fps == 0 {
+                    show.master.freeze = !show.master.freeze;
+                } else if pressed {
+                    (show.fps, show.master.freeze) = (fps.clamp(1, 240), false);
+                }
+            }
+            Target::SpeedDouble => {
+                if pressed {
+                    toggle_speed(show, 2.0);
+                }
+            }
+            Target::SpeedHalf => {
+                if pressed {
+                    toggle_speed(show, 0.5);
+                }
+            }
             Target::StopAll => {
                 if pressed {
                     show.layers.iter_mut().for_each(engine::Layer::stop);
@@ -766,13 +780,42 @@ impl Target {
                     child.enabled = !child.enabled;
                 }
             }
-            _ => {
+            // the sliders `param` finds
+            Target::LayerOpacity(_)
+            | Target::LayerEffect { .. }
+            | Target::ClipEffect { .. }
+            | Target::ClipParam { .. }
+            | Target::PatchParam { .. }
+            | Target::CompositionEffect { .. }
+            | Target::Colour { .. }
+            | Target::ObjectValue { .. } => {
                 if let Some(param) = self.param(show) {
                     param.value = value;
                 }
             }
+            // what only the app can do, since its state is no part of the show (`App::act_on`)
+            Target::StrobeToggle
+            | Target::Cue { .. }
+            | Target::Deck(_)
+            | Target::AudioGain
+            | Target::AutoGain
+            | Target::Jam(_)
+            | Target::Capture(_)
+            | Target::Autopilot(_)
+            | Target::Lights(_)
+            | Target::LightFeature { .. }
+            | Target::ObjectDice { .. }
+            | Target::Gate(_) => {}
         }
     }
+}
+
+/// Where a `Target` points by position (`Target::places`), each to read or to renumber.
+struct Places<'a> {
+    layer: Option<&'a mut usize>,
+    column: Option<&'a mut usize>,
+    group: Option<&'a mut usize>,
+    deck: Option<&'a mut usize>,
 }
 
 /// Whether a knob moving from `was` to `now` (both as its target's values; `was` None for its
