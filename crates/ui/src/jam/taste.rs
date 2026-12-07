@@ -331,7 +331,7 @@ pub(crate) fn jumps(owner: &str, index: usize) -> bool {
         Some(def) => (def.reading(index), def.glides(index)),
         None => match EFFECTS.iter().find(|def| def.name == owner) {
             Some(def) => (def.reading(index), def.glides(index)),
-            None => return false,
+            None => return crate::plugins::jumps(owner, index),
         },
     };
     matches!(reading, engine::Reading::Steps(_)) && !glides

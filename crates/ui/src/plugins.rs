@@ -205,8 +205,19 @@ pub fn shown(kind: &str) -> &str {
 }
 
 /// Each FFGL source made into a generator for Jam (`source_def`), with the places of the values Jam
-/// leaves be (`fixed`); newest last.
-static SOURCE_DEFS: Mutex<Vec<(&'static GeneratorDef, Vec<usize>)>> = Mutex::new(Vec::new());
+/// leaves be (`fixed`) and of those read in whole steps (`jumps`); newest last.
+static SOURCE_DEFS: Mutex<Vec<SourceDef>> = Mutex::new(Vec::new());
+
+struct SourceDef {
+    def: &'static GeneratorDef,
+    fixed: Vec<usize>,
+    stepped: Vec<usize>,
+}
+
+/// The newest stand-in made for the FFGL source `kind`, seen by `read`.
+fn source<T>(kind: &str, read: impl FnOnce(&SourceDef) -> T) -> Option<T> {
+    engine::lock(&SOURCE_DEFS).iter().rev().find(|source| source.def.name == kind).map(read)
+}
 
 /// The FFGL source `kind`, made from `info`, as a generator Jam and Dice read like a built-in one
 /// (user, 2026-12-04: Jam moves a plugin source's own values): its values' names and defaults, no
@@ -220,8 +231,8 @@ pub fn source_def(kind: &str, info: &ffgl::PluginInfo) -> &'static GeneratorDef 
         def.name == kind
             && def.params.iter().map(|(name, default)| (*name, *default)).eq(info.params.iter().map(|p| (p.name.as_str(), p.default)))
     };
-    if let Some((def, _)) = kept.iter().rev().find(|(def, _)| same(def)) {
-        return def;
+    if let Some(source) = kept.iter().rev().find(|source| same(source.def)) {
+        return source.def;
     }
     let params: Vec<(&'static str, f32)> =
         info.params.iter().map(|param| (&*Box::leak(param.name.clone().into_boxed_str()), param.default)).collect();
@@ -231,7 +242,11 @@ pub fn source_def(kind: &str, info: &ffgl::PluginInfo) -> &'static GeneratorDef 
         .filter(|(_, param)| matches!(param.kind, ffgl::ParamKind::Event | ffgl::ParamKind::Unsupported(_)))
         .map(|(at, _)| at)
         .collect();
-    kept.push((def, fixed));
+    let stepped = (info.params.iter().enumerate())
+        .filter(|(_, param)| matches!(param.kind.reading(), Some(engine::Reading::Steps(_))))
+        .map(|(at, _)| at)
+        .collect();
+    kept.push(SourceDef { def, fixed, stepped });
     def
 }
 
@@ -245,14 +260,19 @@ pub fn generator(name: &str) -> Option<&'static GeneratorDef> {
     if let Some((_, info)) = ffgl::usable(file).filter(|(_, info)| info.kind == PluginKind::Source) {
         return Some(source_def(name, &info));
     }
-    engine::lock(&SOURCE_DEFS).iter().rev().find(|(def, _)| def.name == name).map(|(def, _)| *def)
+    source(name, |source| source.def)
 }
 
 /// Whether Jam and Dice leave value `index` of the generator `owner` be: an FFGL source's event (a
 /// button held while over a half) or a value no slider shows (text, a file).
 pub fn fixed(owner: &str, index: usize) -> bool {
-    ffgl::parse(owner).is_some()
-        && engine::lock(&SOURCE_DEFS).iter().rev().find(|(def, _)| def.name == owner).is_some_and(|(_, fixed)| fixed.contains(&index))
+    ffgl::parse(owner).is_some() && source(owner, |source| source.fixed.contains(&index)) == Some(true)
+}
+
+/// Whether value `index` of the FFGL source `owner` is read in whole steps (a whole number, a toggle, a
+/// choice): the plugin never glides between them, so Jam sets no such value moving (`taste::jumps`).
+pub fn jumps(owner: &str, index: usize) -> bool {
+    ffgl::parse(owner).is_some() && source(owner, |source| source.stepped.contains(&index)) == Some(true)
 }
 
 impl App {

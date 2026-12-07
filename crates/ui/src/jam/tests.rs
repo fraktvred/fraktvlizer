@@ -1227,8 +1227,10 @@ fn a_measured_ffgl_source_is_offered_and_its_own_values_move() {
             assert!(held_still(&tile.clip), "{}: {:?}", tile.label, tile.clip.params);
             assert!(!tile.label.contains("FFGL"), "{}", tile.label);
             moved += usize::from(tile.clip.params[..2] != base.params[..2]);
+            assert!(tile.clip.params[1].modulation.is_none(), "{}: Bands is read in whole steps, so it is never set moving", tile.label);
         }
     }
+    assert!(jumps(&kind, 1) && !jumps(&kind, 0));
     assert!(moved > 0, "no tile moved the source's own values");
     let mut diced = base.clone();
     assert_eq!(crate::clips::dice(&mut diced, &[], &mut crate::graph::Rng(3), false), Some(2), "Dice throws its two sliders");
