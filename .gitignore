@@ -1,4 +1,6 @@
 target/
+# Source, not a build folder: the children of crates/ui/src/controls/target.rs
+!/crates/ui/src/controls/target/
 /output.json
 /show.json
 /mappings.json
