@@ -278,7 +278,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Zoom rotate",
         ],
     ),
-    ("Distort", WGSL, &["Bulge", "Displace", "Polar", "Reeded glass", "Ring spin", "Ripple", "Studs", "Swirl"]),
+    ("Distort", WGSL, &["Bulge", "Displace", "Polar", "Reeded glass", "Ring spin", "Ripple", "Swirl"]),
     // not "Beat": the sources have a Beat folder, and folders fold by name
     ("Hits", Color32::from_rgb(0xe8, 0x6a, 0x8a), &["Bump", "Iris", "Shake", "Strobe"]),
     // all but Interlace and Noise mosh read earlier frames (`engine::Memory`)

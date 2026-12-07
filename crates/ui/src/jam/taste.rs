@@ -28,7 +28,7 @@ pub(crate) fn job(effect: &str) -> Job {
         "Mirror" | "Kaleido" | "Hex kaleido" | "Bendoscope" | "Tile" | "Tile spin" | "Slices" | "Clone" | "Time clone" | "Fold"
         | "Droste" | "Nest" | "Polar" | "Tunnel wrap" | "Cube tiles" | "Sphere" | "Plane" | "Kaleido tunnel" | "Twisted screens"
         | "Rollers" | "Pleats" | "Hall" | "Lattice" | "Terraces" => Job::Structure,
-        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" | "Studs" => Job::Warp,
+        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" => Job::Warp,
         "Feedback" | "Trails" | "Zoom blur" | "Spin blur" | "Slit-scan" | "Time displace" => Job::Time,
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,

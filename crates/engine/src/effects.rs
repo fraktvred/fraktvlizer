@@ -238,8 +238,8 @@ impl EffectDef {
             }
             // 24 + floor(p * 96) pins across
             ("Pin screen", 0) => Steps::floor(96.0, 24.0, 1.0),
-            // 4 + floor(p * 36) bars or studs across
-            ("Twisted screens", 0) | ("Studs", 0) => Steps::floor(36.0, 4.0, 1.0),
+            // 4 + floor(p * 36) bars across
+            ("Twisted screens", 0) => Steps::floor(36.0, 4.0, 1.0),
             // 3 + floor(p * 21) drums or steps
             ("Rollers", 0) | ("Terraces", 0) => Steps::floor(21.0, 3.0, 1.0),
             // 3 + floor(p * 29) folds
@@ -1449,7 +1449,7 @@ pub const EFFECTS: &[EffectDef] = &[
                 the relief.",
         wgsl: include_str!("effects/pin_screen.wgsl"),
     },
-    // The seven below: the user's picks from the raymarch effect playground (2026-12-07, WebGL prototypes), at the
+    // The six below: the user's picks from the raymarch effect playground (2026-12-07, WebGL prototypes), at the
     // values shown there. What a prototype's Speed or Roll scaled in time is a picker of beat paces here.
     EffectDef {
         name: "Twisted screens",
@@ -1528,19 +1528,6 @@ pub const EFFECTS: &[EffectDef] = &[
                 plates jump on the beat (0 none).",
         about: "The picture as a stack of plates, brighter parts standing higher. *Tilt* looks along them.",
         wgsl: include_str!("effects/terraces.wgsl"),
-    },
-    EffectDef {
-        name: "Studs",
-        params: &[("Studs", 0.3), ("Height", 0.4), ("Top", 0.2), ("Angle", 0.0), ("Kick", 0.5)],
-        look: "Shows the picture through a wall of square glass pyramids: each of a stud's four sides shifts the picture \
-                its own way, so every stud holds four displaced pieces of it, the sides towards the upper left lighter, \
-                the others darker, with dark seams between studs and along their ridges. Studs 4 (0) to 40 across; \
-                Height how far the sides shift the picture (0 is the picture as it was); Top the flat middle of each \
-                stud, which leaves the picture in place (0 a point, 1 all flat); Angle turns the grid up to an eighth of \
-                a turn; Kick how much higher the studs jump on the beat (0 none).",
-        about: "The picture through a wall of glass pyramids, each side bending it its own way. *Top* cuts the points \
-                off flat.",
-        wgsl: include_str!("effects/studs.wgsl"),
     },
 ];
 

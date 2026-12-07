@@ -800,14 +800,4 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How much higher the plates jump on the beat; 0 none.",
         ],
     ),
-    (
-        "Studs",
-        &[
-            "How many studs across, 4 to 40.",
-            "How far each side shifts the picture; 0 none.",
-            "The flat middle of each stud; 0 a point.",
-            "Turns the grid, up to an eighth of a turn.",
-            "How much higher the studs jump on the beat; 0 none.",
-        ],
-    ),
 ];

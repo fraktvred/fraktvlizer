@@ -270,7 +270,6 @@ impl Vibe {
                 "Hold",
                 "Inverted tiles",
                 "Twisted screens",
-                "Studs",
             ],
             Vibe::Build => &[
                 "Pixelate",
