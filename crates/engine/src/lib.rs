@@ -118,8 +118,8 @@ pub use shader_check::*;
 pub use shapes::{Order, ShapeEffect, ShapeKind};
 pub use show::{
     Blend, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE, Master,
-    Modulation, NEVER, NEVER_GATE, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source, fit_in_f32, spectrum_hz,
-    write_whole,
+    Modulation, NEVER, NEVER_GATE, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source, StrobeShows, fit_in_f32,
+    spectrum_hz, write_whole,
 };
 use steps::*;
 pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};
@@ -387,6 +387,7 @@ pub struct Engine {
     /// The Text nodes' glyph atlas (`text::glyph_atlas`) in group 2, bound for every patch.
     glyphs: wgpu::BindGroup,
     dim_pipeline: wgpu::RenderPipeline,
+    flash_pipeline: wgpu::RenderPipeline,
     transition_pipeline: wgpu::RenderPipeline,
     blit_pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     video_pipeline: wgpu::RenderPipeline,
@@ -451,6 +452,8 @@ impl Engine {
             WORK_FORMAT,
             Some(wgpu::BlendState { color: dim_blend, alpha: dim_blend }),
         );
+        let flash_pipeline =
+            pipeline(&device, &plain_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{FLASH_FRAGMENT}")), WORK_FORMAT, None);
         let text_pipeline =
             pipeline(&device, &source_layout, &shader(&device, &format!("{VERTEX}{UNIFORM}{SOURCE}{TEXT_FRAGMENT}")), WORK_FORMAT, None);
         let image_pipeline =
@@ -642,6 +645,7 @@ impl Engine {
             particle_bind_layout,
             pipelines: Taken::new(pipelines),
             dim_pipeline,
+            flash_pipeline,
             transition_pipeline,
             texts: DrawnCache::default(),
             text_pipeline,

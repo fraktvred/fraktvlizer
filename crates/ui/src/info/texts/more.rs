@@ -50,7 +50,12 @@ pub const TEXTS: &[Text] = &[
         "Hides the handles and outlines showing on the output.",
         &[("Click", "Hide"), ("⌘E", "Toggle")],
     ),
-    ("more-strobe-chip", "Strobe", "Blinks every output to black with the beat.", &[("Click", "Turn off"), ("S", "Toggle")]),
+    (
+        "more-strobe-chip",
+        "Strobe",
+        "Flashes every output with the beat, by hand or Autopilot's on a drop.",
+        &[("Click", "Turn off"), ("S", "Toggle")],
+    ),
     ("more-freeze-chip", "Frozen", "Every output holds its last picture. Blackout still goes black.", &[("Click", "Play on")]),
     (
         "more-show-mode",

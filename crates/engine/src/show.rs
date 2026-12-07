@@ -237,13 +237,25 @@ pub struct Master {
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub lights: f32,
     /// The strobe over the whole output (S), on while set: a switch, not an effect in a look, so
-    /// Jam and Autopilot never bring or take it (user, 2026-11-22). Live, not saved, as `blackout`.
+    /// Jam never brings or takes it (user, 2026-11-22). Live, not saved, as `blackout`.
     #[serde(skip)]
     pub strobe: bool,
+    /// Autopilot's burst on a caught drop (user, 2026-12-07): strobes as `strobe` does, but never
+    /// past `MOST_FLASHES` a second (the cap is Autopilot's only; by hand the Rate goes to 8 a beat).
+    /// A flag of its own, so a burst never takes the user's switch. Live, as `strobe`.
+    #[serde(skip)]
+    pub strobe_auto: bool,
     /// Its speed as the Strobe effect's Rate: 0..1 over 1/2, 1, 2, 4, 8 flashes a beat. Saved like
     /// `opacity`; left out at the effect's default, so shows without it are written as before.
     #[serde(default = "strobe_rate", skip_serializing_if = "is_strobe_rate")]
     pub strobe_rate: f32,
+    /// What each flash shows over the whole frame (user, 2026-12-07; before, the picture blinked to
+    /// black). White by default; black over the picture blinks it as before.
+    #[serde(default = "white", skip_serializing_if = "is_white")]
+    pub strobe_colour: crate::Colour,
+    /// Between flashes black, a stroboscope in the dark; else the picture.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strobe_over_black: bool,
     /// The output holds its last picture while set (the fps menu's Freeze, user 2026-12-03). Live,
     /// not saved, as `blackout`: a show must never open frozen.
     #[serde(skip)]
@@ -266,21 +278,68 @@ fn is_strobe_rate(value: &f32) -> bool {
     *value == strobe_rate()
 }
 
-/// The share of each of the strobe's flashes the picture shows: the Strobe effect's default Duty.
-const STROBE_DUTY: f32 = 0.5;
+fn white() -> crate::Colour {
+    crate::Colour::from([1.0; 3])
+}
+
+fn is_white(colour: &crate::Colour) -> bool {
+    *colour == white()
+}
+
+/// How long a flash lasts, in seconds, at most half of each flash's cycle: short, as a stroboscope's,
+/// but over 33 ms so a 30 fps output never falls between two frames and misses one. A guess.
+const FLASH_SECONDS: f32 = 0.05;
+
+/// What the master strobe shows this moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrobeShows {
+    /// The picture: the strobe is off, or between flashes over the picture.
+    Picture,
+    /// The flash colour over the whole frame.
+    Flash,
+    /// Black between flashes (`Master::strobe_over_black`).
+    Dark,
+}
 
 impl Master {
-    /// Whether the picture shows at `beat`: always with the strobe off, else for the first half of
-    /// each flash, as the Strobe effect's `step(fract(beat * flashes), duty)`.
-    pub fn strobe_lit(&self, beat: f32) -> bool {
-        let flashes = 2f32.powf((self.strobe_rate.clamp(0.0, 1.0) * 4.99).floor() - 1.0);
-        !self.strobe || (beat * flashes).rem_euclid(1.0) <= STROBE_DUTY
+    /// What shows at `beat` (at `bpm`): a flash at the start of each of the Rate's cycles, for
+    /// `FLASH_SECONDS`. Autopilot's burst alone slows down a step at a time until it keeps to
+    /// `MOST_FLASHES` a second, with a tenth to spare as the 3D Strobe has (frames land late or early).
+    pub fn strobe_shows(&self, beat: f32, bpm: f32) -> StrobeShows {
+        if !self.strobe && !self.strobe_auto {
+            return StrobeShows::Picture;
+        }
+        // a tempo that is no number counts as the fastest, so the cap still holds
+        let per_second = if bpm.is_finite() { bpm.max(1.0) / 60.0 } else { f32::MAX };
+        let mut flashes = 2f32.powf((self.strobe_rate.clamp(0.0, 1.0) * 4.99).floor() - 1.0);
+        if !self.strobe {
+            while flashes > 0.5 && per_second * flashes > crate::presets::MOST_FLASHES * 0.9 {
+                flashes *= 0.5;
+            }
+        }
+        let share = (FLASH_SECONDS * per_second * flashes).min(0.5);
+        match (beat * flashes).rem_euclid(1.0) < share {
+            true => StrobeShows::Flash,
+            false if self.strobe_over_black => StrobeShows::Dark,
+            false => StrobeShows::Picture,
+        }
     }
 }
 
 impl Default for Master {
     fn default() -> Master {
-        Master { opacity: 1.0, speed: 1.0, blackout: false, lights: 1.0, strobe: false, strobe_rate: strobe_rate(), freeze: false }
+        Master {
+            opacity: 1.0,
+            speed: 1.0,
+            blackout: false,
+            lights: 1.0,
+            strobe: false,
+            strobe_auto: false,
+            strobe_rate: strobe_rate(),
+            strobe_colour: white(),
+            strobe_over_black: false,
+            freeze: false,
+        }
     }
 }
 
@@ -1379,7 +1438,7 @@ impl Show {
     /// when, solo and blackout. What undo and the Agent compare, so firing a clip is no edit.
     pub fn saved_part(&self) -> Show {
         let mut saved = self.clone();
-        (saved.master.blackout, saved.master.strobe, saved.master.freeze) = (false, false, false);
+        (saved.master.blackout, saved.master.strobe, saved.master.strobe_auto, saved.master.freeze) = (false, false, false, false);
         saved.lights_on.clear();
         for layer in &mut saved.layers {
             (layer.playing, layer.solo, layer.held, layer.fade, layer.clock) = (None, false, None, None, None);
@@ -1424,7 +1483,9 @@ impl Show {
     /// This show with what is live in `live` carried over (see `saved_part`), layers matched by
     /// `match_layers`; a layer whose slot no longer has the clip it played stays stopped.
     pub fn with_live_from(mut self, live: &Show) -> Show {
-        (self.master.blackout, self.master.strobe, self.master.freeze) = (live.master.blackout, live.master.strobe, live.master.freeze);
+        let master = &live.master;
+        (self.master.blackout, self.master.strobe, self.master.strobe_auto, self.master.freeze) =
+            (master.blackout, master.strobe, master.strobe_auto, master.freeze);
         self.lights_on.clone_from(&live.lights_on);
         let groups = self.match_groups(live);
         for (group, from) in self.groups.iter_mut().zip(groups) {
@@ -1494,6 +1555,7 @@ impl Show {
         (self.width, self.height) = (self.width.clamp(1, MAX_SIDE), self.height.clamp(1, MAX_SIDE));
         self.master.lights = if self.master.lights.is_nan() { 1.0 } else { self.master.lights.clamp(0.0, 1.0) };
         self.master.strobe_rate = if self.master.strobe_rate.is_nan() { strobe_rate() } else { self.master.strobe_rate.clamp(0.0, 1.0) };
+        self.master.strobe_colour.mend();
         self.deck = self.deck.min(self.decks.len().saturating_sub(1));
         let columns = self.decks.iter_mut().map(|deck| &mut deck.autopilot).chain([&mut self.autopilot]);
         for column in columns.flatten() {

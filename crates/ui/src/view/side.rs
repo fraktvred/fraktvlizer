@@ -121,14 +121,17 @@ pub(crate) fn composition_panel(
                     let button = ((ui.available_width() - 12.0 - 60.0) / 2.0).clamp(0.0, 110.0);
                     let width = ui.available_width() - 2.0 * (button + 6.0);
                     crate::transitions::curve_picker(ui, &mut show.crossfader, width);
-                    let strobe = if show.master.strobe { Button::new("STROBE").chip() } else { Button::new("Strobe") };
+                    let strobing = show.master.strobe || show.master.strobe_auto;
+                    let strobe = if strobing { Button::new("STROBE").chip() } else { Button::new("Strobe") };
                     let strobe = strobe.key("S").width(button).show(ui).hint(ui, "strobe");
                     let blackout = if show.master.blackout { Button::new("BLACKOUT").chip() } else { Button::new("Blackout") };
                     (strobe, blackout.key("B").width(button).show(ui).hint(ui, "blackout"))
                 })
                 .inner;
+            // lit by Autopilot's burst too, so a click on it ends that rather than switching the strobe on
             if strobe.clicked() && !map_mode {
-                show.master.strobe = !show.master.strobe;
+                let off = show.master.strobe || show.master.strobe_auto;
+                (show.master.strobe, show.master.strobe_auto) = (!off, false);
             }
             if blackout.clicked() && !map_mode {
                 show.master.blackout = !show.master.blackout;

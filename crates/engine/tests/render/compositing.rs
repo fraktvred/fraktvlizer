@@ -167,6 +167,17 @@ fn modulators_and_master_change_the_picture() {
     near(centre_of(&mut e, &s, &signals), 96);
     s.master.blackout = true;
     near(centre_of(&mut e, &s, &signals), 0);
+    // the strobe: its colour over everything on a flash (Blackout still wins), the picture or black between
+    let (flash, between) = (Signals { beat: 0.0, bpm: 120.0, ..signals }, Signals { beat: 0.3, bpm: 120.0, ..signals });
+    (s.master.strobe, s.master.strobe_colour) = (true, engine::Colour::from([0.4, 0.0, 0.0]));
+    near(centre_of(&mut e, &s, &flash), 0);
+    s.master.blackout = false;
+    near(centre_of(&mut e, &s, &flash), 102);
+    let picture = centre_of(&mut e, &Show { master: engine::Master { strobe: false, ..s.master.clone() }, ..s.clone() }, &between);
+    assert!(picture > 20, "a picture to tell from black: {picture}");
+    near(centre_of(&mut e, &s, &between), picture);
+    s.master.strobe_over_black = true;
+    near(centre_of(&mut e, &s, &between), 0);
 }
 
 #[test]

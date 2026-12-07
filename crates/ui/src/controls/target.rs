@@ -57,7 +57,8 @@ pub enum Target {
     /// one is (the Agent's schema has no room for a variant each): with `effect`, own colour `colour` of that
     /// effect in the clip's chain, the layer's when `column` is None, the composition's when `layer` is None
     /// too; without, own colour `colour` of the clip at `layer` and `column`, its text's colour when `colour`
-    /// is None; all None, the background.
+    /// is None; all None, the background; only `colour` set (any number), the strobe's colour (no variant of its own
+    /// for the schema's sake either; not `column`, which moves with the deck's columns).
     Colour {
         layer: Option<usize>,
         column: Option<usize>,
@@ -558,7 +559,7 @@ impl Target {
                 (0..content.colours.len()).map(move |colour| (layer, column, Some(effect), Some(colour)))
             })
         }
-        let mut places: Vec<Place> = vec![(None, None, None, None)];
+        let mut places: Vec<Place> = vec![(None, None, None, None), (None, None, None, Some(0))];
         places.extend(own(None, None, &show.effects));
         for (layer, content) in show.layers.iter().enumerate() {
             places.extend(own(Some(layer), None, &content.effects));
@@ -635,6 +636,7 @@ impl Target {
                 let clip = |l: usize, c: usize| show.layers.get(l).and_then(|layer| layer.clips.get(c)?.as_ref());
                 let kind = |effect: Option<&Effect>| effect.map_or_else(gone, |effect| own(&effect.kind));
                 match (l, column, effect) {
+                    (None, _, None) if colour.is_some() => format!("Composition › strobe colour › {channel}"),
                     (None, _, None) => format!("Composition › background › {channel}"),
                     (None, _, Some(e)) => format!("Composition › {} › {channel}", kind(show.effects.get(e))),
                     (Some(l), None, Some(e)) => {
@@ -976,11 +978,6 @@ impl Target {
                     show.master.blackout = !show.master.blackout;
                 }
             }
-            Target::StrobeToggle => {
-                if pressed {
-                    show.master.strobe = !show.master.strobe;
-                }
-            }
             Target::StrobeRate => show.master.strobe_rate = value,
             Target::FrameRate(0) if pressed => show.master.freeze = !show.master.freeze,
             Target::FrameRate(fps) if pressed => (show.fps, show.master.freeze) = (fps.clamp(1, 240), false),
@@ -1047,6 +1044,7 @@ fn colour_at(
     colour: Option<usize>,
 ) -> Option<&mut engine::Colour> {
     match (layer, column, effect) {
+        (None, _, None) if colour.is_some() => Some(&mut show.master.strobe_colour),
         (None, _, None) => Some(&mut show.background),
         (None, _, Some(effect)) => show.effects.get_mut(effect)?.colours.get_mut(colour?),
         (Some(layer), None, Some(effect)) => show.layers.get_mut(layer)?.effects.get_mut(effect)?.colours.get_mut(colour?),

@@ -39,17 +39,43 @@ fn the_strobe_is_live_and_its_speed_is_saved() {
     show.master.strobe_rate = 1.0;
     let written = serde_json::to_string(&show.master).unwrap();
     assert!(written.contains("\"strobe_rate\":1.0") && !written.contains("\"strobe\":"), "{written}");
-    // 2 a beat at the default: lit for the first half of each half beat
+    assert!(!written.contains("strobe_colour") && !written.contains("strobe_over_black"), "left out at their defaults: {written}");
+    use crate::show::StrobeShows::{Dark, Flash, Picture};
+    // 2 a beat at the default, 120 BPM: each flash 50 ms, a fifth of its quarter second
     let master = Master { strobe: true, ..Master::default() };
-    let lit: Vec<bool> = [0.0, 0.2, 0.3, 0.45, 0.55, 0.8].iter().map(|beat| master.strobe_lit(*beat)).collect();
-    assert_eq!(lit, [true, true, false, false, true, false]);
-    // 1 every 2 beats at 0, 8 a beat at 1; off, always lit
-    assert!(!Master { strobe_rate: 0.0, ..master.clone() }.strobe_lit(1.5));
-    assert!(!Master { strobe_rate: 1.0, ..master.clone() }.strobe_lit(0.1));
-    assert!(Master::default().strobe_lit(0.3));
+    let shows = |master: &Master, beats: &[f32], bpm: f32| beats.iter().map(|beat| master.strobe_shows(*beat, bpm)).collect::<Vec<_>>();
+    assert_eq!(shows(&master, &[0.0, 0.09, 0.11, 0.3, 0.5, 0.65], 120.0), [Flash, Flash, Picture, Picture, Flash, Picture]);
+    let black = Master { strobe_over_black: true, ..master.clone() };
+    assert_eq!(shows(&black, &[0.05, 0.3], 120.0), [Flash, Dark]);
+    // 8 a beat at 1: at most half of each cycle, so it still blinks
+    assert_eq!(shows(&Master { strobe_rate: 1.0, ..master.clone() }, &[0.01, 0.07, 0.13], 128.0), [Flash, Picture, Flash]);
+    assert_eq!(Master::default().strobe_shows(0.0, 120.0), Picture, "off");
     let mut nan = Show { master: Master { strobe_rate: f32::NAN, ..Master::default() }, ..Show::new() };
+    nan.master.strobe_colour.hue.value = f32::NAN;
     nan.mend();
     assert_eq!(nan.master.strobe_rate, 0.5);
+    assert!(nan.master.strobe_colour.hue.value.is_finite());
+}
+
+/// Flashes a second the strobe makes over 20 s at `bpm`, counted as the frames of a 240 fps output see them.
+fn flashes_a_second(master: &Master, bpm: f32) -> f32 {
+    let frames = 20 * 240;
+    let beat = |frame: usize| frame as f32 / 240.0 * bpm / 60.0;
+    let flashing = |frame| master.strobe_shows(beat(frame), bpm) == crate::show::StrobeShows::Flash;
+    (0..frames).filter(|frame| flashing(*frame) && (*frame == 0 || !flashing(frame - 1))).count() as f32 / 20.0
+}
+
+/// Autopilot's burst keeps to the 3D Strobe's safety cap at any rate (user, 2026-12-07); the user's switch does not.
+#[test]
+fn autopilot_s_strobe_never_flashes_more_than_three_times_a_second() {
+    let fastest = Master { strobe_auto: true, strobe_rate: 1.0, ..Master::default() };
+    for bpm in [120.0, 128.0, 174.0, 200.0] {
+        assert!(flashes_a_second(&fastest, bpm) <= crate::presets::MOST_FLASHES, "{bpm} BPM");
+    }
+    assert_eq!(flashes_a_second(&Master { strobe_rate: 0.25, ..fastest.clone() }, 120.0), 2.0, "1 a beat at 120 fits: as asked");
+    assert_eq!(flashes_a_second(&Master { strobe_rate: 0.25, ..fastest.clone() }, 174.0), 1.45, "2.9 a second at 174 is too near 3");
+    let by_hand = Master { strobe: true, ..fastest };
+    assert!(flashes_a_second(&by_hand, 128.0) > 16.0, "8 a beat at 128 by hand");
 }
 
 /// What is live finds its layer by name first, then by place (a renamed layer), and a layer
@@ -420,8 +446,19 @@ const LIVE_IN_FOUR_PLACES: &str = "what is live is said in four places that must
 /// Every live field of `show` away from rest. The patterns name every field of `Master`, `Group`
 /// and `Layer`, so a new one does not compile until it is sorted here as saved (`_`) or live.
 fn set_every_live_field(show: &mut Show) {
-    let Master { opacity: _, speed: _, lights: _, strobe_rate: _, blackout, strobe, freeze } = &mut show.master;
-    (*blackout, *strobe, *freeze) = (true, true, true);
+    let Master {
+        opacity: _,
+        speed: _,
+        lights: _,
+        strobe_rate: _,
+        strobe_colour: _,
+        strobe_over_black: _,
+        blackout,
+        strobe,
+        strobe_auto,
+        freeze,
+    } = &mut show.master;
+    (*blackout, *strobe, *strobe_auto, *freeze) = (true, true, true, true);
     for group in &mut show.groups {
         let Group { id: _, name: _, blend: _, opacity: _, effects: _, bypass: _, folded: _, solo } = group;
         *solo = true;

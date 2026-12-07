@@ -159,7 +159,10 @@ pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Sna
             blackout: pick(&b.master.blackout, &t.master.blackout, &o.master.blackout),
             lights: pick(&b.master.lights, &t.master.lights, &o.master.lights),
             strobe: pick(&b.master.strobe, &t.master.strobe, &o.master.strobe),
+            strobe_auto: pick(&b.master.strobe_auto, &t.master.strobe_auto, &o.master.strobe_auto),
             strobe_rate: pick(&b.master.strobe_rate, &t.master.strobe_rate, &o.master.strobe_rate),
+            strobe_colour: pick(&b.master.strobe_colour, &t.master.strobe_colour, &o.master.strobe_colour),
+            strobe_over_black: pick(&b.master.strobe_over_black, &t.master.strobe_over_black, &o.master.strobe_over_black),
             freeze: pick(&b.master.freeze, &t.master.freeze, &o.master.freeze),
         };
         // what is not saved (playing, solo, a held clip, a running fade, the video clock) is the live show's

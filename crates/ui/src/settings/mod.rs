@@ -700,6 +700,7 @@ fn autopilot_settings(ui: &mut Ui, rows: &mut Rows, prefs: &mut crate::autopilot
     rows.row(ui, "Light from the music", "set-auto-light", |ui| pick(ui, &["Off", "On"], &mut prefs.light_from_music));
     rows.row(ui, "Time from the music", "set-auto-time", |ui| pick(ui, &["Off", "On"], &mut prefs.time_from_music));
     rows.row(ui, "Catch drops", "set-auto-catch", |ui| pick(ui, &["Off", "On"], &mut prefs.catch_drops));
+    rows.row(ui, "Strobe on drops", "set-auto-strobe", |ui| pick(ui, &["Off", "On"], &mut prefs.strobe_drops));
     rows.row(ui, "Jam changes every", "set-auto-every-jam", |ui| choose(ui, &EVERY_BARS, &mut prefs.every_jam));
     rows.row(ui, "Classic changes every", "set-auto-every-classic", |ui| choose(ui, &EVERY_BARS, &mut prefs.every_classic));
     let orders: Vec<(crate::autopilot::Order, &str)> = crate::autopilot::Order::ALL.iter().map(|order| (*order, order.name())).collect();

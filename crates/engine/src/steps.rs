@@ -51,6 +51,8 @@ pub(crate) enum Step {
     Transition,
     /// Master opacity, on the composition or a part.
     Dim(Base),
+    /// The master strobe's flash colour over all of the composition or a part (`StrobeShows::Flash`).
+    Flash(Base),
 }
 
 impl Step {
@@ -84,6 +86,7 @@ impl Step {
             Step::Keep => "Keep outgoing clip".into(),
             Step::Transition => "Transition".into(),
             Step::Dim(onto) => format!("Master dim {}", base(onto)),
+            Step::Flash(onto) => format!("Strobe flash {}", base(onto)),
         }
     }
 
@@ -97,7 +100,7 @@ impl Step {
 
     /// Whether the pass reads or draws `base`.
     pub(crate) fn touches(&self, base: Base) -> bool {
-        matches!(self, Step::Composite(_, b) | Step::Clear(b) | Step::Grab(b) | Step::Dim(b) if *b == base)
+        matches!(self, Step::Composite(_, b) | Step::Clear(b) | Step::Grab(b) | Step::Dim(b) | Step::Flash(b) if *b == base)
     }
 }
 

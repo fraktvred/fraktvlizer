@@ -199,6 +199,7 @@ impl App {
         // the drop: the bass back for two beats after 3 bars or more without it, or the mix back
         // after a fill the reader took for the drop's end; caught once, out of any other section
         let catching = self.prefs.autopilot.catch_drops && self.autopilot.sections.caught() && was != Section::Drop;
+        self.autopilot_strobe_on_drop(was, self.autopilot.settled(bar_line(beat) + bar()));
         // the drop came back before the look for its end landed: a fill, so the drop look plays on
         if catching && self.autopilot.drop_ended {
             self.autopilot_unplan(show);

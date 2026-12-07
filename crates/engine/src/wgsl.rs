@@ -834,6 +834,10 @@ fn hap_at(t: texture_2d<f32>, s: sampler, uv: vec2f, size: vec2f) -> vec4f {
 pub(crate) const DIM_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(0.0, 0.0, 0.0, 1.0 - u.opacity); }";
 
+/// The master strobe's flash: its colour in `u.p` over the whole composition or part.
+pub(crate) const FLASH_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f { return vec4f(u.p.xyz, 1.0); }";
+
 pub(crate) const BLIT_FRAGMENT: &str = "
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;

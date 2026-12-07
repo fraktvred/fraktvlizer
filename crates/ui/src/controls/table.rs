@@ -7,6 +7,8 @@ const BUILTIN_HEADING: &str = "Built-in keys";
 const BUILTIN_LINE: &str = "change or turn off like your own";
 /// The warning mark after a target, as the ControlTable board's 14 px.
 const WARN_SIZE: f32 = 14.0;
+/// Seconds the strobe's key is held before letting go turns it off again: shorter is a tap. A guess.
+const STROBE_HELD: f64 = 0.3;
 
 impl App {
     /// Where a switch target stands, for the Value cell; None for a target that is no switch.
@@ -193,7 +195,27 @@ impl App {
                 show,
                 true,
             ),
+            Target::StrobeToggle => self.strobe_pressed(pressed, show, now),
             _ => target.apply(value, show, &mut engine::lock(&self.tempo), now),
+        }
+    }
+
+    /// The strobe's key or pad (user, 2026-12-07): a tap switches it on or off; held past `STROBE_HELD`
+    /// after switching it on, it strobes only while held. A press repeated while held (a key's repeat)
+    /// does nothing.
+    pub(crate) fn strobe_pressed(&mut self, pressed: bool, show: &mut Show, now: f64) {
+        match (pressed, self.strobe_press) {
+            (true, None) => {
+                show.master.strobe = !show.master.strobe;
+                self.strobe_press = Some((now, show.master.strobe));
+            }
+            (false, Some((since, turned_on))) => {
+                self.strobe_press = None;
+                if turned_on && now - since >= STROBE_HELD {
+                    show.master.strobe = false;
+                }
+            }
+            _ => {}
         }
     }
 

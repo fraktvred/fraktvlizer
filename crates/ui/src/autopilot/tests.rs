@@ -579,6 +579,52 @@ fn render_autopilot() {
     harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-jam.png")).unwrap();
 }
 
+/// A caught drop strobes for a bar from the bar its look lands on, on Autopilot's own flag, never the user's switch;
+/// the STROBE chip's click ends it early.
+#[test]
+fn a_caught_drop_strobes_for_a_bar_as_its_look_lands() {
+    let (mut harness, _) = jam_app();
+    let strobing = |harness: &Harness<App>| (show(harness).master.strobe_auto, show(harness).master.strobe);
+    harness.state_mut().autopilot.sections.force(Section::Drop, true);
+    at_beat(&mut harness, 61.0);
+    assert_eq!(strobing(&harness), (false, false), "not before the look lands");
+    at_beat(&mut harness, 64.0);
+    assert_eq!(strobing(&harness), (true, false), "on with the drop's look, as Autopilot's");
+    at_beat(&mut harness, 68.0);
+    assert_eq!(strobing(&harness), (false, false), "over after a bar");
+    // again, ended by hand
+    // the look for the drop's end lands first, else the next drop caught is a fill, which never strobes
+    harness.state_mut().autopilot.sections.force(Section::Chill, false);
+    at_beat(&mut harness, 90.0);
+    at_beat(&mut harness, 110.0);
+    assert!(!harness.state().autopilot.drop_ended);
+    harness.state_mut().autopilot.sections.force(Section::Drop, true);
+    at_beat(&mut harness, 113.0);
+    at_beat(&mut harness, 116.0);
+    assert_eq!(strobing(&harness), (true, false));
+    edit_show(&mut harness, |show| show.master.strobe_auto = false);
+    at_beat(&mut harness, 117.0);
+    assert_eq!((strobing(&harness), harness.state().autopilot.strobe_burst.is_none()), ((false, false), true), "not back on");
+}
+
+/// The strobe's key: a tap switches it, a hold strobes only while held.
+#[test]
+fn the_strobe_key_taps_on_and_off_and_holds() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let mut now = show(&harness);
+    let app = harness.state_mut();
+    app.strobe_pressed(true, &mut now, 10.0);
+    app.strobe_pressed(true, &mut now, 10.05);
+    app.strobe_pressed(false, &mut now, 10.1);
+    assert!(now.master.strobe, "a tap leaves it on, and a key's repeat does not switch it back");
+    app.strobe_pressed(true, &mut now, 11.0);
+    app.strobe_pressed(false, &mut now, 12.0);
+    assert!(!now.master.strobe, "a tap while on switches it off, however long");
+    app.strobe_pressed(true, &mut now, 13.0);
+    app.strobe_pressed(false, &mut now, 13.5);
+    assert!(!now.master.strobe, "held on, it ends as the key is let go");
+}
+
 /// The bar's section chip pins a section: it stands in for the reader until the reader catches a drop.
 #[test]
 fn a_pinned_section_stands_until_a_drop_is_caught() {

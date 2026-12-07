@@ -459,6 +459,9 @@ struct App {
     companion: companion::Companion,
     /// The envelope gates mappings hold (A1), shared with the render thread's signals.
     gates: controls::Gates,
+    /// The strobe's key or pad held down: since when (the app's clock) and whether that press turned it on
+    /// (`App::strobe_pressed`).
+    strobe_press: Option<(f64, bool)>,
     /// A node whose menu asked Map to control…, handled after the frame's drawing.
     map_node: Option<u32>,
     /// What Learn found that another row already uses, until the user answers.
@@ -652,6 +655,7 @@ impl App {
             echo: Default::default(),
             companion: Default::default(),
             gates: Default::default(),
+            strobe_press: None,
             map_node: None,
             glide: None,
         }

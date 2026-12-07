@@ -40,6 +40,23 @@ impl App {
         if let Some(channel) = map {
             self.map_to(crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: None, channel }, show);
         }
+        let mut map = None;
+        rows.row(ui, "Strobe colour", "set-strobe-colour", |ui| {
+            let size = egui::Vec2::new(40.0, ROW);
+            let hint = || crate::info::text("set-strobe-colour");
+            let offers = crate::colour_picker::Offers::ALL;
+            map = crate::colour_picker::colour_button(ui, "settings strobe", &mut show.master.strobe_colour, &signals, size, offers, hint);
+            let hex = crate::colour_picker::hex(show.master.strobe_colour.rgb());
+            ui.label(egui::RichText::new(hex).font(mono(12.0)).color(MUTE));
+        });
+        if let Some(channel) = map {
+            self.map_to(crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: Some(0), channel }, show);
+        }
+        rows.row(ui, "Strobe flashes over", "set-strobe-over", |ui| {
+            let mut black = show.master.strobe_over_black;
+            super::pick(ui, &["The picture", "Black"], &mut black);
+            show.master.strobe_over_black = black;
+        });
     }
 
     pub(super) fn playback_settings(&mut self, ui: &mut Ui, rows: &mut Rows, show: &mut Show) {

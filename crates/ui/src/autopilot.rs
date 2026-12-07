@@ -41,6 +41,8 @@ pub struct Prefs {
     pub every_classic: u32,
     /// A Breakdown waits for the bass to come back and lands the drop on it (section 7).
     pub catch_drops: bool,
+    /// A drop caught strobes the output for `STROBE_BARS` from the bar its look lands on (user, 2026-12-07).
+    pub strobe_drops: bool,
     /// Jam's Heat, Colour, Light and the layer's transition Time follow the music; moving one by hand
     /// turns its own off, and the Jam bar's From music puts it back.
     pub heat_from_music: bool,
@@ -57,6 +59,7 @@ impl Default for Prefs {
             every_jam: 8,
             every_classic: 16,
             catch_drops: true,
+            strobe_drops: true,
             heat_from_music: true,
             colour_from_music: true,
             light_from_music: true,
@@ -243,6 +246,8 @@ pub struct Autopilot {
     landed_at: Option<f64>,
     /// The section Autopilot read last frame, to tell a drop ending or caught once.
     heard: Section,
+    /// The strobe burst a caught drop asked for (`Master::strobe_auto`).
+    strobe_burst: Option<Burst>,
     /// What Autopilot set Heat, Colour, Light and the layer's transition Time to last, to tell a hand change.
     heat_set: Option<f32>,
     colour_set: Option<f32>,
@@ -350,6 +355,17 @@ impl Autopilot {
 /// Drop → Breakdown → Drop over a fill, and ↓ pressed three times, landed three looks in 4 s.
 /// Next now (N, the bar's button) is the user's and lands at the next bar. A guess.
 pub const SETTLE: u32 = 2;
+/// Bars a caught drop strobes for. A guess.
+const STROBE_BARS: f64 = 1.0;
+
+/// A strobe burst on a drop: from and until which beat, and whether it has switched the strobe on.
+#[derive(Clone, Copy, Debug)]
+struct Burst {
+    from: f64,
+    until: f64,
+    started: bool,
+}
+
 /// Seconds a source Autopilot landed is passed over for (`Autopilot::played`). A guess.
 const RECENT: f64 = 600.0;
 /// Looks `Autopilot::refused` remembers at most, the oldest let go first.
@@ -410,6 +426,7 @@ impl App {
     /// Once a frame, at its start: read the music, then plan or land. `beat` is now on the beat clock.
     pub(crate) fn autopilot_step(&mut self, show: &mut Show, beat: f64) {
         let beat = beat - self.autopilot_listen(beat);
+        self.autopilot_strobe(show, beat);
         // Classic's energies are measured while Autopilot is on or Perform shows the column heads
         if !self.jam.on && (self.autopilot_on() || self.workspace == crate::Workspace::Perform) {
             self.autopilot_measure(show);
@@ -440,6 +457,29 @@ impl App {
             self.autopilot_jam(show, beat);
         } else {
             self.autopilot_classic(show, beat);
+        }
+    }
+
+    /// A drop caught out of another section, whose look lands at `at`: strobe from there for
+    /// `STROBE_BARS`. Not for a fill (the drop back before the look for its end landed).
+    fn autopilot_strobe_on_drop(&mut self, was: Section, at: f64) {
+        let ap = &mut self.autopilot;
+        if self.prefs.autopilot.strobe_drops && ap.sections.caught() && was != Section::Drop && !ap.drop_ended {
+            ap.strobe_burst = Some(Burst { from: at, until: at + STROBE_BARS * bar(), started: false });
+        }
+    }
+
+    /// Once a frame, before anything else of Autopilot's: start or end the burst. It ends at its last
+    /// beat, with Autopilot off or held, its setting off, or the STROBE chip clicked off.
+    fn autopilot_strobe(&mut self, show: &mut Show, beat: f64) {
+        let on = self.autopilot_on() && !self.autopilot.hold && self.prefs.autopilot.strobe_drops;
+        let Some(burst) = &mut self.autopilot.strobe_burst else { return };
+        if !on || beat >= burst.until || (burst.started && !show.master.strobe_auto) {
+            show.master.strobe_auto = false;
+            self.autopilot.strobe_burst = None;
+        } else if beat >= burst.from && !burst.started {
+            burst.started = true;
+            show.master.strobe_auto = true;
         }
     }
 

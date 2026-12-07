@@ -232,6 +232,7 @@ impl App {
         let was = std::mem::replace(&mut self.autopilot.heard, section);
         // as in Jam: a drop caught out of any other section, once
         let catching = self.prefs.autopilot.catch_drops && self.autopilot.sections.caught() && was != Section::Drop;
+        self.autopilot_strobe_on_drop(was, bar_line(beat) + bar());
         if catching && !self.autopilot.plan.as_ref().is_some_and(|plan| plan.caught) {
             self.autopilot_unplan(show);
             self.autopilot.forget_phrase();

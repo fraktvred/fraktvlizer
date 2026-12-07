@@ -323,10 +323,19 @@ impl Engine {
         self.turns.sweep();
         self.frames.sweep();
         self.sweep_plugins();
-        // the strobe darkens whole frames by the beat here, so it is over the screens and every part alike
-        let dark = show.master.blackout || !show.master.strobe_lit(signals.beat);
+        // the strobe flashes or darkens whole frames by the beat here, so it is over the screens, every
+        // part and the lights (which sample the composition) alike; Blackout wins over a flash
+        let strobe = show.master.strobe_shows(signals.beat, signals.bpm);
+        let dark = show.master.blackout || strobe == StrobeShows::Dark;
         let master = if dark { 0.0 } else { show.master.opacity.clamp(0.0, 1.0) };
-        if master < 1.0 {
+        if strobe == StrobeShows::Flash && !show.master.blackout {
+            let [r, g, b] = show.master.strobe_colour.at(signals);
+            let flash = plain.p([r, g, b, 0.0]);
+            self.step(Step::Flash(Base::Comp), flash);
+            for part in &parts {
+                self.step(Step::Flash(Base::Part(*part)), flash);
+            }
+        } else if master < 1.0 {
             self.step(Step::Dim(Base::Comp), plain.opacity(master));
             for part in &parts {
                 self.step(Step::Dim(Base::Part(*part)), plain.opacity(master));
@@ -490,6 +499,7 @@ impl Engine {
                 Step::Keep => &self.three.keep,
                 Step::Transition => &self.transition_pipeline,
                 Step::Dim(_) => &self.dim_pipeline,
+                Step::Flash(_) => &self.flash_pipeline,
                 Step::Clear(_) => unreachable!("drawn above"),
                 Step::IntoMedia(..) => unreachable!("drawn as its source"),
                 Step::IntoPass(..) | Step::Plugin(_) | Step::PluginSource(_) => unreachable!("drawn above"),

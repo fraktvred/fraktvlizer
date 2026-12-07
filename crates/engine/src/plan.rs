@@ -111,7 +111,7 @@ pub(crate) fn lay_out(
     let first = steps.iter().position(|(step, _)| step.touches(Base::Comp));
     let clearing = first.filter(|index| match &steps[*index].0 {
         Step::Composite(blend, Base::Comp) => !blend.reads_below(),
-        step => matches!(step, Step::Dim(Base::Comp)),
+        step => matches!(step, Step::Dim(Base::Comp) | Step::Flash(Base::Comp)),
     });
     let mut passes = Vec::new();
     let scale_of = &scale;
@@ -248,7 +248,7 @@ pub(crate) fn lay_out(
             // swap (`Engine::record`): a copy of the whole base first cost a 4K pass per blend
             Step::Composite(blend, _) if blend.reads_below() => (Scratch(1 - current), Some(Scratch(current))),
             Step::Composite(_, base) => (Place::Base(*base), Some(Scratch(current))),
-            Step::Clear(base) | Step::Dim(base) => (Place::Base(*base), None),
+            Step::Clear(base) | Step::Dim(base) | Step::Flash(base) => (Place::Base(*base), None),
             Step::Grab(base) => {
                 current = 0;
                 (Scratch(0), Some(Place::Base(*base)))

@@ -412,8 +412,8 @@ pub const TEXTS: &[Text] = &[
     (
         "strobe",
         "Strobe",
-        "Blinks every output to black in time with the beat, over whatever plays. Jam never brings it or takes it away.",
-        &[("S", "On / off")],
+        "Flashes every output and the lights with the beat, in its colour from Settings › Show. Autopilot strobes drops.",
+        &[("S", "On / off"), ("Hold S", "While held")],
     ),
     ("strobe-rate", "Strobe speed", "How many times a beat the *Strobe* blinks.", &[("Drag", "Change"), ("Double-click", "Reset")]),
     (
@@ -1050,6 +1050,7 @@ pub const TEXTS: &[Text] = &[
         "In a Breakdown, one calm pick, then Autopilot waits; when the kick comes back, the drop lands on the next bar.",
         &[],
     ),
+    ("set-auto-strobe", "Strobe on drops", "Strobes the output for a bar as a caught drop lands. Never past 3 flashes a second.", &[]),
     (
         "set-auto-every-jam",
         "Jam changes every",
@@ -1367,6 +1368,8 @@ pub const TEXTS: &[Text] = &[
     ("set-size", "Size", "The picture every layer draws into. Output mappings keep their shape at any size.", &[]),
     ("set-fps", "Frame rate", "The most pictures a second the output draws. A slower display sets the pace itself.", &[]),
     ("set-bg", "Background", "What shows where no layer draws.", &[]),
+    ("set-strobe-colour", "Strobe colour", "What each flash of the strobe shows. Black over the picture blinks it to black.", &[]),
+    ("set-strobe-over", "Strobe flashes over", "What shows between flashes: the picture, or black as a strobe in the dark.", &[]),
     (
         "set-xf",
         "Crossfade curve",
