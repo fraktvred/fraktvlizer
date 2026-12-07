@@ -837,3 +837,30 @@ fn only_the_newest_tiles_are_encoded() {
     assert_eq!(tiles.version, 1);
     assert_eq!(tiles.messages.iter().map(|message| message[0]).collect::<Vec<_>>(), [4, 5]);
 }
+
+/// An FFGL plugin's values reach the phone as the laptop's card reads them, each under the target of
+/// its own place; one no slider shows (text, a file) is left out. Made up, no plugin found or loaded.
+#[test]
+fn a_plugins_values_are_listed_for_the_phone() {
+    use engine::ffgl::{ParamInfo, ParamKind, PluginInfo, PluginKind};
+    let param = |name: &str, kind: ParamKind, default: f32| ParamInfo { name: name.into(), kind, default };
+    let info = PluginInfo {
+        name: "Kaleido Pro".into(),
+        id: "KPro".into(),
+        kind: PluginKind::Effect,
+        params: vec![
+            param("Segments", ParamKind::Whole { min: 2.0, max: 12.0 }, 0.4),
+            param("Label", ParamKind::Unsupported(100), 0.0),
+            param("Mirror edges", ParamKind::Toggle, 1.0),
+        ],
+    };
+    let params = [engine::Param::new(0.5), engine::Param::new(0.0), engine::Param::new(1.0)];
+    let target = |param| crate::controls::Target::ClipEffect { layer: 1, column: 2, effect: 0, param };
+    let values = state::plugin_values(&info, &params, target);
+    let said: Vec<(&str, &str, f64)> = values
+        .iter()
+        .map(|value| (value["name"].as_str().unwrap(), value["text"].as_str().unwrap(), value["default"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(said, [("Segments", "7", 0.4000000059604645), ("Mirror edges", "On", 1.0)]);
+    assert_eq!(values[1]["target"], serde_json::to_value(target(2)).unwrap(), "the toggle keeps its place past the text");
+}

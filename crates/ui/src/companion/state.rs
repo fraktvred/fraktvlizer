@@ -65,8 +65,25 @@ fn colour(name: &str, colour: &engine::Colour, target: impl Fn(usize) -> Target)
     json!({ "name": name, "hex": crate::colour_picker::hex(colour.rgb()), "hsb": colour.channels().map(|param| param.value), "channels": channels })
 }
 
-/// The picked clip's source values: a generator's, or a text's, camera's or image's.
+/// What the FFGL plugin the kind `kind` names says of itself, where it is found on this computer.
+fn plugin(kind: &str) -> Option<engine::ffgl::PluginInfo> {
+    let (_, file) = engine::ffgl::parse(kind)?;
+    Some(engine::ffgl::usable(file)?.1)
+}
+
+/// An FFGL plugin's values as boxes, read as the laptop's cards read them; one no slider shows (text,
+/// a file) is left out, the others keeping their places in the targets.
+pub(super) fn plugin_values(info: &engine::ffgl::PluginInfo, params: &[Param], target: impl Fn(usize) -> Target) -> Vec<Value> {
+    (params.iter().zip(&info.params).enumerate())
+        .filter_map(|(at, (content, param))| Some(value(target(at), &param.name, content, param.default, param.kind.reading()?)))
+        .collect()
+}
+
+/// The picked clip's source values: a generator's, an FFGL source's, or a text's, camera's or image's.
 fn source_values(clip: &Clip, layer: usize, column: usize) -> Vec<Value> {
+    if let Some(info) = plugin(&clip.generator) {
+        return plugin_values(&info, &clip.params, |param| Target::ClipParam { layer, column, param });
+    }
     let image = clip.video.as_deref().is_some_and(engine::is_still);
     let generator = engine::GENERATORS.iter().find(|def| def.name == clip.generator).filter(|_| clip.object.is_none());
     let defs: &[(&str, f32)] = if clip.text.is_some() {
@@ -204,13 +221,16 @@ impl crate::App {
         let effects: Vec<Value> = (clip.effects.iter().enumerate())
             .map(|(effect, content)| {
                 let def = engine::EFFECTS.iter().find(|def| def.name == content.kind);
-                let values: Vec<Value> = (content.params.iter().enumerate())
-                    .filter_map(|(param, value_of)| {
-                        let (name, default) = def?.params.get(param)?;
-                        let target = Target::ClipEffect { layer, column, effect, param };
-                        Some(value(target, name, value_of, *default, def?.reading(param)))
-                    })
-                    .collect();
+                let values: Vec<Value> = match plugin(&content.kind) {
+                    Some(info) => plugin_values(&info, &content.params, |param| Target::ClipEffect { layer, column, effect, param }),
+                    None => (content.params.iter().enumerate())
+                        .filter_map(|(param, value_of)| {
+                            let (name, default) = def?.params.get(param)?;
+                            let target = Target::ClipEffect { layer, column, effect, param };
+                            Some(value(target, name, value_of, *default, def?.reading(param)))
+                        })
+                        .collect(),
+                };
                 let colours: Vec<Value> = (content.colours.iter().enumerate())
                     .map(|(index, own)| {
                         colour(&format!("Colour {}", index + 1), own, |channel| Target::Colour {
@@ -222,10 +242,10 @@ impl crate::App {
                         })
                     })
                     .collect();
-                json!({ "name": content.kind, "on": content.enabled, "values": values, "colours": colours })
+                json!({ "name": crate::plugins::shown(&content.kind), "on": content.enabled, "values": values, "colours": colours })
             })
             .collect();
-        let name = clip.name.clone().unwrap_or_else(|| clip.generator.clone());
+        let name = clip.name.clone().unwrap_or_else(|| crate::plugins::shown(&clip.generator).to_string());
         json!({
             "stamp": stamp(show, Some((layer, column))),
             "name": name,
