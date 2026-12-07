@@ -230,6 +230,12 @@ impl EffectDef {
             ("Slice glitch", 3) | ("Mosh blocks", 2) | ("RGB split", 4) => {
                 Steps::names(&["Every bar", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
             }
+            // 1 + floor(p * 23) columns, 1 + floor(p * 31) rows; in_bars(exp2(2 - floor(p * 4.99))) beats
+            ("Inverted tiles", 0) => Steps::floor(23.0, 1.0, 1.0),
+            ("Inverted tiles", 1) => Steps::floor(31.0, 1.0, 1.0),
+            ("Inverted tiles", 4) => {
+                Steps::names(&["Every 4 beats", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
+            }
             // 2 + floor(p * 30)
             ("Venetian", 0) => Steps::floor(30.0, 2.0, 1.0),
             // p >= 0.5
@@ -1386,6 +1392,30 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "The picture as a close-up LED screen: round dots with black gaps. *Pitch* sets how many, *Glow* \
                 lets them bleed.",
         wgsl: include_str!("effects/led_screen.wgsl"),
+    },
+    // Inverted tiles: from the user's reference (2026-12-07), tuned on the "Inverted Tiles effect" design canvas
+    EffectDef {
+        name: "Inverted tiles",
+        params: &[
+            ("Columns", 0.14),
+            ("Rows", 0.2),
+            ("Amount", 0.3),
+            ("Checker", 0.6),
+            ("Every", 0.5),
+            ("Split", 0.35),
+            ("Fade", 0.0),
+            ("Mix", 1.0),
+            ("Keep colour", 1.0),
+        ],
+        look: "Cuts the picture into a grid and inverts some tiles, picked anew on the beat, so tiles flicker over it \
+                like a checkerboard. Columns 1 to 24, Rows 1 to 32; Amount the share of tiles inverted (0 off); Checker \
+                0 any tile, 1 only one colour of a chessboard that swaps each step; Every how often the tiles change, \
+                0 every 4 beats, 0.5 every beat, 1 every quarter beat; Split the chance a cell splits into four smaller \
+                tiles; Fade 0 cuts on the step, 1 fades over it; Mix how far a tile goes to inverted (0 off); Keep \
+                colour 1 flips only brightness (dark blue turns light blue, white dark), 0 the plain negative.",
+        about: "Inverts tiles of a grid, flickering on the beat. *Checker* makes it a strict checkerboard, *Keep colour* \
+                flips only brightness.",
+        wgsl: include_str!("effects/inverted_tiles.wgsl"),
     },
 ];
 

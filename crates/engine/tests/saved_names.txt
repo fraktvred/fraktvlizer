@@ -160,3 +160,4 @@ effect	Scope trace	Level|Draw|Write|React|Trail|Mix|Colour|Hue
 effect	Track Sparks	Amount|Size|Level|Hold|Labels|Colour
 effect	Track Field	Amount|Size|Level|Hold|Links|Reach|Diagonals|Colour
 effect	Blur	Amount
+effect	Inverted tiles	Columns|Rows|Amount|Checker|Every|Split|Fade|Mix|Keep colour

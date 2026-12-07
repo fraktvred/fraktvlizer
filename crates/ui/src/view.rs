@@ -213,6 +213,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "FM",
             "God rays",
             "Halftone",
+            "Inverted tiles",
             "LED screen",
             "Neon",
             "Oil paint",

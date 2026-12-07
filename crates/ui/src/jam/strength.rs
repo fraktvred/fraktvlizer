@@ -497,4 +497,18 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     ("LED screen", &[("Pitch", 0.057), ("Dot", 0.528), ("Glow", 0.202), ("Turn", 0.132)]),
+    (
+        "Inverted tiles",
+        &[
+            ("Columns", 0.736),
+            ("Rows", 1.210),
+            ("Amount", 0.313),
+            ("Checker", 0.020),
+            ("Every", 0.041),
+            ("Split", 0.314),
+            ("Fade", 0.142),
+            ("Mix", 0.365),
+            ("Keep colour", 0.033),
+        ],
+    ),
 ];

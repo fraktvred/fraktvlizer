@@ -50,7 +50,8 @@ pub(crate) fn job(effect: &str) -> Job {
         | "Noise mosh"
         | "Shifty"
         | "RGB delay"
-        | "Movement" => Job::Glitch,
+        | "Movement"
+        | "Inverted tiles" => Job::Glitch,
         "Strobe" | "Bump" | "Shake" | "Iris" => Job::Beat,
         _ => Job::Other,
     }

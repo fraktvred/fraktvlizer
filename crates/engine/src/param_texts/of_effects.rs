@@ -716,4 +716,18 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "Lifts black to a faded grey; 0 off.",
         ],
     ),
+    (
+        "Inverted tiles",
+        &[
+            "How many tiles across, 1 to 24.",
+            "How many tiles down, 1 to 32.",
+            "The share of tiles inverted each step; 0 off.",
+            "0 any tile, 1 a strict checkerboard that swaps each step.",
+            "How often new tiles flip.",
+            "The chance a cell splits into four smaller tiles.",
+            "0 cuts on the step, 1 fades over the whole step.",
+            "How far a tile goes to inverted; 0 off.",
+            "1 flips only brightness, blue stays blue; 0 the plain negative.",
+        ],
+    ),
 ];
