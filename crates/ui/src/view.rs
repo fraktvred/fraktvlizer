@@ -311,6 +311,17 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
 /// How far a row inside a folder sits to the right of one outside.
 pub(crate) const IN_FOLDER: f32 = 14.0;
 
+/// The tag a drag carries at the pointer, on a layer above everything (`App::drag_tag`).
+pub(crate) fn tag_at(ctx: &egui::Context, pointer: Pos2, name: &str) {
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("drag tag")));
+    let galley = painter.layout_no_wrap(name.to_string(), body(TYPE_TEXT), FG);
+    let tag = Rect::from_min_size(pointer + Vec2::new(12.0, 10.0), galley.size() + Vec2::new(16.0, ROW - galley.size().y));
+    painter.rect_filled(tag.translate(Vec2::new(0.0, 4.0)), 0.0, Color32::from_black_alpha(90));
+    painter.rect_filled(tag, 0.0, RAISED);
+    painter.rect_stroke(tag, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
+    painter.galley(Pos2::new(tag.left() + 8.0, tag.center().y - galley.size().y / 2.0), galley, FG);
+}
+
 fn source_name(index: usize) -> &'static str {
     GENERATORS.get(index).map_or_else(|| clips::CUSTOM[(index - GENERATORS.len()).min(clips::CUSTOM.len() - 1)], |def| def.name)
 }
@@ -354,13 +365,7 @@ impl App {
             },
             Drag::Layer(_) | Drag::Card(..) => return,
         };
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("drag tag")));
-        let galley = painter.layout_no_wrap(name, body(TYPE_TEXT), FG);
-        let tag = Rect::from_min_size(pointer + Vec2::new(12.0, 10.0), galley.size() + Vec2::new(16.0, ROW - galley.size().y));
-        painter.rect_filled(tag.translate(Vec2::new(0.0, 4.0)), 0.0, Color32::from_black_alpha(90));
-        painter.rect_filled(tag, 0.0, RAISED);
-        painter.rect_stroke(tag, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
-        painter.galley(Pos2::new(tag.left() + 8.0, tag.center().y - galley.size().y / 2.0), galley, FG);
+        tag_at(ui.ctx(), pointer, &name);
     }
 
     /// The modulation signals as the render thread sees them this frame, for the live ticks.

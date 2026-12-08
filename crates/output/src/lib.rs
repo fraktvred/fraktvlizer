@@ -148,6 +148,9 @@ pub struct Wanted {
     /// Draw the program at `VIEW_SIZE`: the 3D tab's In composition fills its view column, where
     /// `LARGE_PROGRAM` was soft. Only while that view shows.
     pub view_program: bool,
+    /// Draw the program at the composition's own size: a floating Program window shows it 1:1.
+    /// Wins over `large` and `view_program`. Only while that window is on 1:1.
+    pub whole_program: bool,
     /// Clip slots whose thumbnails are on screen.
     pub slots: Vec<(usize, usize)>,
     /// Clip slots on screen whose thumbnails stand still (Settings › Thumbnails): drawn once, and

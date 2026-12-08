@@ -346,6 +346,14 @@ impl App {
                 self.say(Ok(format!("{} is a window again", screen.name)));
             }
         }
+        // Esc on a floating window that fills its display makes it a window again; its keys are typed
+        // into this window (start.rs), so which one had them is asked of the last frame
+        if let Some(focused) = self.floating.focused
+            && let Some(float) = self.floating.open.iter_mut().find(|float| float.id_is(focused) && float.kept.full)
+            && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            float.kept.full = false;
+        }
         // Esc cancels Learn even while a menu still counts as open: the one Map to control was picked
         // in may, and then every Esc went to closing menus first (user, 2026-12-03: 3-4 presses)
         if self.learning.is_some()

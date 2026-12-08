@@ -324,7 +324,8 @@ impl App {
     }
 
     /// The Preview monitor: the cued clip alone (its thumbnail); a click fires it.
-    pub(crate) fn preview_monitor(&mut self, ui: &mut Ui, show: &mut Show, width: f32) {
+    /// Returns where it is.
+    pub(crate) fn preview_monitor(&mut self, ui: &mut Ui, show: &mut Show, width: f32) -> Rect {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), Sense::click());
         self.monitors.push(rect.expand(1.0));
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
@@ -344,6 +345,7 @@ impl App {
             let now = ui.input(|input| input.modifiers.shift);
             self.fire(Fire::Clip(cue), show, now);
         }
+        rect
     }
 
     /// The fps readout at the strip's right end, a button (user, 2026-12-03): either click opens
@@ -402,16 +404,17 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.vertical(|ui| {
                     ui.set_width(half);
-                    self.preview_monitor(ui, show, half);
+                    let monitor = self.preview_monitor(ui, show, half);
                     let cued = self.preview_caption.take().unwrap_or_else(|| {
                         self.cue.and_then(|cue| clips::clip(show, cue)).map_or("empty".into(), |clip| clip.title().to_string())
                     });
-                    self.monitor_caption(ui, crate::floating::View::Preview, DIM, &cued);
+                    self.monitor_caption(ui, crate::floating::View::Preview, DIM, &cued, monitor);
                 });
                 ui.vertical(|ui| {
                     ui.set_width(half);
-                    self.program(ui, half).hint(ui, "monitor");
-                    self.monitor_caption(ui, crate::floating::View::Program, FG, &crate::widgets::size_label(show.width, show.height));
+                    let monitor = self.program(ui, half).hint(ui, "monitor").rect;
+                    let caption = crate::widgets::size_label(show.width, show.height);
+                    self.monitor_caption(ui, crate::floating::View::Program, FG, &caption, monitor);
                 });
             });
         });

@@ -754,7 +754,9 @@ impl RenderLoop {
         let mut drew = false;
         if program_due && wanted.program {
             self.last_program = now;
-            let size = if wanted.view_program {
+            let size = if wanted.whole_program {
+                (snapshot.width.max(1), snapshot.height.max(1))
+            } else if wanted.view_program {
                 VIEW_SIZE
             } else if wanted.large {
                 LARGE_PROGRAM

@@ -1012,6 +1012,7 @@ impl App {
         wanted.large = matches!(self.workspace, Workspace::Output | Workspace::Lights | Workspace::Capture)
             || self.floating.shows(floating::View::Program);
         wanted.view_program = self.workspace == Workspace::ThreeD && self.three.composition;
+        wanted.whole_program = self.floating.shows_pixels();
         let shown = info::current(ctx);
         wanted.source = shown.source;
         // the hovered favourite's picture, live like every thumbnail
