@@ -1,0 +1,434 @@
+<title>Effect Playground</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Russo+One&display=swap">
+<style>
+/* Layout: the app's Console look, a dark control surface; a transport bar on top, then one grid of live tiles. */
+:root {
+  --bg: #0c0b10;
+  --panel: #15131c;
+  --line: #26232f;
+  --line-hover: #3a3647;
+  --track: #34303f;
+  --thumb: #d9d6e3;
+  --fg: #e8e6ef;
+  --soft: #c9c6d4;
+  --muted: #8e8a9c;
+  --on: #470ff4;      /* on, and nothing else */
+  --picked: #221d33;
+  --focus: #8a6cff;   /* focus, picked */
+  --error: #ff5f52;
+  --words: "Inter", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mark: "Russo One", "Inter", system-ui, sans-serif;
+  --row: 22px;
+  color-scheme: dark;
+}
+html, body { background: var(--bg); color: var(--fg); }
+body { font: 13px/1.45 var(--words); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 48px; }
+.wrap { max-width: 1440px; margin: 0 auto; }
+
+header.top { padding-block: 28px 18px; }
+.mark { font: 400 13px var(--mark); letter-spacing: .08em; color: var(--muted); }
+h1 { font: 600 26px/1.15 var(--words); margin: 4px 0 8px; text-wrap: balance; letter-spacing: -.01em; }
+.lede { color: var(--muted); max-width: 68ch; margin: 0; }
+.lede b { color: var(--fg); font-weight: 500; }
+
+.transport { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-block: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-block: 8px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.label { font-size: 11px; color: var(--muted); }
+button { font: 500 12px var(--words); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; height: var(--row); padding: 0 10px; cursor: pointer; }
+button:hover { border-color: var(--line-hover); }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+button[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #fff; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 3px 3px 0; }
+.seg button[aria-pressed="true"] { background: var(--picked); border-color: var(--focus); color: var(--fg); position: relative; z-index: 1; }
+.bpm { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; min-width: 3.2ch; text-align: right; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.dots i.lit { background: var(--on); }
+.note { font-size: 11px; color: var(--muted); margin-left: auto; }
+
+h2 { font: 600 12px var(--words); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 28px 0 10px; display: flex; gap: 8px; align-items: baseline; }
+h2 span { font: 400 11px var(--mono); letter-spacing: 0; }
+.section-lede { margin: -4px 0 12px; font-size: 12.5px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.tile.big { grid-column: 1 / -1; }
+.view { position: relative; aspect-ratio: 16 / 9; background: #000; max-width: 100%; }
+.view canvas { display: block; width: 100%; height: 100%; cursor: zoom-in; }
+.tile.big .view canvas { cursor: zoom-out; }
+.err { position: absolute; inset: 0; margin: 0; padding: 10px; overflow: auto; font: 11px/1.4 var(--mono); color: var(--error); white-space: pre-wrap; background: #000; }
+.body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.tile.big .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
+.tile.big .params { grid-column: 2; grid-row: 1 / span 4; }
+.name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+h3 { font: 600 14px var(--words); margin: 0; }
+.folder { font: 400 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 2px; padding: 0 5px; }
+.about { margin: 0; color: var(--soft); font-size: 12.5px; }
+.copy { align-self: flex-start; }
+.why { margin: 0; font: 400 11px/1.5 var(--mono); color: var(--muted); user-select: all; }
+.params { display: flex; flex-direction: column; margin-top: 4px; }
+.p { display: grid; grid-template-columns: 70px minmax(0, 1fr) 84px; align-items: center; gap: 10px; height: var(--row); }
+.p label { font-size: 11.5px; color: var(--muted); cursor: default; user-select: none; }
+.p output { font: 400 11.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--fg); white-space: nowrap; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; background: transparent; height: var(--row); margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--track); }
+input[type=range]::-moz-range-track { height: 2px; background: var(--track); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--thumb); margin-top: -4px; }
+input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: var(--thumb); }
+input[type=range]:hover::-webkit-slider-thumb { background: #fff; }
+footer { margin-top: 32px; color: var(--muted); font-size: 12px; max-width: 72ch; }
+@media (max-width: 720px) { .tile.big .body { display: flex; } .note { margin-left: 0; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="mark">FRAKTVLIZER</div>
+    <h1>Effect playground</h1>
+    <p class="lede">Two example sketches, each running live as a WebGL prototype; an effect plays on a stand-in source. Drag the values, double-click a value's name to reset it, click a picture to see it large. <b>Copy values</b> puts a sketch's name and settings on the clipboard, to paste back when you say what to keep or change.</p>
+  </header>
+
+  <div class="transport" role="toolbar" aria-label="Transport">
+    <div class="group">
+      <button id="play" aria-pressed="true">Playing</button>
+      <button id="tap" title="Tap on the beat to set the tempo">Tap</button>
+      <span class="bpm" id="bpm">128</span><span class="label">BPM</span>
+      <button id="slower" aria-label="Slower">&minus;</button><button id="faster" aria-label="Faster">+</button>
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="group">
+      <span class="label">Effects play on</span>
+      <span class="seg" id="source">
+        <button aria-pressed="true" data-k="0">Tunnel</button><button aria-pressed="false" data-k="1">Rings</button><button aria-pressed="false" data-k="2">Truchet</button><button aria-pressed="false" data-k="3">Clouds</button>
+      </span>
+    </div>
+    <span class="note">Audio is simulated: a kick on every beat.</span>
+  </div>
+
+  <h2>Variations <span id="count"></span></h2>
+  <p class="lede section-lede">What the variations have in common and how they differ.</p>
+  <div class="grid" id="grid"></div>
+
+  <footer>
+    Generators start white, as every generator in the app does; raise <b>Colour</b> to bring in colour. Everything that moves runs on the beat or at a fixed pace, and a picker such as <b>Flip</b> is one in the app too, so the values you choose here carry over as they are. Three of the sources are white line art, as the app's generators are at Colour 0; Clouds is soft and coloured.
+  </footer>
+</div>
+
+<script>
+"use strict";
+const HEAD = `#version 300 es
+precision highp float; precision highp int;
+uniform vec2 res; uniform float aspect, time, beat, kick, bass, bps;
+uniform float P[8];
+uniform int srcKind;
+uniform sampler2D tex0, tex1, tex2;
+out vec4 o;
+const float TAU = 6.2831853;
+const float PI = 3.14159265;
+vec2 UV() { return vec2(gl_FragCoord.x / res.x, 1.0 - gl_FragCoord.y / res.y); }
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 vivid(float x) {
+  float h = 0.47 + 0.48 * (0.5 - 0.5 * cos(TAU * x));
+  vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+  return c * c * (3.0 - 2.0 * c);
+}
+// a generator's Colour: white at 0, as every generator in the app starts
+vec3 tint(float x, float colour) { return colour < 0.005 ? vec3(1.0) : vivid(x + colour); }
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 src(vec2 uv) { return texture(tex0, vec2(uv.x, 1.0 - uv.y)).rgb; }
+// the picture read inside a loop or a branch, where texture() has no derivatives to go by
+vec3 srcL(vec2 uv) { return textureLod(tex0, vec2(uv.x, 1.0 - uv.y), 0.0).rgb; }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+// screen space: x across by the aspect, y up, the middle at 0
+vec2 toUv(vec2 s) { return s / vec2(aspect, -1.0) + 0.5; }
+// the picture, black outside its frame
+vec3 pic(vec2 q) { return srcL(q) * float(q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0); }
+// Flip picker (Never, Every bar, Every 2 beats, Every beat): the flips so far, each taking a third of a beat;
+// late holds it back by that many beats
+float flips(float pick, float late) {
+  float every = floor(pick * 3.0 + 0.5);
+  if (every < 0.5) return 0.0;
+  float period = 8.0 / exp2(every);
+  float x = (beat - late) / period;
+  return floor(x) + smoothstep(0.0, 0.35 / period, fract(x));
+}
+`;
+
+// The sources the effects play on: three white, like the app's generators at Colour 0, and one soft and coloured.
+const SOURCES = `
+vec3 srcTunnel(vec2 uv) {
+  vec2 c = (uv - 0.5) * vec2(aspect, 1.0); float r = max(length(c), 1e-4); float a = atan(c.y, c.x) / TAU;
+  float z = -log(r) * 1.6 + time * 0.9;
+  float ring = smoothstep(0.40, 0.46, abs(fract(z) - 0.5));
+  float spoke = smoothstep(0.43, 0.47, abs(fract(a * 12.0 + floor(z) * 0.5) - 0.5));
+  float wave = 0.45 + 0.55 * (0.5 + 0.5 * sin(floor(z) * 1.3 - beat * 3.1416));
+  return vec3(max(ring, spoke * 0.7) * wave * smoothstep(0.0, 0.25, r));
+}
+vec3 srcRings(vec2 uv) {
+  vec2 c = (uv - 0.5) * vec2(aspect, 1.0); float x = length(c) * 9.0 - time * 1.5;
+  float w = 0.12 + 0.2 * kick;
+  float band = 1.0 - smoothstep(w, w + 0.04, abs(fract(x) - 0.5));
+  return vec3(band * (0.35 + 0.65 * (0.5 + 0.5 * cos(floor(x) * 0.9))));
+}
+vec3 srcTruchet(vec2 uv) {
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * 7.0 + vec2(time * 0.25, time * 0.1);
+  vec2 cell = floor(p); vec2 f = fract(p);
+  float phase = beat * 0.5;
+  float was = float(hash(cell + (floor(phase) - 1.0) * 17.0) < 0.5);
+  float now = float(hash(cell + floor(phase) * 17.0) < 0.5);
+  float turn = (step(0.5, hash(cell)) + mix(was, now, smoothstep(0.0, 0.5, fract(phase)))) * 1.5707963;
+  vec2 g = f - 0.5; f = vec2(cos(turn) * g.x - sin(turn) * g.y, sin(turn) * g.x + cos(turn) * g.y) + 0.5;
+  float d = min(abs(length(f) - 0.5), abs(length(f - 1.0) - 0.5));
+  float wave = 0.55 + 0.45 * sin((cell.x + cell.y) * 0.7 - time * 3.0);
+  return vec3((1.0 - smoothstep(0.06, 0.09, d)) * wave);
+}
+vec3 srcClouds(vec2 uv) {
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * 3.0;
+  float v = sin(p.x * 1.3 + time * 0.5) + sin(p.y * 1.7 - time * 0.4) + sin((p.x + p.y) * 1.1 + time * 0.3) + sin(length(p - vec2(sin(time * 0.2), cos(time * 0.27))) * 2.4 - time * 0.6);
+  v = 0.5 + 0.125 * v;
+  v = smoothstep(0.2, 0.85, v) * (0.8 + 0.2 * kick);
+  return vivid(v * 0.6 + time * 0.02) * v;
+}
+vec3 gen(vec2 uv) { return srcKind == 0 ? srcTunnel(uv) : srcKind == 1 ? srcRings(uv) : srcKind == 2 ? srcTruchet(uv) : srcClouds(uv); }
+`;
+
+// For a look that defines map(p), the distance to its nearest surface: march() walks the ray from t to the first
+// surface (or -1 past far); hard() is one hard light.
+const MARCH = `
+float march(vec3 ro, vec3 rd, float t, float far) {
+  for (int i = 0; i < 90; i++) { float d = map(ro + rd * t); if (d < 0.0015) return t; t += d; if (t > far) break; }
+  return -1.0;
+}
+vec3 normal(vec3 p) {
+  vec2 e = vec2(0.0015, 0.0);
+  return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
+}
+float hard(vec3 n, vec3 l) { float v = max(dot(n, normalize(l)), 0.0); return v * v * 1.5; }
+`;
+
+// A value's third entry says how it reads; one with `steps` is a picker of that many places.
+const FLIP = Object.assign((v) => ["Never", "Every bar", "Every 2 beats", "Every beat"][Math.round(v * 3)], { steps: 4 });
+
+// One entry per variation, each a tile. kind "gen" defines `vec3 gen(vec2 uv)`, kind "fx" `vec3 fx(vec2 uv)`
+// and reads the picture below it with src / srcL / pic. Up to 8 values, each 0..1, read as P[0]..P[7].
+// The two here are examples of the form: replace them.
+const DEFS = [
+  {
+    kind: "gen", folder: "Generator", name: "Example rings",
+    about: "Rings running out from the middle, every other one dimmer; Flip turns a cut through them a quarter. Colour 0 is white.",
+    params: [["Rings", 0.3], ["Width", 0.4], ["Kick", 0.5], ["Flip", 2 / 3, FLIP], ["Colour", 0]],
+    body: `
+vec3 gen(vec2 uv) {
+  vec2 c = rot(1.5707963 * flips(P[3], 0.0)) * ((uv - 0.5) * vec2(aspect, 1.0));
+  float n = floor(3.0 + P[0] * 21.0), x = length(c) * n - time * 0.6;
+  float w = 0.05 + 0.4 * P[1] + 0.1 * kick * P[2];
+  float band = 1.0 - smoothstep(w, w + 0.03, abs(fract(x) - 0.5));
+  float cut = smoothstep(0.0, 0.01, abs(c.x));
+  return band * cut * (0.5 + 0.5 * mod(floor(x), 2.0)) * tint(floor(x) * 0.07, P[4]);
+}`,
+  },
+  {
+    kind: "fx", folder: "Effect", name: "Example rollers",
+    about: "The picture on a stack of drums, each wrapped with its own strip twice round, every other one rolling the other way. Flip rolls them half a turn, back to the whole picture; Round 0 flattens them.",
+    params: [["Rows", 0.35], ["Round", 1], ["Roll", 0.2], ["Flip", 2 / 3, FLIP], ["Stagger", 0.5]],
+    body: `
+vec3 fx(vec2 uv) {
+  vec2 s = (uv - 0.5) * vec2(aspect, -1.0);
+  float n = floor(3.0 + P[0] * 21.0), pitch = 1.0 / n;
+  float id = floor((s.y + 0.5) / pitch), cy = (id + 0.5) * pitch - 0.5;
+  float ly = clamp((s.y - cy) / (pitch * 0.5), -1.0, 1.0);
+  float phi = mix(ly * 1.5707963, asin(ly), P[1]);
+  float way = mod(id, 2.0) < 0.5 ? 1.0 : -1.0;
+  // in half turns: half a drum shows the whole strip
+  float a = phi / PI + way * (beat * P[2] * 0.5 + flips(P[3], id * P[4] * 0.25));
+  float c = sqrt(1.0 - ly * ly);
+  float lit = max(ly * 0.6 + c * 0.8, 0.0); lit = min(lit * lit * 1.2, 1.0);
+  float shade = mix(1.0, lit, P[1]);
+  return srcL(toUv(vec2(s.x, cy + (fract(a + 0.5) - 0.5) * pitch))) * shade + 0.04 * lit * P[1];
+}`,
+  },
+];
+
+const INTS = new Set(["srcKind", "tex0", "tex1", "tex2"]);
+const VS = `#version 300 es
+in vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
+
+function compile(gl, body, mode) {
+  const main = `void main() { o = vec4(clamp(${mode}(UV()), 0.0, 1.0), 1.0); }`;
+  const mk = (type, text) => {
+    const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, HEAD + body + "\n" + main));
+  gl.bindAttribLocation(p, 0, "pos"); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  p.locs = new Map();
+  return p;
+}
+
+function target(gl, w, h) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+
+const clock = { bpm: 128, playing: true, beat: 0, time: 0, kick: 0, bass: 0, srcKind: 0 };
+
+class Tile {
+  constructor(def, host) {
+    this.def = def; this.vals = def.params.map((p) => p[1]); this.visible = true;
+    const el = document.createElement("article"); el.className = "tile";
+    el.innerHTML = `<div class="view"><canvas tabindex="0" aria-label="${def.name}, live picture; click to enlarge"></canvas></div>
+      <div class="body"><div class="name"><h3>${def.name}</h3><span class="folder">${def.folder}</span></div>
+      <p class="about">${def.about}</p><button class="copy" type="button">Copy values</button><p class="why" hidden></p><div class="params"></div></div>`;
+    host.appendChild(el); this.el = el;
+    const box = el.querySelector(".params");
+    def.params.forEach(([name, v, fmt], i) => {
+      const id = `${def.name}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const row = document.createElement("div"); row.className = "p";
+      row.innerHTML = `<label for="${id}" title="Double-click to reset">${name}</label><input type="range" id="${id}" min="0" max="1" step="${fmt && fmt.steps ? 1 / (fmt.steps - 1) : 0.01}" value="${v}"><output for="${id}"></output>`;
+      const input = row.querySelector("input"), out = row.querySelector("output");
+      const show = () => { out.textContent = fmt ? fmt(this.vals[i]) : this.vals[i].toFixed(2); };
+      input.addEventListener("input", () => { this.vals[i] = +input.value; show(); });
+      row.querySelector("label").addEventListener("dblclick", () => { input.value = v; input.dispatchEvent(new Event("input")); });
+      show(); box.appendChild(row);
+    });
+    this.canvas = el.querySelector("canvas");
+    const toggle = () => { el.classList.toggle("big"); if (el.classList.contains("big")) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    this.canvas.addEventListener("click", toggle);
+    this.canvas.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  }
+  fail(e) {
+    this.broken = true;
+    const pre = document.createElement("pre"); pre.className = "err"; pre.textContent = String(e.message || e);
+    this.el.querySelector(".view").appendChild(pre);
+    console.error(this.def.name, e);
+  }
+  init() {
+    const gl = this.canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false });
+    if (!gl) throw new Error("This browser has no WebGL 2.");
+    this.gl = gl;
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    this.main = compile(gl, this.def.body, this.def.kind);
+    // only an effect has a picture below it
+    this.srcProg = this.def.kind === "fx" ? compile(gl, SOURCES, "gen") : null;
+  }
+  size() {
+    const gl = this.gl, dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const w = Math.max(2, Math.round(this.canvas.clientWidth * dpr)), h = Math.max(2, Math.round(this.canvas.clientHeight * dpr));
+    if (w === this.canvas.width && h === this.canvas.height && this.srcT) return;
+    this.canvas.width = w; this.canvas.height = h;
+    if (this.srcT) { gl.deleteTexture(this.srcT.tex); gl.deleteFramebuffer(this.srcT.fb); }
+    this.srcT = target(gl, w, h);
+  }
+  draw(prog, dest, w, h, tex) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dest ? dest.fb : null); gl.viewport(0, 0, w, h); gl.useProgram(prog);
+    const loc = (n) => { if (!prog.locs.has(n)) prog.locs.set(n, gl.getUniformLocation(prog, n)); return prog.locs.get(n); };
+    const all = { res: [w, h], aspect: w / h, time: clock.time, beat: clock.beat, kick: clock.kick, bass: clock.bass, bps: clock.bpm / 60, srcKind: clock.srcKind, tex0: 0 };
+    for (const [n, v] of Object.entries(all)) {
+      const l = loc(n); if (!l) continue;
+      if (Array.isArray(v)) gl.uniform2f(l, v[0], v[1]); else if (INTS.has(n)) gl.uniform1i(l, v); else gl.uniform1f(l, v);
+    }
+    const lp = loc("P"); if (lp) gl.uniform1fv(lp, new Float32Array([...this.vals, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex ? tex.tex : null);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  render() {
+    if (this.broken || !this.visible || !this.gl || this.asleep) return;
+    this.size();
+    const w = this.canvas.width, h = this.canvas.height;
+    if (this.srcProg) this.draw(this.srcProg, this.srcT, w, h, null);
+    this.draw(this.main, null, w, h, this.srcT);
+  }
+}
+
+// ---- page --------------------------------------------------------------------------------------
+const tiles = DEFS.map((d) => new Tile(d, document.getElementById("grid")));
+document.getElementById("count").textContent = DEFS.length;
+// A browser keeps about 16 WebGL contexts and drops the oldest past that, so a tile builds its own only when it
+// comes into sight, gives it up when it leaves and builds it again when it is back.
+const wake = (t) => {
+  if (t.broken) return;
+  try { if (!t.gl) t.init(); else if (t.asleep) t.loser.restoreContext(); } catch (e) { t.fail(e); }
+};
+const sleep = (t) => { if (t.gl && !t.asleep && !t.broken) { // the handle is kept: a lost context hands out no extensions, this one included
+    t.loser = t.gl.getExtension("WEBGL_lose_context"); if (t.loser) { t.asleep = true; t.loser.loseContext(); }
+  } };
+tiles.forEach((t) => {
+  t.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); t.asleep = true; });
+  t.canvas.addEventListener("webglcontextrestored", () => {
+    // what the lost context held is gone with it: size() makes the target anew
+    t.srcT = null;
+    try { t.init(); t.asleep = false; } catch (e) { t.fail(e); }
+  });
+});
+if ("IntersectionObserver" in window) {
+  const io = new IntersectionObserver((es) => {
+    const seen = es.map((e) => [tiles.find((t) => t.canvas === e.target), e.isIntersecting]).filter(([t]) => t);
+    // those leaving first, so their contexts are free for those coming in
+    seen.forEach(([t, on]) => { if (!on) { t.visible = false; sleep(t); } });
+    seen.forEach(([t, on]) => { if (on) { t.visible = true; wake(t); } });
+  });
+  tiles.forEach((t) => io.observe(t.canvas));
+} else tiles.forEach(wake);
+
+const playBtn = document.getElementById("play"), bpmEl = document.getElementById("bpm"), dots = [...document.querySelectorAll(".dots i")];
+const setPlaying = (on) => { clock.playing = on; playBtn.setAttribute("aria-pressed", on); playBtn.textContent = on ? "Playing" : "Paused"; };
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(false);
+playBtn.onclick = () => setPlaying(!clock.playing);
+const setBpm = (b) => { clock.bpm = Math.max(60, Math.min(200, Math.round(b))); bpmEl.textContent = clock.bpm; };
+document.getElementById("slower").onclick = () => setBpm(clock.bpm - 1);
+document.getElementById("faster").onclick = () => setBpm(clock.bpm + 1);
+let taps = [];
+document.getElementById("tap").onclick = () => {
+  const now = performance.now() / 1000; taps = taps.filter((t) => now - t < 2.5); taps.push(now);
+  if (taps.length >= 2) setBpm(60 * (taps.length - 1) / (taps[taps.length - 1] - taps[0]));
+  clock.beat = Math.round(clock.beat);
+};
+document.querySelectorAll("#source button").forEach((b) => b.onclick = () => {
+  clock.srcKind = +b.dataset.k;
+  document.querySelectorAll("#source button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (clock.playing) { clock.time += dt; clock.beat += dt * clock.bpm / 60; }
+  const f = clock.beat - Math.floor(clock.beat);
+  clock.kick = Math.exp(-f * 7);
+  clock.bass = 0.6 * clock.kick + 0.4 * (0.5 + 0.5 * Math.sin(clock.time * 0.7));
+  const lit = Math.floor(clock.beat) % 4; dots.forEach((d, i) => d.classList.toggle("lit", i === lit));
+  for (const t of tiles) { try { t.render(); } catch (e) { t.fail(e); } }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Copy values: an effect's name and settings as one line, to paste into the chat
+tiles.forEach((t) => {
+  const btn = t.el.querySelector(".copy"), out = t.el.querySelector(".why");
+  btn.onclick = () => {
+    const text = `${t.def.name}: ` + t.def.params.map(([n, , fmt], i) => `${n} ${fmt ? fmt(t.vals[i]) : t.vals[i].toFixed(2)}`).join(", ");
+    // where the clipboard is refused the line is shown instead, to select by hand
+    const shown = () => { out.textContent = text; out.hidden = false; };
+    if (!navigator.clipboard) return shown();
+    navigator.clipboard.writeText(text).then(() => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy values"; }, 1200); }, shown);
+  };
+});
+</script>
