@@ -53,6 +53,7 @@ mod patch;
 mod people;
 mod plugins;
 mod profile;
+mod sends;
 mod settings;
 mod shape_fx;
 mod shell;
@@ -282,6 +283,10 @@ struct App {
     start: Instant,
     path: PathBuf,
     setup_path: PathBuf,
+    /// Where each screen is sent back once the displays are known (`sends.rs`); None once done.
+    sends_restore: Option<Vec<sends::SentTo>>,
+    /// The screens' Send to as last written to the settings folder.
+    sends_kept: Option<Vec<sends::SentTo>>,
     /// The last message for the top bar, an error or not, and when it came (seconds on `start`'s clock). Set with `say`.
     status: Result<String, String>,
     status_at: f64,
@@ -547,6 +552,8 @@ impl App {
             start: Instant::now(),
             path: "show.json".into(),
             setup_path: "output.json".into(),
+            sends_restore: None,
+            sends_kept: None,
             status: Ok(String::new()),
             status_at: 0.0,
             output: None,
@@ -739,6 +746,7 @@ impl App {
         let shown = info::current(ui.ctx());
         let look = shown.look.and_then(|_| self.shown_picture((output::CLIP_SLOT, favourites::PREVIEW)));
         info::picture(ui.ctx(), look.or_else(|| shown.source.and_then(|index| self.shown_picture((output::SOURCE_SLOT, index)))));
+        self.tend_sends();
         // every writer of the frame edits this copy; `commit` publishes it at the end (edit.rs)
         let mut edit = self.begin_edit();
         profile::frame(self.frame, ui.input(|input| input.focused), &self.fps, &mut edit.show);

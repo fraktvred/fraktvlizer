@@ -321,6 +321,8 @@ struct Opened {
     status: String,
     failed: bool,
     no_file: bool,
+    /// Where each screen is sent back to (`sends::to_restore`).
+    sends: Vec<crate::sends::SentTo>,
 }
 
 fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files::Settings) -> Opened {
@@ -366,8 +368,9 @@ fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files
             (Setup::default(), format!("{status}. Could not load {}: {e}. Using one windowed screen", setup_path.display()))
         }
     };
-    // every screen starts as Send to › None (user, 2026-11-19; until then only windowed ones): no
-    // output at start until it is sent somewhere. Its display stays in the setup.
+    // every screen starts as Send to › None (user, 2026-11-19; until then only windowed ones) and is
+    // sent back where it was once the displays are listed (user, 2026-12-08; `sends.rs`)
+    let sends = crate::sends::to_restore(settings, &setup_path, &setup);
     for screen in &mut setup.screens {
         screen.off = true;
     }
@@ -393,7 +396,7 @@ fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files
             (controls::defaults(), format!("{status}. Could not load {}: {e}", mappings_path.display()))
         }
     };
-    Opened { path, setup_path, mappings_path, show, bpm, setup, mappings, dmx_in, mappings_writable, status, failed, no_file }
+    Opened { path, setup_path, mappings_path, show, bpm, setup, mappings, dmx_in, mappings_writable, status, failed, no_file, sends }
 }
 
 pub(crate) fn run() {
@@ -401,8 +404,21 @@ pub(crate) fn run() {
     let Flags { args, screenshot, workspace, agent_open, keyboard, settings_category, settings_open, map_mode, jam, dev } = flags();
     let settings = files::settings_dir();
     let prefs = files::Settings::read(settings.as_deref());
-    let Opened { path, setup_path, mappings_path, mut show, bpm, setup, mappings, dmx_in, mappings_writable, status, mut failed, no_file } =
-        open_files(&args, settings.as_deref(), &prefs);
+    let Opened {
+        path,
+        setup_path,
+        mappings_path,
+        mut show,
+        bpm,
+        setup,
+        mappings,
+        dmx_in,
+        mappings_writable,
+        status,
+        mut failed,
+        no_file,
+        sends,
+    } = open_files(&args, settings.as_deref(), &prefs);
     // Settings › Outputs at start: Dark
     show.master.blackout |= prefs.dark_at_start;
     let show: SharedShow = Arc::new(Mutex::new(Arc::new(show)));
@@ -594,6 +610,8 @@ pub(crate) fn run() {
                 path,
                 setup_path,
                 status,
+                // a screenshot run never sends a screen to a display
+                sends_restore: screenshot.is_none().then_some(sends),
                 out: mapping::OutputEditor::new(editing, app_output.clone()),
                 capture: capture::Capture::new(capture_wants, dev),
                 rigging: crate::lights::Rigging::new(lights_sent, dmx_status, lights.clone(), lights_held, pads),

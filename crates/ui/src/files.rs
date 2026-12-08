@@ -416,7 +416,7 @@ fn folded(path: &Path) -> Vec<u8> {
 }
 
 /// Whether `a` and `b` name the same file, as far as their names tell.
-fn same(a: &Path, b: &Path) -> bool {
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     folded(a) == folded(b)
 }
 
