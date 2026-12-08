@@ -91,7 +91,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 12px; max-width: 72ch
   <header class="top">
     <div class="mark">FRAKTVLIZER</div>
     <h1>Effect playground</h1>
-    <p class="lede">Two example sketches, each running live as a WebGL prototype; an effect plays on a stand-in source. Drag the values, double-click a value's name to reset it, click a picture to see it large. <b>Copy values</b> puts a sketch's name and settings on the clipboard, to paste back when you say what to keep or change.</p>
+    <p class="lede">Three example sketches, each running live as a WebGL prototype; an effect plays on a stand-in source. Drag the values, double-click a value's name to reset it, click a picture to see it large. <b>Copy values</b> puts a sketch's name and settings on the clipboard, to paste back when you say what to keep or change.</p>
   </header>
 
   <div class="transport" role="toolbar" aria-label="Transport">
@@ -149,6 +149,8 @@ mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 vec2 toUv(vec2 s) { return s / vec2(aspect, -1.0) + 0.5; }
 // the picture, black outside its frame
 vec3 pic(vec2 q) { return srcL(q) * float(q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0); }
+// a tile with memory: its own picture one frame ago, black at the start
+vec3 prev(vec2 uv) { return textureLod(tex1, vec2(uv.x, 1.0 - uv.y), 0.0).rgb; }
 // Flip picker (Never, Every bar, Every 2 beats, Every beat): the flips so far, each taking a third of a beat;
 // late holds it back by that many beats
 float flips(float pick, float late) {
@@ -253,8 +255,20 @@ vec3 fx(vec2 uv) {
   return srcL(toUv(vec2(s.x, cy + (fract(a + 0.5) - 0.5) * pitch))) * shade + 0.04 * lit * P[1];
 }`,
   },
+  {
+    kind: "fx", memory: true, folder: "Effect", name: "Example trails",
+    about: "The picture leaves a trail that grows outwards and fades. Reads its own last frame with prev, which memory: true turns on.",
+    params: [["Trail", 0.7], ["Grow", 0.3]],
+    body: `
+vec3 fx(vec2 uv) {
+  vec3 was = prev((uv - 0.5) * (1.0 - 0.03 * P[1]) + 0.5);
+  // a step taken off as well: 8 bits times a share never reach black
+  return max(src(uv), was * (0.8 + 0.19 * P[0]) - 0.004);
+}`,
+  },
 ];
 
+const COPY = `vec3 fx(vec2 uv) { return src(uv); }`;
 const INTS = new Set(["srcKind", "tex0", "tex1", "tex2"]);
 const VS = `#version 300 es
 in vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
@@ -328,6 +342,7 @@ class Tile {
     this.main = compile(gl, this.def.body, this.def.kind);
     // only an effect has a picture below it
     this.srcProg = this.def.kind === "fx" ? compile(gl, SOURCES, "gen") : null;
+    if (this.def.memory) this.copyProg = compile(gl, COPY, "fx");
   }
   size() {
     const gl = this.gl, dpr = Math.min(devicePixelRatio || 1, 1.5);
@@ -336,17 +351,21 @@ class Tile {
     this.canvas.width = w; this.canvas.height = h;
     if (this.srcT) { gl.deleteTexture(this.srcT.tex); gl.deleteFramebuffer(this.srcT.fb); }
     this.srcT = target(gl, w, h);
+    // memory: the frame is drawn into one target reading the other, then shown, and the two change places
+    if (this.mem) this.mem.forEach((m) => { gl.deleteTexture(m.tex); gl.deleteFramebuffer(m.fb); });
+    this.mem = this.def.memory ? [target(gl, w, h), target(gl, w, h)] : null;
   }
-  draw(prog, dest, w, h, tex) {
+  draw(prog, dest, w, h, tex, tex1) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, dest ? dest.fb : null); gl.viewport(0, 0, w, h); gl.useProgram(prog);
     const loc = (n) => { if (!prog.locs.has(n)) prog.locs.set(n, gl.getUniformLocation(prog, n)); return prog.locs.get(n); };
-    const all = { res: [w, h], aspect: w / h, time: clock.time, beat: clock.beat, kick: clock.kick, bass: clock.bass, bps: clock.bpm / 60, srcKind: clock.srcKind, tex0: 0 };
+    const all = { res: [w, h], aspect: w / h, time: clock.time, beat: clock.beat, kick: clock.kick, bass: clock.bass, bps: clock.bpm / 60, srcKind: clock.srcKind, tex0: 0, tex1: 1 };
     for (const [n, v] of Object.entries(all)) {
       const l = loc(n); if (!l) continue;
       if (Array.isArray(v)) gl.uniform2f(l, v[0], v[1]); else if (INTS.has(n)) gl.uniform1i(l, v); else gl.uniform1f(l, v);
     }
     const lp = loc("P"); if (lp) gl.uniform1fv(lp, new Float32Array([...this.vals, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)));
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex1 ? tex1.tex : null);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex ? tex.tex : null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -355,7 +374,11 @@ class Tile {
     this.size();
     const w = this.canvas.width, h = this.canvas.height;
     if (this.srcProg) this.draw(this.srcProg, this.srcT, w, h, null);
-    this.draw(this.main, null, w, h, this.srcT);
+    if (!this.mem) return this.draw(this.main, null, w, h, this.srcT);
+    const [now, was] = this.mem;
+    this.draw(this.main, now, w, h, this.srcT, was);
+    this.draw(this.copyProg, null, w, h, now);
+    this.mem.reverse();
   }
 }
 
@@ -375,7 +398,7 @@ tiles.forEach((t) => {
   t.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); t.asleep = true; });
   t.canvas.addEventListener("webglcontextrestored", () => {
     // what the lost context held is gone with it: size() makes the target anew
-    t.srcT = null;
+    t.srcT = null; t.mem = null;
     try { t.init(); t.asleep = false; } catch (e) { t.fail(e); }
   });
 });

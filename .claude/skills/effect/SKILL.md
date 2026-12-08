@@ -18,7 +18,7 @@ each ends.
    copy it. If the idea is one line, don't ask what was meant: the variations are the question.
 2. Copy `template.html` (beside this file) to a new page in the git-ignored `docs/` folder,
    `docs/<topic>-playground.html` (`/bin/cp -f`). Never edit the template for one idea, and never commit a page.
-3. Replace the two examples in `DEFS` with **4 to 8 variations** that really differ: another structure, motion
+3. Replace the three examples in `DEFS` with **4 to 8 variations** that really differ: another structure, motion
    or use of the beat, not one look at other defaults. Say for each whether it is a generator (`kind: "gen"`)
    or an effect (`kind: "fx"`); an idea often gives both. Fix the title, heading, lede and section text to say
    what is on the page.
@@ -27,7 +27,8 @@ each ends.
    `() => tiles.map((t) => (wake(t), [t.def.name, t.broken ? t.el.querySelector(".err").textContent : "ok"]))`.
    Then look at each picture against its `about`, a tile scrolled into sight per screenshot (a tile out of sight
    draws nothing; `readPixels` on a canvas reads 0 even when it draws, so judge by eye; the browser tools save
-   only under the git-ignored `.playwright-mcp/`). A black tile is a bug. Stop the server by its PID.
+   only under the git-ignored `.playwright-mcp/`, and a screenshot saved over an older one read back as the
+   older one, so name each anew). A black tile is a bug. Stop the server by its PID.
 5. Publish the page with the Artifact tool and give the user the link and the local path. Then stop: the user
    plays with it.
 
@@ -48,8 +49,11 @@ each ends.
   `gen` or `fx`: ``body: `float map(vec3 p) { … }` + MARCH + `vec3 gen(vec2 uv) { … }` ``.
 - A helper several tiles share is a constant beside `MARCH`, joined into each body.
 - `folder` is where the look would sit in the app's browser (the tables in `crates/ui/src/view.rs`).
-- The template has no memory between frames (no `prev`, no simulation). A look that needs one is said to the
-  user as a limit of the sketch, or the runtime gets a second target first.
+- `memory: true` on a tile gives it `prev(uv)`, its own picture one frame ago (black at the start), for trails,
+  feedback and simulations whose state is the picture. It is 8 bits, so a fade takes a step off as well as a
+  share (`was * 0.96 - 0.004`), as in the engine. A simulation with hidden state (particles, a board with
+  counts) has no place to keep it: say so to the user as a limit of the sketch, or give the runtime a state
+  target first.
 
 ### Rules that keep a sketch portable
 
