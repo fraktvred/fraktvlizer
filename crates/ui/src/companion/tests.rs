@@ -447,7 +447,7 @@ fn the_state_sent_follows_the_app() {
     app.jam.on = true;
     app.companion_publish(&show);
     let first = state(&app);
-    for name in ["laptop", "jam", "clip", "masters", "tempo"] {
+    for name in ["laptop", "jam", "clip", "masters", "tempo", "problems"] {
         assert!(first.contains_key(name), "{name} is sent");
     }
     app.companion_publish(&show);
@@ -485,6 +485,20 @@ fn the_state_sent_follows_the_app() {
     alone.companion.server = Some(Server::start(new_token(), Arc::new(|| {}), alone.start).unwrap());
     alone.companion_publish(&show);
     assert!(state(&alone).is_empty(), "no phone, no state worked out");
+}
+
+/// The phone is told the output's red problems, never a warning or a screen's frame rate, which changes each second.
+#[test]
+fn the_phone_hears_red_problems_but_no_frame_rates() {
+    let mut app = crate::test_app(crate::Workspace::Perform);
+    let mut setup = (*app.edits.published.1).clone();
+    setup.screens =
+        vec![output::Screen { off: false, ..output::Screen::new("A") }, output::Screen { off: false, ..output::Screen::new("B") }];
+    app.edits.published.1 = Arc::new(setup);
+    app.fps = vec![5.0, 60.0];
+    app.gpu_problems = vec![("The GPU was lost".into(), true), ("A warning".into(), false)];
+    assert!(app.output_problems(&app.edits.published.1, 60).iter().any(|problem| problem.text.contains("at 5 of 60 fps")));
+    assert_eq!(app.phone_problems(), serde_json::json!(["The GPU was lost"]));
 }
 
 /// Every kind of `Act` and every target `said::check` lets through, as the page writes them

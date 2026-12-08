@@ -170,6 +170,9 @@
   .tabs button { all: unset; display: flex; align-items: center; justify-content: center; gap: 8px; font: var(--t-body) var(--words); color: var(--dim); }
   .tabs button.picked { color: var(--fg); font-weight: 500; background: var(--raised); box-shadow: inset 0 2px 0 var(--focus); }
   .tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  /* the laptop's red problems (a stopped output, a missing display), under the top bar */
+  .problems { flex: none; padding: 8px var(--gutter); background: var(--panel); border-bottom: 1px solid var(--line);
+    color: var(--red); font: 500 var(--t-small)/1.35 var(--words); }
   .message { min-height: 40px; display: flex; align-items: center; padding: 0 var(--gutter); background: var(--panel); border-top: 1px solid var(--line);
     font-size: var(--t-small); color: var(--dim); flex: none; }
 
@@ -315,7 +318,7 @@ const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch
 
 // ---- the connection ----
 let socket = null, heard = 0, retry = 500, retryTimer = 0, refused = false, offset = null, connected = false, laptopName = "Connected";
-const S = { laptop: null, jam: null, clip: null, masters: null, tempo: null };
+const S = { laptop: null, jam: null, clip: null, masters: null, tempo: null, problems: null };
 
 function say(message) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -466,6 +469,7 @@ function build() {
     <button class="btn toggle blackout" id="blackout"><i class="grow"></i><span id="blackoutText">Blackout</span></button></div>`;
   $("app").innerHTML = `<div class="top-bar"><span class="word">FRAKTVLIZER</span><span class="where" id="where"></span>
       <span class="conn"><i class="dot" id="conn"></i><span id="connText"></span></span></div>
+    <div class="problems" id="problems" hidden></div>
     <div class="body" id="jamTab">${jamTab}</div><div class="body" id="clipTab" hidden>${clipTab}</div>
     <div class="message" id="message" hidden></div>
     <div class="dock">${land ? tabs + masters : masters + tabs}</div>
@@ -528,6 +532,9 @@ const percent = (x) => `${Math.round(x * 100)}%`;
 function render() {
   if (!layout) return;
   const laptop = S.laptop, jam = S.jam, masters = S.masters, tempo = S.tempo;
+  const problems = S.problems || [];
+  $("problems").hidden = problems.length === 0;
+  $("problems").innerHTML = problems.map((text) => `<div>${esc(text)}</div>`).join("");
   if (laptop) {
     document.documentElement.style.setProperty("--on", laptop.on);
     document.documentElement.style.setProperty("--focus", laptop.focus);

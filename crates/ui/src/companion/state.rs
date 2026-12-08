@@ -147,6 +147,19 @@ impl crate::App {
             json!({ "bpm": tempo.bpm, "origin": tempo.origin(), "auto": tempo.auto, "per_bar": tempo.beats_per_bar })
         };
         server.publish("tempo", tempo.to_string());
+        server.publish("problems", self.phone_problems().to_string());
+    }
+
+    /// The red problems of the output, for a phone held away from the laptop: a stopped output, a missing display,
+    /// the memory warning. Never one with a number that changes each second (a screen's fps), which would go out again
+    /// and again.
+    pub(crate) fn phone_problems(&self) -> Value {
+        let setup = &self.edits.published.1;
+        let shown: Vec<String> = (self.output_problems(setup, self.edits.published.0.fps).into_iter())
+            .filter(|problem| problem.steady && problem.colour == crate::style::RED)
+            .map(|problem| problem.text)
+            .collect();
+        json!(shown)
     }
 
     fn companion_jam(&self, show: &Show) -> Value {
