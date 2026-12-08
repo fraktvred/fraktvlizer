@@ -179,6 +179,9 @@ impl App {
 
     pub(super) fn output_settings(&mut self, ui: &mut Ui, rows: &mut Rows, prefs: &mut Settings, show: &engine::Show) {
         rows.row(ui, "Outputs at start", "set-dark-start", |ui| pick(ui, &["Playing", "Dark"], &mut prefs.dark_at_start));
+        rows.row(ui, "Screens at start", "set-screens-start", |ui| {
+            pick(ui, &["Where they were", "Nowhere"], &mut prefs.screens_nowhere_at_start)
+        });
         rows.row(ui, "Heavy looks", "set-heavy", |ui| pick(ui, &["Full size", "Half size"], &mut prefs.heavy_at_half));
         rows.row(ui, "Over budget", "set-lower", |ui| pick(ui, &["Keep size", "Draw smaller"], &mut prefs.lower_over_budget));
         self.benchmark_settings(ui, rows, prefs, show);

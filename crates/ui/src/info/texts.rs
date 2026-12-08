@@ -1150,6 +1150,12 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     (
+        "set-screens-start",
+        "Screens at start",
+        "*Where they were*: each screen goes back to its last Send to. One whose display isn't connected stays *Nowhere*.",
+        &[],
+    ),
+    (
         "set-osc-from",
         "OSC from",
         "*This computer* takes OSC only from programs on this computer, so a phone on the venue's network can't drive the show.",

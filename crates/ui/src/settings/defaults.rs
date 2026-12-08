@@ -27,6 +27,7 @@ const DEFAULTS: &[(Category, &str, Reset)] = &[
     (Category::Interface, "set-dim", |to, from| to.brightness = from.brightness),
     (Category::Theme, "set-accent", |to, from| to.accent.clone_from(&from.accent)),
     (Category::Output, "set-dark-start", |to, from| to.dark_at_start = from.dark_at_start),
+    (Category::Output, "set-screens-start", |to, from| to.screens_nowhere_at_start = from.screens_nowhere_at_start),
     (Category::Output, "set-heavy", |to, from| to.heavy_at_half = from.heavy_at_half),
     (Category::Output, "set-lower", |to, from| to.lower_over_budget = from.lower_over_budget),
     (Category::Output, "set-jam-fits", |to, from| to.jam_fits = from.jam_fits),

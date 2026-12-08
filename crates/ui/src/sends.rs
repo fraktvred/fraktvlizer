@@ -78,7 +78,13 @@ impl App {
             self.sends_restore = None;
         }
         let now: Vec<SentTo> = engine::lock(&self.setup).screens.iter().map(SentTo::of).collect();
-        if self.sends_kept.as_ref() == Some(&now) {
+        // the first frame's sends are not written: screens kept nowhere at start (Settings › Screens
+        // at start, a display not connected) would overwrite where they were sent last time
+        let Some(kept) = &self.sends_kept else {
+            self.sends_kept = Some(now);
+            return;
+        };
+        if *kept == now {
             return;
         }
         if let Some(file) = self.settings.as_ref().map(|dir| dir.join(FILE)) {

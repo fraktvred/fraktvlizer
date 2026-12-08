@@ -151,6 +151,8 @@ pub struct Settings {
     pub brightness: f32,
     /// The app starts in Blackout, so a restart mid-set never flashes a show onto the projector.
     pub dark_at_start: bool,
+    /// Screens start sent nowhere, instead of going back where they were sent (`sends.rs`).
+    pub screens_nowhere_at_start: bool,
     /// OSC is taken from this computer only, not the whole network (`control::listen_osc`).
     pub osc_local: bool,
     /// Where mapped values go back over OSC, "host:port" (`control::Echo::osc_to`); empty: nowhere.
@@ -247,6 +249,7 @@ impl Default for Settings {
             hover_help: true,
             brightness: 1.0,
             dark_at_start: false,
+            screens_nowhere_at_start: false,
             osc_local: false,
             osc_echo: String::new(),
             midi_off: Vec::new(),

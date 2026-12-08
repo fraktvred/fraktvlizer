@@ -610,7 +610,7 @@ pub(crate) fn run() {
                 path,
                 setup_path,
                 // a screenshot run never sends a screen to a display
-                sends_restore: screenshot.is_none().then_some(sends),
+                sends_restore: (screenshot.is_none() && !prefs.screens_nowhere_at_start).then_some(sends),
                 out: mapping::OutputEditor::new(editing, app_output.clone()),
                 capture: capture::Capture::new(capture_wants, dev),
                 rigging: crate::lights::Rigging::new(lights_sent, dmx_status, lights.clone(), lights_held, pads),
