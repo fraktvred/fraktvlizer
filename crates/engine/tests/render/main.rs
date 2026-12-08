@@ -83,7 +83,7 @@ fn texture_pixels(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Te
     let mut encoder = device.create_command_encoder(&Default::default());
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: None };
     encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, texture.size());
-    queue.submit([encoder.finish()]);
+    engine::submit(queue, [encoder.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     buffer.slice(..).get_mapped_range().unwrap().to_vec()

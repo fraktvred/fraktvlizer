@@ -775,7 +775,7 @@ impl GpuDecode {
             pass.set_bind_group(0, &self.pack_bind, &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
         }
-        queue.submit([encoder.finish()]);
+        crate::submit(queue, [encoder.finish()]);
     }
 
     /// The last frame's depth in millimetres and IR, read back: for the test that holds it to the CPU decode.
@@ -786,7 +786,7 @@ impl GpuDecode {
         encoder.copy_buffer_to_buffer(&self.depth, 0, &self.readback, 0, bytes);
         encoder.copy_buffer_to_buffer(&self.ir, 0, &self.readback, bytes, bytes);
         let read = crate::completion::Read::on_submit(&encoder, &self.readback);
-        queue.submit([encoder.finish()]);
+        crate::submit(queue, [encoder.finish()]);
         let mapped = read.wait(device, Duration::from_secs(1))?;
         let words: Vec<u16> = mapped.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w) as u16).collect();
         let (depth, ir) = words.split_at(words.len() / 2);

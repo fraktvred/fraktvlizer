@@ -92,7 +92,7 @@ pub use effects::{EFFECTS, EffectDef, Memory, PAST_FRAMES, PAST_WIDTH};
 pub use extrude::{FONTS, LOGO};
 use frames::*;
 pub use generators::{GENERATORS, GeneratorDef};
-pub use gpu::Gpu;
+pub use gpu::{Gpu, HeldSubmits, hold_submits, submit};
 pub use look::{FINGERPRINT, Look};
 pub use lowering::{LADDER, Lowering};
 use media::*;

@@ -319,7 +319,7 @@ mod with_a_plugin {
         if let Some(input) = helper.input(&gpu.device, source.width(), source.height()) {
             let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ffgl test copy") });
             encoder.copy_texture_to_texture(source.as_image_copy(), input.as_image_copy(), source.size());
-            gpu.queue.submit([encoder.finish()]);
+            engine::submit(&gpu.queue, [encoder.finish()]);
             helper.copied(&gpu.queue, values.to_vec(), 0.0, 120.0, 0.0);
         }
         let took = start.elapsed();
@@ -499,7 +499,7 @@ mod with_a_plugin {
             },
             size,
         );
-        gpu.queue.submit([encoder.finish()]);
+        engine::submit(&gpu.queue, [encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map"));
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU");
         buffer.slice(..).get_mapped_range().expect("mapped").to_vec()

@@ -317,7 +317,7 @@ pub fn measure(device: &wgpu::Device, queue: &wgpu::Queue, bundle: &std::path::P
         }
         if helper.input(device, size.0, size.1).is_some() {
             // the input is left as it is: what it holds changes no plugin's work much
-            queue.submit([]);
+            crate::submit(queue, []);
             let seconds = start.elapsed().as_secs_f64();
             helper.copied(queue, values.clone(), seconds, 120.0, (seconds * 0.5).fract() as f32);
         }

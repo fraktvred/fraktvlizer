@@ -76,7 +76,7 @@ impl CellReads {
         }
         let numbers = found.into_iter().map(|(number, _)| number).collect();
         self.reads.fill(index, (numbers, wanted.to.clone()), &encoder);
-        queue.submit([encoder.finish()]);
+        engine::submit(queue, [encoder.finish()]);
         self.last = Some(Instant::now());
         if self.tell {
             eprintln!("phone tiles: copy encoded in {:.3} ms", started.elapsed().as_secs_f64() * 1000.0);

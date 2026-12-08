@@ -57,7 +57,7 @@ impl Rig {
         self.senders.take_finished();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.senders.encode(&mut encoder, &mut self.mapper, setup, self.engine.composition(), &[], &[], Instant::now());
-        self.queue.submit([encoder.finish()]);
+        engine::submit(&self.queue, [encoder.finish()]);
         let _ = self.device.poll(wgpu::PollType::Poll);
     }
 

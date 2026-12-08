@@ -423,7 +423,7 @@ fn a_heavy_generator_s_picture_at_half_size_matches_full_size() {
         let mut encoder = device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(64 * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-        queue.submit([encoder.finish()]);
+        crate::submit(&queue, [encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         let pixels: Vec<f32> = readback.slice(..).get_mapped_range().expect("mapped").iter().map(|b| *b as f32).collect();
@@ -510,7 +510,7 @@ fn a_3d_picture_with_frames_kept_keeps_its_colours_at_half_size() {
             let mut encoder = device.create_command_encoder(&Default::default());
             let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(64 * 4), rows_per_image: None };
             encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-            queue.submit([encoder.finish()]);
+            crate::submit(&queue, [encoder.finish()]);
             readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
             let pixels: Vec<u8> = readback.slice(..).get_mapped_range().expect("mapped").to_vec();
@@ -588,7 +588,7 @@ fn a_scope_trace_picture_draws_as_the_output() {
         let mut encoder = device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PREVIEW_SIZE.0 * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-        queue.submit([encoder.finish()]);
+        crate::submit(&queue, [encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         tile = readback.slice(..).get_mapped_range().expect("mapped").to_vec();
@@ -646,7 +646,7 @@ fn patch_pictures_draw_as_the_output() {
     let mut encoder = device.create_command_encoder(&Default::default());
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(cell_w * 2 * 4), rows_per_image: None };
     encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-    queue.submit([encoder.finish()]);
+    crate::submit(&queue, [encoder.finish()]);
     readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
     let both: Vec<u8> = readback.slice(..).get_mapped_range().expect("mapped").to_vec();

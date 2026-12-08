@@ -380,7 +380,7 @@ impl Mapper {
     ) {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode(&mut encoder, setup, index, composition, sources_in, lights, target, format, size, overlay);
-        self.queue.submit([encoder.finish()]);
+        engine::submit(&self.queue, [encoder.finish()]);
     }
 
     /// `draw` into `encoder`, which the caller submits.

@@ -63,7 +63,7 @@ impl Engine {
             timing.end_frame(&mut encoder);
         }
         // the reads encoded into it (timings, traces, the caller's) are mapped by the submit itself (`completion`)
-        self.queue.submit([encoder.finish()]);
+        crate::submit(&self.queue, [encoder.finish()]);
         self.plugins_submitted();
     }
 
@@ -732,7 +732,7 @@ impl Engine {
             self.preview_texture.size(),
         );
         let read = crate::completion::Read::on_submit(&encoder, &self.readback);
-        self.queue.submit([encoder.finish()]);
+        crate::submit(&self.queue, [encoder.finish()]);
         // The looks thread reads here while the output plays, so never a waiting poll. The deadline only
         // bounds a hang (a callback never fired): it is no pace, so it is long enough for every frame queued
         // before this read.

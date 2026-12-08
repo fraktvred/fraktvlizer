@@ -215,7 +215,7 @@ impl Turns {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SCREEN.0 * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(window.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, window.size());
-        self.queue.submit([encoder.finish()]);
+        engine::submit(&self.queue, [encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         buffer.slice(..).get_mapped_range().expect("buffer not mapped").to_vec()

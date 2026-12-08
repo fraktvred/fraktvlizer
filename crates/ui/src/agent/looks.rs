@@ -96,7 +96,7 @@ pub(super) fn read_png(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgp
         texture.size(),
     );
     let read = engine::completion::Read::on_submit(&encoder, &buffer);
-    queue.submit([encoder.finish()]);
+    engine::submit(queue, [encoder.finish()]);
     let device = device.clone();
     Box::new(move || {
         let bytes = read.wait(&device, Duration::from_secs(1))?;

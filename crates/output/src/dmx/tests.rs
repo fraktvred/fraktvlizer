@@ -347,7 +347,7 @@ fn the_sampler_reads_a_red_par_and_a_bar_in_order() {
     let mut sampler = Sampler::new(&device, &queue);
     let mut encoder = device.create_command_encoder(&Default::default());
     sampler.encode(&mut encoder, &view, (&setup, Vec::new(), engine::Signals::default()), Instant::now());
-    queue.submit([encoder.finish()]);
+    engine::submit(&queue, [encoder.finish()]);
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
     sampler.take_finished(&lights);
     let sampled = receive.try_recv().expect("the cells came back");

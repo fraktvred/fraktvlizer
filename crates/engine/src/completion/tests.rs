@@ -213,7 +213,7 @@ fn reads_whose_map_reports_were_lost_still_come_back() {
     }
     assert_eq!(ring.free(), 0);
     assert!(ring.claim(|_| true, || unreachable!()).is_none());
-    queue.submit([encoder.finish()]);
+    crate::submit(&queue, [encoder.finish()]);
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
     // as if no report had come: each slot's newest request unanswered
     for slot in &ring.slots {

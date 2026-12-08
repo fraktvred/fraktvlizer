@@ -991,7 +991,7 @@ impl App {
         // the picture's cell: its place is given half a texel inside it
         let origin = wgpu::Origin3d { x: (at.left() * atlas.width() as f32) as u32, y: (at.top() * atlas.height() as f32) as u32, z: 0 };
         encoder.copy_texture_to_texture(wgpu::TexelCopyTextureInfo { origin, ..atlas.as_image_copy() }, copy.as_image_copy(), copy.size());
-        gpu.queue.submit([encoder.finish()]);
+        engine::submit(&gpu.queue, [encoder.finish()]);
         let id =
             gpu.renderer.write().register_native_texture(&gpu.device, &copy.create_view(&Default::default()), wgpu::FilterMode::Linear);
         Some((copy, id))

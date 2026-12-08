@@ -184,7 +184,7 @@ pub(crate) mod tests {
         let mut encoder = device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-        queue.submit([encoder.finish()]);
+        crate::submit(&queue, [encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         let one_pass = readback.slice(..).get_mapped_range().expect("mapped").to_vec();

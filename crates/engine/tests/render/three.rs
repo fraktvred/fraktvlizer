@@ -344,7 +344,7 @@ fn render_the_3d_view() {
     let mut encoder = device.create_command_encoder(&Default::default());
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None };
     encoder.copy_texture_to_buffer(picture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, picture.size());
-    queue.submit([encoder.finish()]);
+    engine::submit(&queue, [encoder.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     let pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
@@ -391,7 +391,7 @@ fn render_a_3d_strip() {
         let mut encoder = device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, texture.size());
-        queue.submit([encoder.finish()]);
+        engine::submit(&queue, [encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
         buffer.slice(..).get_mapped_range().unwrap().to_vec()
@@ -1471,7 +1471,7 @@ fn kaleido_and_mirror_keep_an_object_moved_off_the_middle() {
         let mut encoder = device.create_command_encoder(&Default::default());
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256 * 4), rows_per_image: None };
         encoder.copy_texture_to_buffer(atlas.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &readback, layout }, atlas.size());
-        queue.submit([encoder.finish()]);
+        engine::submit(&queue, [encoder.finish()]);
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
         let pixels = readback.slice(..).get_mapped_range().unwrap().to_vec();

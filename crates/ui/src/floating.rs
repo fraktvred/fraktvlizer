@@ -140,6 +140,8 @@ pub(crate) struct Float {
     /// Where on the strip (points from the window's corner) the move that is under way took it:
     /// where it settles under that point over its monitor in Perform, it goes back there.
     grab: Option<Vec2>,
+    /// Its window was made (in its first frame's viewport call).
+    made: bool,
 }
 
 impl Float {
@@ -184,6 +186,7 @@ impl Floats {
             settled: None,
             settles_at: None,
             grab: None,
+            made: false,
         };
         self.open.push(float);
     }
@@ -403,6 +406,10 @@ impl App {
                 .with_min_inner_size([360.0, 203.0])
                 .with_window_level(if float.kept.on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal });
             let id = egui::ViewportId::from_hash_of(("floating", float.id));
+            // its window and surface are made in this call, and the surface's first configure must not
+            // meet another thread's submit (`engine::hold_submits`): wgpu would panic at its first frame
+            let _new_surface = (!float.made).then(engine::hold_submits);
+            self.floating.open[index].made = true;
             let (asked, happened) = ctx.show_viewport_immediate(id, builder, |ui, _| {
                 // a scope per window: the same widgets drawn in two windows would share their ids
                 ui.push_id(float.id, |ui| {

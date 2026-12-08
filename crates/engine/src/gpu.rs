@@ -7,6 +7,40 @@
 //! before any thread starts: the app's `main` sets it, and `.cargo/config.toml` sets it for
 //! everything cargo runs (tests, benchmarks, `cargo run`).
 
+/// Held for reading by every submit (`submit`), for writing while a surface takes its first configure.
+static SUBMITS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+thread_local! { static HOLDS_SUBMITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Sends `buffers` to the GPU, waiting while a surface takes its first configure (`hold_submits`).
+/// Every submit of the app goes through here (clippy's `disallowed-methods`).
+#[allow(clippy::disallowed_methods)]
+pub fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(queue: &wgpu::Queue, buffers: I) -> wgpu::SubmissionIndex {
+    // the thread holding them back may submit itself
+    let _turn = (!HOLDS_SUBMITS.get()).then(|| SUBMITS.read().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    queue.submit(buffers)
+}
+
+/// Keeps every other thread from submitting until it is dropped. wgpu 30 waits for the GPU to be
+/// idle in a surface's configure and fails it when another thread submits meanwhile; a surface
+/// whose first configure failed has no error sink, and its first frame then panics inside wgpu
+/// (2026-12-08: a floating monitor opened while the output played). Hold it around whatever makes
+/// a new surface on this thread; the wait is the GPU finishing what it has.
+pub fn hold_submits() -> HeldSubmits {
+    let guard = SUBMITS.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    HOLDS_SUBMITS.set(true);
+    HeldSubmits(guard)
+}
+
+/// `hold_submits`' hold, let go when dropped.
+pub struct HeldSubmits(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>);
+
+impl Drop for HeldSubmits {
+    fn drop(&mut self) {
+        HOLDS_SUBMITS.set(false);
+    }
+}
+
 /// The GPU everything draws with: the engine, the output windows and the control window share
 /// one device, so the previews are textures the UI draws directly.
 #[derive(Clone)]

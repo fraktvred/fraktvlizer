@@ -73,7 +73,7 @@ impl Rig {
             },
             self.texture.size(),
         );
-        self.queue.submit([encoder.finish()]);
+        engine::submit(&self.queue, [encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         buffer.slice(..).get_mapped_range().expect("buffer not mapped").to_vec()
@@ -381,7 +381,7 @@ fn an_hdr_target_gets_linear_light_past_white() {
             },
             texture.size(),
         );
-        queue.submit([encoder.finish()]);
+        engine::submit(&queue, [encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         let bytes = buffer.slice(..).get_mapped_range().expect("buffer not mapped").to_vec();

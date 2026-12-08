@@ -534,7 +534,7 @@ mod tests {
         let mut grabber = Grabber::new(&device, &queue);
         let mut encoder = device.create_command_encoder(&Default::default());
         grabber.encode(&mut encoder, &view, (width, height), &wants, Instant::now());
-        queue.submit([encoder.finish()]);
+        engine::submit(&queue, [encoder.finish()]);
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         grabber.take_finished(&wants);
         let grab = receive.try_recv().expect("the still came back");

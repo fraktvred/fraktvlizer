@@ -176,7 +176,7 @@ mod tests {
                 ..Default::default()
             }));
             timing.end_frame(&mut encoder);
-            queue.submit([encoder.finish()]);
+            crate::submit(&queue, [encoder.finish()]);
         }
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU device lost");
         timing.begin_frame();
