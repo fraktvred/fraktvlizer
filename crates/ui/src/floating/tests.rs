@@ -85,33 +85,6 @@ fn the_display_at_a_point_is_the_one_holding_it_else_the_nearest() {
 }
 
 #[test]
-fn a_caption_let_go_outside_the_control_window_opens_there() {
-    let place = |name: &str, left: f32| output::DisplayPlace { name: name.into(), min: [left, 0.0], size: [1000.0, 800.0], main: false };
-    let displays = [place("Laptop", 0.0), place("Projector", 1000.0)];
-    // the control window fills the laptop, at 1 unit a point
-    let inside = rect(0.0, 0.0, 1000.0, 800.0);
-    assert!(dropped_home(Pos2::new(500.0, 400.0), inside, 1.0, &displays).is_none(), "let go inside it: nothing opens");
-    // let go 500 points past its right edge: on the projector, the strip's middle under the pointer
-    let home = dropped_home(Pos2::new(1500.0, 300.0), inside, 1.0, &displays).expect("outside");
-    assert_eq!(home.display, "Projector");
-    assert_eq!(home.at, [500.0 - NEW_SIZE.x / 2.0, 300.0 - STRIP / 2.0]);
-    assert_eq!(home.size, [NEW_SIZE.x, NEW_SIZE.y]);
-    // two units a point (Windows at 200 %): the point and the size scale, the display is found in units
-    let home = dropped_home(Pos2::new(600.0, 100.0), Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)), 2.0, &displays).unwrap();
-    assert_eq!(home.display, "Projector");
-    assert_eq!(home.size, [NEW_SIZE.x * 2.0, NEW_SIZE.y * 2.0]);
-}
-
-#[test]
-fn a_window_held_over_its_own_monitor_docks() {
-    let places = [(View::Program, rect(800.0, 100.0, 300.0, 170.0)), (View::Preview, rect(490.0, 100.0, 300.0, 170.0))];
-    assert!(docks(Pos2::new(900.0, 150.0), View::Program, &places));
-    // over the other monitor, or beside both: it stays a window
-    assert!(!docks(Pos2::new(600.0, 150.0), View::Program, &places));
-    assert!(!docks(Pos2::new(900.0, 400.0), View::Program, &places));
-}
-
-#[test]
 fn the_safe_frame_is_nine_tenths_of_the_picture_centred() {
     let frame = safe_frame(rect(0.0, 0.0, 1000.0, 500.0));
     assert!(close(frame, rect(50.0, 25.0, 900.0, 450.0)));

@@ -27,15 +27,9 @@ pub const TEXTS: &[Text] = &[
         &[("Click", "Open or close")],
     ),
     (
-        "float-drag",
-        "Drag out",
-        "Drag this caption out of the control window to open the monitor in a window there.",
-        &[("Drag out", "Open a window")],
-    ),
-    (
         "float-strip",
         "Floating monitor",
-        "Moves the window. Let go over its monitor in Perform and it goes back there.",
+        "Moves the window. Every edge resizes it; the strip fades when the pointer leaves.",
         &[("Drag", "Move"), ("Right-click picture", "More")],
     ),
     ("float-zoom", "Zoom", "The picture's pixels for each pixel of the composition. 100% is 1:1.", &[]),

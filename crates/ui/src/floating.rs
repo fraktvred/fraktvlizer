@@ -4,9 +4,7 @@
 //! fades once the pointer leaves (the name too, user: never over the picture at rest; ⌥ held names
 //! every window), and every edge resizes. The picture's right-click menu has the rest. A floating
 //! view is a monitor only: no screen, the mapper never sees it, and closing it changes nothing in
-//! the show. A monitor's caption dragged out of the control window opens one where it is let go; a
-//! window let go over its monitor in Perform closes (judged when it settles: no frames come during
-//! the system's drag).
+//! the show.
 //!
 //! The windows are kept in this computer's settings by display name (`Kept`), so they open where
 //! they were at the next start. A window whose display goes away comes to the control window's,
@@ -137,9 +135,6 @@ pub(crate) struct Float {
     last: Option<Rect>,
     settled: Option<Rect>,
     settles_at: Option<f64>,
-    /// Where on the strip (points from the window's corner) the move that is under way took it:
-    /// where it settles under that point over its monitor in Perform, it goes back there.
-    grab: Option<Vec2>,
     /// Its window was made (in its first frame's viewport call).
     made: bool,
 }
@@ -164,12 +159,6 @@ pub(crate) struct Floats {
     restored: bool,
     /// The floating window that had the keyboard last frame: Esc takes it out of Full screen.
     pub(crate) focused: Option<u64>,
-    /// Where each monitor is in the control window this frame (points), for a window brought back
-    /// onto it. Filled while Perform draws, emptied once the windows have read it.
-    pub(crate) places: Vec<(View, Rect)>,
-    /// The control window's inside last frame in desktop units, and how many of them make a point:
-    /// where a monitor's caption dragged out of it lands. None where the system won't say (Wayland).
-    inside: Option<(Rect, f32)>,
 }
 
 impl Floats {
@@ -185,18 +174,13 @@ impl Floats {
             last: None,
             settled: None,
             settles_at: None,
-            grab: None,
             made: false,
         };
         self.open.push(float);
     }
 
     pub(crate) fn open(&mut self, view: View) {
-        self.open_at(view, None);
-    }
-
-    fn open_at(&mut self, view: View, home: Option<Home>) {
-        self.open_kept(Kept { view, scale: Scale::Fit, on_top: true, full: false, safe: false, home });
+        self.open_kept(Kept { view, scale: Scale::Fit, on_top: true, full: false, safe: false, home: None });
     }
 
     pub(crate) fn shows(&self, view: View) -> bool {
@@ -233,35 +217,12 @@ struct Around {
     control: Option<output::DisplayPlace>,
     /// The other floating windows' places, to snap to.
     others: Vec<(u64, Rect)>,
-    /// The monitors' places in the control window, in desktop units.
-    places: Vec<(View, Rect)>,
 }
 
-/// What a window's placing saw happen to its display, or to itself.
+/// What a window's placing saw happen to its display.
 enum Moved {
     Away(String),
     Back(String),
-    /// It settled over its monitor in Perform: it goes back there.
-    Docked(View),
-}
-
-/// Where a monitor's caption let go at `pointer` (points in the control window) opens its window:
-/// under the pointer, held by its strip's middle, on the display there. None while the pointer is
-/// still inside the control window (`inside`, desktop units) or nothing says where it is.
-pub(crate) fn dropped_home(pointer: Pos2, inside: Rect, per_point: f32, displays: &[output::DisplayPlace]) -> Option<Home> {
-    let at = inside.min + pointer.to_vec2() * per_point;
-    if inside.contains(at) {
-        return None;
-    }
-    let display = display_at(displays, at)?;
-    let size = NEW_SIZE * per_point;
-    let min = at - Vec2::new(size.x / 2.0, STRIP / 2.0 * per_point) - desk(display).min.to_vec2();
-    Some(Home { display: display.name.clone(), at: [min.x, min.y], size: [size.x, size.y] })
-}
-
-/// Whether a window of `view` held at `held` (desktop units) lies on that view's monitor in Perform.
-pub(crate) fn docks(held: Pos2, view: View, places: &[(View, Rect)]) -> bool {
-    places.iter().any(|(at, place)| *at == view && place.contains(held))
 }
 
 /// The title-safe frame of a picture at `rect`: 90 % of it, centred (guess: broadcast's title-safe
@@ -325,34 +286,13 @@ fn put(ui: &Ui, rect: Rect, per_point: f32) {
 
 impl App {
     /// A monitor's caption in Perform with its window button: lit while the view has a window,
-    /// a click opens one (or closes the ones it has). The caption dragged out of the control window
-    /// opens a window where it is let go. `place` is the monitor with its caption, where a window
-    /// dropped back closes.
-    pub(crate) fn monitor_caption(&mut self, ui: &mut Ui, view: View, colour: Color32, note: &str, place: Rect) {
-        self.floating.places.push((view, place));
+    /// a click opens one (or closes the ones it has).
+    pub(crate) fn monitor_caption(&mut self, ui: &mut Ui, view: View, colour: Color32, note: &str) {
         let shown = self.floating.shows(view);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let words = Vec2::new(ui.available_width() - 18.0 - 4.0, 18.0);
-            let caption = ui.allocate_ui(words, |ui| crate::view::caption(ui, view.name(), colour, note)).response.rect;
-            let drag = ui.interact(caption, egui::Id::unique(("monitor caption", view.name())), Sense::drag()).hint(ui, "float-drag");
-            if drag.dragged() {
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-                if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-                    crate::view::tag_at(ui.ctx(), pointer, view.name());
-                }
-            } else if drag.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::Grab);
-            }
-            if drag.drag_stopped()
-                && let Some(pointer) = ui.ctx().pointer_latest_pos()
-                && let Some((inside, per_point)) = self.floating.inside
-            {
-                let displays = self.output.as_ref().map(|output| output.borrow().display_places()).unwrap_or_default();
-                if let Some(home) = dropped_home(pointer, inside, per_point, &displays) {
-                    self.floating.open_at(view, Some(home));
-                }
-            }
+            ui.allocate_ui(words, |ui| crate::view::caption(ui, view.name(), colour, note));
             if Button::icon(Icon::Detach, "Open in a window")
                 .on(shown)
                 .quiet()
@@ -378,23 +318,15 @@ impl App {
         let displays = self.output.as_ref().map(|output| output.borrow().display_places()).unwrap_or_default();
         // read outside `input`: the context is locked inside its closure
         let zoom = ctx.zoom_factor();
-        let (control, inside, alt) = ctx.input(|input| {
+        let (control, alt) = ctx.input(|input| {
             let viewport = input.viewport();
             let per_point = units_per_point(viewport.native_pixels_per_point.unwrap_or(1.0), zoom);
             let control = viewport.outer_rect.and_then(|outer| display_at(&displays, scaled(outer, per_point).center()).cloned());
             // the root's modifiers: a floating window's keys are typed into the control window (start.rs)
-            (control, viewport.inner_rect.map(|inner| (scaled(inner, per_point), per_point)), input.modifiers.alt)
+            (control, input.modifiers.alt)
         });
-        self.floating.inside = inside;
         let others = self.floating.open.iter().filter_map(|float| Some((float.id, float.last?))).collect();
-        let places = match inside {
-            Some((inside, per_point)) => (self.floating.places.drain(..))
-                .map(|(view, place)| (view, Rect::from_min_size(inside.min + place.min.to_vec2() * per_point, place.size() * per_point)))
-                .collect(),
-            None => Vec::new(),
-        };
-        self.floating.places.clear();
-        let around = Around { displays, control, others, places };
+        let around = Around { displays, control, others };
         let (mut closed, mut moved) = (Vec::new(), Vec::new());
         self.floating.focused = None;
         for index in 0..self.floating.open.len() {
@@ -421,10 +353,6 @@ impl App {
                 })
                 .inner
             });
-            if let Some(Moved::Docked(view)) = &happened {
-                closed.push(float.id);
-                self.say(Ok(format!("{} is back in the control window.", view.name())));
-            }
             moved.extend(happened);
             if asked.copy {
                 self.copy_still();
@@ -450,7 +378,7 @@ impl App {
         // one line for all the windows a display took with it, or brought back
         if let Some(Moved::Away(display)) = moved.iter().find(|moved| matches!(moved, Moved::Away(_))) {
             self.say(Ok(format!("{display} went away: its floating windows came to this display. They go back when it returns.")));
-        } else if let Some(Moved::Back(display)) = moved.iter().find(|moved| matches!(moved, Moved::Back(_))) {
+        } else if let Some(Moved::Back(display)) = moved.first() {
             self.say(Ok(format!("{display} is back: its floating windows went back to it.")));
         }
         let kept: Vec<Kept> = self.floating.open.iter().map(|float| float.kept.clone()).collect();
@@ -533,15 +461,6 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLES));
         } else if float.settles_at.is_some_and(|at| now >= at) {
             float.settles_at = None;
-            // let go over its monitor in Perform, by the point of the strip it was held at: it goes back
-            // there. Only now: the system's drag gives no frames to light the place while it moves.
-            let moved_whole = float.settled.is_none_or(|was| (was.size() - here.size()).length() < 0.5);
-            if let Some(grab) = float.grab.take()
-                && moved_whole
-                && docks(here.min + grab * per_point, float.kept.view, &around.places)
-            {
-                return Some(Moved::Docked(float.kept.view));
-            }
             let display = display_at(&around.displays, here.center())?;
             let others: Vec<Rect> = around.others.iter().filter(|(other, _)| *other != id).map(|(_, rect)| *rect).collect();
             let rest = snapped(here, float.settled.unwrap_or(here), desk(display), &others, SNAP_REACH);
@@ -640,8 +559,6 @@ impl App {
         // the strip's bare ground moves the window, a double-click fills its display or leaves it
         let ground = ui.interact(strip, egui::Id::unique(("floating strip", float.id)), Sense::click_and_drag());
         if ground.drag_started() && !float.kept.full {
-            let grab = ui.input(|input| input.pointer.press_origin()).map(|at| at - window.min);
-            self.floating.open.iter_mut().filter(|open| open.id == float.id).for_each(|open| open.grab = grab);
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
         let full_by_click = ground.double_clicked();
