@@ -737,7 +737,7 @@ impl App {
                             .map(|(to, _, inputs)| (*to, (0..*inputs).find(|input| patch.source(*to, *input).is_none()).unwrap_or(0)))
                     };
                     match on_dot.or_else(on_body) {
-                        Some((to, _)) if to != from && patch.would_loop(from, to) => self.say(Err(LOOPS.into())),
+                        Some((to, _)) if to != from && patch.would_loop(from, to) => self.refuse(LOOPS),
                         Some((to, input)) if to != from => patch.connect(from, to, input),
                         Some(_) => {}
                         None if area.contains(now) && !boxes.iter().any(|(_, rect, _)| rect.contains(now)) => {
@@ -766,7 +766,7 @@ impl App {
                         .iter()
                         .find(|(from, rect, _)| *from != to && rect.contains(now) && patch.node(*from).is_some_and(|n| n.kind != OUTPUT))
                     {
-                        Some((from, _, _)) if patch.would_loop(*from, to) => self.say(Err(LOOPS.into())),
+                        Some((from, _, _)) if patch.would_loop(*from, to) => self.refuse(LOOPS),
                         Some((from, _, _)) => patch.connect(*from, to, input),
                         None if area.contains(now) => self.open_quick(now, origin, None, Some((to, input)), None),
                         None => {}

@@ -487,7 +487,7 @@ fn importing_makes_a_source_and_its_file_is_media() {
     assert!(app.three.importing.is_empty(), "an FBX is refused at once");
     app.import_model(&dir.join("broken.glb"), &mut show, None);
     read(&mut app, &mut show);
-    assert!(matches!(&app.status, Err(said) if said.starts_with("broken.glb could not be imported")), "{:?}", app.status);
+    assert!(matches!(&app.status(), Err(said) if said.starts_with("broken.glb could not be imported")), "{:?}", app.status());
     assert_eq!(show.objects.len(), 1);
     let path = file.to_string_lossy().into_owned();
     assert_eq!(crate::media::used(&show)[&path], vec!["3D › slide".to_string()]);

@@ -341,7 +341,7 @@ impl App {
                 let clip = Clip::of_object(object);
                 let layer = self.three.layer.min(show.layers.len().saturating_sub(1));
                 if show.layers.is_empty() {
-                    return self.say(Err("Add a layer first, in Perform".into()));
+                    return self.refuse("Add a layer first, in Perform");
                 }
                 let Some(column) = crate::structure::free_slot(show, layer) else { return };
                 show.layers[layer].clips[column] = Some(clip);

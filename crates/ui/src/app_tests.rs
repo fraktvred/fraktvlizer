@@ -382,7 +382,7 @@ fn videos_dropped_off_a_slot_join_the_media() {
     app.place_videos(&["/videos/loop.mov".into()], &mut show, None); // twice is once
     assert_eq!(show.media, ["/videos/loop.mov", "/videos/intro.mp4"]);
     assert_eq!(show.layers, before, "no slot is filled");
-    assert_eq!((app.browser_tab, app.status.is_ok()), (2, true));
+    assert_eq!((app.browser_tab, app.status().is_ok()), (2, true));
     assert!(media::media(&show, &app.path).iter().any(|media| media.path == "/videos/intro.mp4" && media.users.is_empty()));
 }
 

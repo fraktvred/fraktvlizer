@@ -186,7 +186,7 @@ impl App {
         let plays = show.layers.get(self.selected).and_then(|layer| layer.live()).is_some();
         if plays && base(show, self.selected).is_none() {
             if !std::mem::replace(&mut self.autopilot.said_cannot, true) {
-                self.say(Err("Autopilot waits: Jam can't play this layer's clip (a video, patch or text)".into()));
+                self.refuse("Autopilot waits: Jam can't play this layer's clip (a video, patch or text)");
             }
             return;
         }

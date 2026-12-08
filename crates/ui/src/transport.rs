@@ -84,7 +84,7 @@ impl App {
         let Some(layer) = show.layers.get_mut(self.selected) else { return };
         let clock = layer.clock.unwrap_or(Clock::new(&now));
         let Some(path) = layer.live().and_then(|clip| clip.video.clone()).filter(|path| !engine::is_still(path)) else {
-            return self.say(Err("Cue points are for a video playing on the layer picked in Perform".into()));
+            return self.refuse("Cue points are for a video playing on the layer picked in Perform");
         };
         let duration = self.duration(&path);
         let Some(clip) = live_mut(layer) else { return };
@@ -95,7 +95,7 @@ impl App {
         } else {
             match clip.transport.cues[cue] {
                 Some(at) => layer.clock = Some(Clock::from(&now, at)),
-                None => self.say(Err(format!("Cue {} is not set: ⇧⌥{} sets it", cue + 1, cue + 1))),
+                None => self.refuse(format!("Cue {} is not set: ⇧⌥{} sets it", cue + 1, cue + 1)),
             }
         }
     }

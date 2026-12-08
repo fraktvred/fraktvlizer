@@ -475,7 +475,7 @@ impl App {
             Command::Dice if perform && self.jam.on => self.jam_reroll(show),
             Command::Dice | Command::Mutate if perform => match self.clip_picked {
                 Some(at) => self.dice_clip(show, at, command == Command::Mutate),
-                None => self.say(Err("Pick a clip first: click it in the deck".into())),
+                None => self.refuse("Pick a clip first: click it in the deck"),
             },
             _ => {}
         }
@@ -499,7 +499,7 @@ impl App {
     /// ⌘X ⌘C ⌘V ⌘D on the picked clip.
     fn clip_command(&mut self, command: Command, show: &mut engine::Show) {
         use crate::clips;
-        let Some(at) = self.clip_picked else { return self.say(Err("Pick a clip first: click it in the deck".into())) };
+        let Some(at) = self.clip_picked else { return self.refuse("Pick a clip first: click it in the deck") };
         match command {
             Command::Cut => self.clipboard = clips::clear(show, at),
             Command::Copy => self.clipboard = clips::clip(show, at).cloned(),
@@ -510,7 +510,7 @@ impl App {
             }
             _ => match clips::duplicate(show, at) {
                 Some(copy) => self.clip_picked = Some(copy),
-                None => self.say(Err("No empty slot on this layer to duplicate into".into())),
+                None => self.refuse("No empty slot on this layer to duplicate into"),
             },
         }
     }

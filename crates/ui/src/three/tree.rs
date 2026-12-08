@@ -397,10 +397,10 @@ impl App {
             Act::Duplicate(id) => {
                 let one = at(id, object).and_then(|row| preset(&object.children[row].kind)).is_some_and(|def| def.kind.one_only());
                 if one {
-                    return self.say(Err("One Surface and one Light at a time: Replace with swaps it".into()));
+                    return self.refuse("One Surface and one Light at a time: Replace with swaps it");
                 }
                 if at(id, object).is_some_and(|row| object.children[row].kind == "Clip") {
-                    return self.say(Err("A model plays one Clip at a time: Which picks its animation".into()));
+                    return self.refuse("A model plays one Clip at a time: Which picks its animation");
                 }
                 if let Some(row) = at(id, object) {
                     let copy = Child { id: Show::fresh_id(), ..object.children[row].clone() };

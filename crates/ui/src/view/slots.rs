@@ -366,7 +366,7 @@ impl App {
             },
             Drag::Shape(kind) => match clips::clip(show, at) {
                 None => clips::put(show, at, Clip::shape_effect(*kind)),
-                Some(_) => self.say(Err("A shape effect goes on an empty slot".into())),
+                Some(_) => self.refuse("A shape effect goes on an empty slot"),
             },
             // the whole look, with values, modulation, effects and colours, under the name it was given
             Drag::Favourite(index) => {
@@ -401,12 +401,12 @@ impl App {
             })
             .collect();
         let Some(clip) = show.layers.get_mut(at.0).and_then(|layer| layer.clips.get_mut(at.1)?.as_mut()) else {
-            return self.say(Err("Pick a clip first: click it in the deck".into()));
+            return self.refuse("Pick a clip first: click it in the deck");
         };
         match clips::dice(clip, &kept, &mut self.rng, mutate) {
             Some(changed) if mutate => self.say(Ok(format!("Mutate moved {changed} values. ⌘Z undoes."))),
             Some(changed) => self.say(Ok(format!("Dice changed {changed} values. ⌘Z undoes."))),
-            None => self.say(Err("Dice works on generator and patch clips".into())),
+            None => self.refuse("Dice works on generator and patch clips"),
         }
     }
 
@@ -447,7 +447,7 @@ impl App {
             if menu::item(ui, "Duplicate", "⌘D", "Copies the clip into the next empty slot on this layer.")
                 && clips::duplicate(show, at).is_none()
             {
-                self.say(Err("No empty slot on this layer to duplicate into".into()));
+                self.refuse("No empty slot on this layer to duplicate into");
             }
             menu::separator(ui);
             menu::submenu(ui, "Replace source", "Swaps the source; the effects and name stay.", |ui| {

@@ -164,7 +164,7 @@ impl App {
         if done && let Some(draft) = self.osc_port_draft.take() {
             match draft.trim().parse::<u16>() {
                 Ok(port) if port > 0 => self.listen_osc(port, self.prefs.osc_local),
-                _ => self.say(Err(format!("{draft} is not a UDP port (1 to 65535)"))),
+                _ => self.refuse(format!("{draft} is not a UDP port (1 to 65535)")),
             }
         }
         self.dmx_in_row(ui, lit(self.devices_seen.get("DMX in")));
@@ -257,8 +257,8 @@ impl App {
                 parse_port(&draft).map(DeskPort::ArtNet)
             };
             match port {
-                None if sacn => self.say(Err(format!("{draft} is not an sACN universe: 1 to {MOST_SACN_UNIVERSE}"))),
-                None => self.say(Err(format!("{draft} is not an Art-Net port: net:sub:universe like 0:0:1, or 0 to 32767"))),
+                None if sacn => self.refuse(format!("{draft} is not an sACN universe: 1 to {MOST_SACN_UNIVERSE}")),
+                None => self.refuse(format!("{draft} is not an Art-Net port: net:sub:universe like 0:0:1, or 0 to 32767")),
                 Some(port) => match self.dmx_in_refused(port) {
                     Some(why) => self.say(Err(why)),
                     None => {

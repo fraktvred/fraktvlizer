@@ -51,7 +51,7 @@ fn closing_while_recording_finishes_the_take_first() {
     harness.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
     harness.run_steps(2);
     assert!(harness.state().quitting);
-    assert!(harness.state().status.as_ref().is_ok_and(|said| said.starts_with("Finishing the recording")), "{:?}", harness.state().status);
+    assert!(harness.state().status().is_ok_and(|said| said.starts_with("Finishing the recording")), "{:?}", harness.state().status());
     // the recorder thread asks ffmpeg for its encoders first: over 2 s while the whole suite ran (2026-11-24), so a
     // deadline far past its time on an idle machine (well under a second)
     let waited = std::time::Instant::now();
@@ -99,7 +99,7 @@ fn older_autosaves_are_kept_and_can_be_recovered() {
     show.layers[0].name = "Fourth".into();
     app.autosaved_at = f64::NEG_INFINITY;
     autosave(&mut app, &show);
-    assert!(app.status.as_ref().is_err_and(|said| said.starts_with("Autosave failed")), "{:?}", app.status);
+    assert!(app.status().is_err_and(|said| said.starts_with("Autosave failed")), "{:?}", app.status());
     assert!(at(0).contains("\"Third\"") && at(1).contains("\"Second\""), "the newest is still Recover's");
     std::fs::remove_dir(&aside).unwrap();
     show.layers[0].name = "Third".into();
@@ -584,6 +584,43 @@ fn render_the_load_charts() {
     }
 }
 
+/// The status bar keeps an error a later message replaced: "1 error" says so, and a click on the message lists the
+/// session's messages, newest first, which counts the error as read. Two problems fold behind "+1 more". With
+/// FRAKTVLIZER_SHOT (a folder) the bar and the open list are saved as status.png and status-list.png.
+#[test]
+fn an_error_a_later_message_replaced_is_listed() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    {
+        let app = harness.state_mut();
+        app.say(Err("The replay buffer stopped: disk full".into()));
+        app.refuse("Pick a clip first: click it in the deck");
+        // the frame copies them from the previews
+        app.preview.lock().unwrap().gpu_problems = vec![("The GPU is slow".into(), false), ("The GPU was lost".into(), true)];
+    }
+    harness.run_steps(2);
+    let shot = std::env::var("FRAKTVLIZER_SHOT").ok();
+    if let Some(dir) = &shot {
+        harness.render().expect("a GPU").save(format!("{dir}/status.png")).unwrap();
+    }
+    harness.get_by_label("The GPU was lost");
+    harness.get_by_label("+1 more");
+    harness.get_by_label("1 error").click();
+    harness.run_steps(2);
+    if let Some(dir) = &shot {
+        harness.render().expect("a GPU").save(format!("{dir}/status-list.png")).unwrap();
+    }
+    harness.get_by_label("The replay buffer stopped: disk full");
+    harness.get_by_label("1 error");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let app = harness.state();
+    assert_eq!(app.messages.unseen(app.start.elapsed().as_secs_f64()), 0, "closing the list has read the error");
+    assert_eq!(
+        app.messages.newest_first().map(|message| message.kind).collect::<Vec<_>>(),
+        [crate::messages::Kind::Refused, crate::messages::Kind::Failed]
+    );
+}
+
 /// Opening the Agent pane puts the keys in its field; Shift+Enter breaks the line instead of
 /// sending. (Enter itself would start `claude`, so it is not pressed here.)
 #[test]
@@ -778,5 +815,5 @@ fn the_jam_bar_wraps_in_a_narrow_window() {
     }
     harness.get_by_label("Keep").click();
     harness.run_steps(2);
-    assert!(harness.state().status.as_ref().is_err_and(|said| said.starts_with("Nothing to keep")), "{:?}", harness.state().status);
+    assert!(harness.state().status().is_err_and(|said| said.starts_with("Nothing to keep")), "{:?}", harness.state().status());
 }

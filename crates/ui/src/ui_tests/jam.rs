@@ -547,13 +547,13 @@ fn shift_and_a_number_votes_a_jam_tile_down() {
     harness.state_mut().selected = layer;
     harness.key_press_modifiers(Modifiers::SHIFT, Key::Num3);
     harness.run_steps(2);
-    assert!(!harness.state().status.as_ref().is_ok_and(|said| said.starts_with("Less like this")), "Jam is off");
+    assert!(!harness.state().status().is_ok_and(|said| said.starts_with("Less like this")), "Jam is off");
     harness.state_mut().jam.on = true;
     harness.run_steps(2);
     let was = harness.state().jam_tiles(&before)[2].clip.clone();
     harness.key_press_modifiers(Modifiers::SHIFT, Key::Num3);
     harness.run_steps(2);
-    assert!(harness.state().status.as_ref().is_ok_and(|said| said.starts_with("Less like this")), "{:?}", harness.state().status);
+    assert!(harness.state().status().is_ok_and(|said| said.starts_with("Less like this")), "{:?}", harness.state().status());
     assert_ne!(harness.state().jam_tiles(&before)[2].clip, was, "the tile is drawn again");
     assert_eq!(show(&harness), before, "the output stays");
 }

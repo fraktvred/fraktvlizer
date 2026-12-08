@@ -76,7 +76,7 @@ fn mapping_from_the_fps_menu_cancels_with_one_escape() {
     harness.key_press(Key::Escape);
     harness.run_steps(2);
     assert_eq!((harness.state().learning, harness.state().mappings.len()), (None, rows), "one Esc cancels");
-    assert_eq!(harness.state().status, Ok("Learn cancelled".into()), "and the status no longer says Learning");
+    assert_eq!(harness.state().status(), Ok("Learn cancelled".into()), "and the status no longer says Learning");
 
     // learning with a menu open: the same one Esc
     let shown = show(&harness).clone();

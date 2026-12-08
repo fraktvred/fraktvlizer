@@ -431,7 +431,7 @@ impl App {
     fn add_to_picked_clip(&mut self, layers: &mut [engine::Layer], kind: &str) {
         match self.clip_picked.and_then(|at| layers.get_mut(at.0)?.clips.get_mut(at.1)?.as_mut()) {
             Some(clip) => add_effect(&mut clip.effects, kind),
-            None => self.say(Err("Pick a clip first: click it in the deck".into())),
+            None => self.refuse("Pick a clip first: click it in the deck"),
         }
     }
 

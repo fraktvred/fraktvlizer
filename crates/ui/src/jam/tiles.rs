@@ -272,9 +272,9 @@ impl App {
         if let Some(drag) = response.dnd_release_payload::<Drag>() {
             let made = dropped(look, &drag);
             if matches!(&*drag, Drag::Effect(name) if name == super::STROBE) {
-                self.say(Err("Strobe is no part of a look: S, or Strobe in the Composition panel, blinks every output".into()));
+                self.refuse("Strobe is no part of a look: S, or Strobe in the Composition panel, blinks every output");
             } else if made.is_none() {
-                self.say(Err("Jam takes generators and effects from the browser".into()));
+                self.refuse("Jam takes generators and effects from the browser");
             }
             return made.map(|made| (made, true));
         }
@@ -433,7 +433,7 @@ impl App {
         if locked || self.jam.locks.iter().filter(|locked| **locked).count() < 3 {
             self.jam.locks[kind] = !locked;
         } else {
-            self.say(Err("One part has to stay free for the tiles to change".into()));
+            self.refuse("One part has to stay free for the tiles to change");
         }
     }
 
@@ -469,10 +469,10 @@ impl App {
     pub(crate) fn jam_rate(&mut self, way: i8, show: &mut Show) {
         let clip = show.layers.get(self.selected).and_then(|layer| layer.live()).cloned().map(Box::new);
         let Some(rated) = self.taste.rating(clip.as_deref()) else {
-            return self.say(Err("Nothing to rate: the layer Jam is on plays no look".into()));
+            return self.refuse("Nothing to rate: the layer Jam is on plays no look");
         };
         if self.taste.profile.paused {
-            return self.say(Err("Learn from Jam is off (Settings › Jam), so ratings teach nothing".into()));
+            return self.refuse("Learn from Jam is off (Settings › Jam), so ratings teach nothing");
         }
         let vote = if rated == way { 0 } else { way };
         // a bad pick is one Autopilot never plans again this run
@@ -498,14 +498,14 @@ impl App {
     /// again takes it back. Autopilot moves off it at the next bar.
     pub(crate) fn jam_misfit(&mut self, show: &mut Show) {
         let Some((standing, offered)) = self.taste.misfit() else {
-            return self.say(Err("Nothing to call wrong yet: a pick, yours or Autopilot’s, comes first".into()));
+            return self.refuse("Nothing to call wrong yet: a pick, yours or Autopilot’s, comes first");
         };
         if self.taste.profile.paused {
-            return self.say(Err("Learn from Jam is off (Settings › Jam), so this teaches nothing".into()));
+            return self.refuse("Learn from Jam is off (Settings › Jam), so this teaches nothing");
         }
         let heard = crate::autopilot::vibe_of(self.autopilot.section()).map(|vibe| vibe.name().to_string());
         let Some(vibe) = heard.or(offered.map(str::to_string)) else {
-            return self.say(Err("No music heard and the look was not a tile, so there is no vibe to call it wrong for".into()));
+            return self.refuse("No music heard and the look was not a tile, so there is no vibe to call it wrong for");
         };
         let vibe = (!standing).then_some(vibe);
         self.jam_log(log::Event::Misfit { seed: self.jam.seed, vibe: vibe.clone() });
@@ -785,7 +785,7 @@ impl App {
                 self.say(Ok(said));
                 self.jam_log(log::Event::Keep { seed: self.jam.seed });
             }
-            None => self.say(Err("Nothing to keep yet: pick a tile first".into())),
+            None => self.refuse("Nothing to keep yet: pick a tile first"),
         }
     }
 
@@ -838,7 +838,7 @@ impl App {
     /// Make the live Jam look a favourite, or no longer one; with the pick that made it, while it is still that pick.
     pub(crate) fn jam_favourite(&mut self, show: &Show) {
         let Some(live) = show.layers.get(self.selected).and_then(|layer| layer.live()).cloned() else {
-            return self.say(Err("Nothing plays on this layer to favourite".into()));
+            return self.refuse("Nothing plays on this layer to favourite");
         };
         let pick = self.jam.last.clone();
         self.favourite(&live, "Jam", &show.name, pick);

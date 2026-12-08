@@ -269,6 +269,11 @@ impl App {
         match run.result.try_recv() {
             Err(mpsc::TryRecvError::Empty) => {}
             finished => {
+                if let (Ok(Ok(())), Some(folder)) = (&finished, run.to.parent()) {
+                    let (said, folder) = (format!("Packaged the show into {}", run.to.display()), folder.to_path_buf());
+                    self.packaging = None;
+                    return self.say_opening(Ok(said), crate::messages::Open::Folder(folder));
+                }
                 let said = match finished {
                     Ok(Ok(())) => Ok(format!("Packaged the show into {}", run.to.display())),
                     Ok(Err(_)) if run.cancel.load(Ordering::Relaxed) => Ok("Cancelled the package. No zip was left.".into()),

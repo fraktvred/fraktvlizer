@@ -90,7 +90,7 @@ impl App {
             }
             Act::GroupWithBelow(index) => {
                 if structure::group_with_below(show, index).is_none() {
-                    self.say(Err("These two layers are in different groups: ungroup one first".into()));
+                    self.refuse("These two layers are in different groups: ungroup one first");
                 }
                 (Moved::Nothing, None)
             }
@@ -102,7 +102,7 @@ impl App {
                         (moved, at)
                     }
                     None => {
-                        self.say(Err("These layers are in different groups: ungroup one first".into()));
+                        self.refuse("These layers are in different groups: ungroup one first");
                         (Moved::Nothing, None)
                     }
                 }
@@ -126,7 +126,7 @@ impl App {
             Act::DeleteColumn(index) => {
                 let moved = structure::delete_column(show, index);
                 if moved == Moved::Nothing {
-                    self.say(Err("A show keeps at least one column".into()));
+                    self.refuse("A show keeps at least one column");
                 }
                 (moved, None)
             }
@@ -148,7 +148,7 @@ impl App {
             Act::DeleteDeck(index) => {
                 let moved = structure::delete_deck(show, index);
                 if moved == Moved::Nothing {
-                    self.say(Err("A show keeps at least one deck".into()));
+                    self.refuse("A show keeps at least one deck");
                 }
                 (moved, None)
             }

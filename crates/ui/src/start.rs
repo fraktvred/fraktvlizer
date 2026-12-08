@@ -609,7 +609,6 @@ pub(crate) fn run() {
                 osc_status,
                 path,
                 setup_path,
-                status,
                 // a screenshot run never sends a screen to a display
                 sends_restore: screenshot.is_none().then_some(sends),
                 out: mapping::OutputEditor::new(editing, app_output.clone()),
@@ -642,6 +641,7 @@ pub(crate) fn run() {
                 prefs,
                 ..App::new(show, setup, preview, channel_pair)
             };
+            app.say(status);
             app.load_settings(&shown);
             app.remember_files();
             app.look_for_plugins(true, &app.prefs.plugin_folders.clone());

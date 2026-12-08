@@ -523,7 +523,15 @@ pub const TEXTS: &[Text] = &[
     ("addcolour", "Add colour", "Adds a colour after the last, up to four.", &[]),
     ("dropcolour", "Remove colour", "Removes the last colour; with none left the built-in colours come back.", &[("⌘Z", "Undo")]),
     // Status bar and chips
-    ("status", "Last message", "What the app last did or could not do. Errors stay until the next message.", &[]),
+    (
+        "status",
+        "Last message",
+        "What the app last did or could not do. Errors stay in red; orange is something it declined.",
+        &[("Click", "This session's messages")],
+    ),
+    ("status-errors", "Errors", "Errors said since the list was opened that the bar no longer shows.", &[("Click", "Read them")]),
+    ("status-more", "More problems", "Problems the bar has no room for, errors first.", &[("Click", "List them")]),
+    ("status-clear", "Clear", "Empties this session's list of messages.", &[]),
     ("midi", "MIDI", "Lights while a MIDI message comes in. The devices are listed in *Control*.", &[]),
     ("osc", "OSC", "Lights while an OSC message comes in on this UDP port.", &[]),
     (

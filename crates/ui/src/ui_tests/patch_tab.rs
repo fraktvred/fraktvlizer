@@ -460,7 +460,7 @@ fn ask_agent_fails_quietly_until_asked() {
     let answer = &harness.state().agent.node_answer;
     answer.send(crate::agent::NodeAnswer::Ideas(1, Err("Claude Code is not installed".into()))).unwrap();
     harness.run_steps(2);
-    assert!(harness.query_by_label("Claude Code is not installed").is_none() && harness.state().status.is_ok());
+    assert!(harness.query_by_label("Claude Code is not installed").is_none() && harness.state().status().is_ok());
     asked(&mut harness, 2, "");
     harness.state().agent.node_answer.send(crate::agent::NodeAnswer::Reply(2, Err("Claude Code is not installed".into()))).unwrap();
     harness.run_steps(3);

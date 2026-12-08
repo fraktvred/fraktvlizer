@@ -46,6 +46,7 @@ mod lights;
 mod mapping;
 mod media;
 mod menu;
+mod messages;
 mod meta;
 mod package;
 mod params;
@@ -91,16 +92,49 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::WindowId;
 
 impl App {
-    /// Show a message in the top bar: `Err` for something that went wrong.
+    /// Show a message in the status bar: `Err` for something that went wrong.
     fn say(&mut self, status: Result<String, String>) {
-        // key symbols as this system names them
-        let status = status.map(|s| keys::os(&s).into_owned()).map_err(|s| keys::os(&s).into_owned());
-        // a status message is gone a few seconds later: errors are kept in the log, the rest in the crash trail
-        match &status {
-            Ok(said) => engine::trail::note(format!("said: {said}")),
-            Err(said) => engine::trail::warn(format!("the status bar said: {said}")),
+        self.tell(status, None);
+    }
+
+    /// `say`, and a click on the message in the bar or the list goes to `open`.
+    fn say_opening(&mut self, status: Result<String, String>, open: messages::Open) {
+        self.tell(status, Some(open));
+    }
+
+    /// Say that the app declined what was asked though nothing broke ("Pick a clip first"): orange, and gone a few
+    /// seconds later like any message. Anything with an error from the system in it is a `say(Err(..))`.
+    fn refuse(&mut self, text: impl Into<String>) {
+        self.add_message(messages::Kind::Refused, text.into(), None);
+    }
+
+    fn tell(&mut self, status: Result<String, String>, open: Option<messages::Open>) {
+        match status {
+            Ok(text) => self.add_message(messages::Kind::Done, text, open),
+            Err(text) => self.add_message(messages::Kind::Failed, text, open),
         }
-        (self.status, self.status_at) = (status, self.start.elapsed().as_secs_f64());
+    }
+
+    fn add_message(&mut self, kind: messages::Kind, text: String, open: Option<messages::Open>) {
+        // key symbols as this system names them
+        let text = keys::os(&text).into_owned();
+        // failures are written to crash.log at once, the rest only noted in the crash trail
+        match kind {
+            messages::Kind::Done => engine::trail::note(format!("said: {text}")),
+            messages::Kind::Refused => engine::trail::note(format!("refused: {text}")),
+            messages::Kind::Failed => engine::trail::warn(format!("the status bar said: {text}")),
+        }
+        self.messages.add(kind, text, self.start.elapsed().as_secs_f64(), local_clock(), open);
+    }
+
+    /// The last message as `say` was handed it (a refusal as `Err`), for tests.
+    #[cfg(test)]
+    fn status(&self) -> Result<String, String> {
+        match self.messages.last() {
+            None => Ok(String::new()),
+            Some(last) if last.kind == messages::Kind::Done => Ok(last.text.clone()),
+            Some(last) => Err(last.text.clone()),
+        }
     }
 
     /// Put one dropped video or image file, or folder of images, into the slot under the pointer (a filled one keeps its
@@ -111,7 +145,7 @@ impl App {
         let (paths, refused): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| clips::playable(path));
         self.place_playable(&paths, show, pointer);
         if let Some(path) = refused.first() {
-            self.say(Err(format!("Can't play {}: drop a video, a PNG or JPEG image, a folder of images or a 3D model", path.display())));
+            self.refuse(format!("Can't play {}: drop a video, a PNG or JPEG image, a folder of images or a 3D model", path.display()));
         }
     }
 
@@ -287,9 +321,8 @@ struct App {
     sends_restore: Option<Vec<sends::SentTo>>,
     /// The screens' Send to as last written to the settings folder.
     sends_kept: Option<Vec<sends::SentTo>>,
-    /// The last message for the top bar, an error or not, and when it came (seconds on `start`'s clock). Set with `say`.
-    status: Result<String, String>,
-    status_at: f64,
+    /// The status bar's messages, the last one in the bar and the session's behind a click. Added with `say` and `refuse`.
+    messages: messages::Messages,
     /// None in headless tests.
     output: Option<Rc<RefCell<Output>>>,
     /// Map mode: badges show what every control is mapped to (⌘M).
@@ -554,8 +587,7 @@ impl App {
             setup_path: "output.json".into(),
             sends_restore: None,
             sends_kept: None,
-            status: Ok(String::new()),
-            status_at: 0.0,
+            messages: Default::default(),
             output: None,
             screenshot: None,
             frame: 0,

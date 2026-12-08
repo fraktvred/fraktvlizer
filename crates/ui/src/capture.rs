@@ -389,8 +389,13 @@ impl App {
         }
         self.capture_window(ctx);
         let said = std::mem::take(&mut engine::lock(&self.capture.recorder.state).said);
+        // a saved take or still leads to the folder it is in
+        let folder = self.prefs.capture.folder();
         for message in said {
-            self.say(message);
+            match message {
+                Ok(said) => self.say_opening(Ok(said), crate::messages::Open::Folder(folder.clone())),
+                failed => self.say(failed),
+            }
         }
         // the take's clock and the status bar's REC move each second; finishing files report back
         let busy = {
@@ -503,15 +508,13 @@ impl App {
             self.say(Ok("Finishing the recording, then quitting…".into()));
         }
         // kept up past the status bar's usual few seconds while it waits
-        if self.status.as_ref().is_ok_and(|said| said.starts_with("Finishing the recording")) {
-            self.status_at = self.start.elapsed().as_secs_f64();
-        }
+        self.messages.keep_up("Finishing the recording", self.start.elapsed().as_secs_f64());
     }
 
     /// Save the last `seconds` from the replay buffer.
     pub fn save_last(&mut self, seconds: u32) {
         if !self.prefs.capture.buffer {
-            return self.say(Err("Last needs the replay buffer: turn it on under Capture › Replay buffer".into()));
+            return self.refuse("Last needs the replay buffer: turn it on under Capture › Replay buffer");
         }
         let sound = if self.prefs.capture.sound { self.levels.tap() } else { None };
         let path = self.capture_path("mp4", &format!("_last{seconds}s"));

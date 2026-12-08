@@ -364,11 +364,10 @@ impl App {
     /// Add the sources whose files Import finished reading, each in its slot if it was dropped on
     /// one: in the frame's edit, so the add is one undo step.
     pub(crate) fn imports_done(&mut self, show: &mut Show) {
-        // a long read keeps its note up: the top bar drops one after 10 s
-        if let Some(last) = self.three.importing.last()
-            && self.status == Ok(format!("Importing {}…", last.name))
-        {
-            self.status_at = self.start.elapsed().as_secs_f64();
+        // a long read keeps its note up: the status bar drops one after 10 s
+        if let Some(last) = self.three.importing.last() {
+            let note = format!("Importing {}…", last.name);
+            self.messages.keep_up(&note, self.start.elapsed().as_secs_f64());
         }
         // taken: adding a source needs the whole App; a file still being read is pushed back
         for reading in std::mem::take(&mut self.three.importing) {

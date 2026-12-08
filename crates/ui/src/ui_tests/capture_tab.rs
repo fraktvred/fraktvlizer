@@ -26,7 +26,7 @@ fn capture_app(test: &str) -> (Harness<'static, crate::App>, std::path::PathBuf)
 fn until(harness: &mut Harness<crate::App>, what: &str, done: impl Fn(&crate::App) -> bool) {
     let waited = Instant::now();
     while !done(harness.state()) {
-        assert!(waited.elapsed() < Duration::from_secs(20), "{what}: status {:?}", harness.state().status);
+        assert!(waited.elapsed() < Duration::from_secs(20), "{what}: status {:?}", harness.state().status());
         harness.run_steps(1);
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -99,7 +99,7 @@ fn next_records_its_seconds_and_last_asks_the_replay_buffer() {
     harness.run_steps(2);
     assert!(!harness.state().capture.recorder.recording(), "Last starts no take");
     until(&mut harness, "the recorder answers Last", |app| {
-        app.status.as_ref().is_err_and(|said| said.starts_with("The replay buffer has nothing yet"))
+        app.status().is_err_and(|said| said.starts_with("The replay buffer has nothing yet"))
     });
     // the replay buffer's folder is in the temp folder; turning it off removes it
     harness.state_mut().prefs.capture.buffer = false;
@@ -125,7 +125,7 @@ fn a_social_format_sets_the_size_the_recorder_gets() {
         // the frame cannot change mid-take
         click_label(&mut harness, "Square");
         assert_eq!(harness.state().prefs.capture.size, size, "{name}: kept during the take");
-        assert!(harness.state().status.as_ref().is_err_and(|said| said.starts_with("The frame cannot change")));
+        assert!(harness.state().status().is_err_and(|said| said.starts_with("The frame cannot change")));
         click_label(&mut harness, "Stop");
         until(&mut harness, "the take stops", |app| !app.capture.recorder.recording());
         harness.run_steps(WAIT);
@@ -149,8 +149,8 @@ fn a_still_lands_in_the_capture_folder() {
     assert_eq!((framing.size, framing.whole), ((1080, 1080), false), "through the frame, at the file's size");
     // the render thread's answer, small
     send.send(output::Grab { at: Instant::now(), size: (2, 2), rgba: vec![255; 16] }).unwrap();
-    until(&mut harness, "the still is saved", |app| app.status.as_ref().is_ok_and(|said| said.starts_with("Saved ")));
-    let said = harness.state().status.clone().unwrap();
+    until(&mut harness, "the still is saved", |app| app.status().is_ok_and(|said| said.starts_with("Saved ")));
+    let said = harness.state().status().unwrap();
     assert!(said.ends_with(".png, 2 × 2"), "{said}");
     let saved: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().path()).collect();
     assert_eq!(saved.len(), 1, "{saved:?}");

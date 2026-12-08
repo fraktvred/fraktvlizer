@@ -102,7 +102,7 @@ impl App {
             });
             if response.clicked() {
                 if recording {
-                    self.say(Err("The frame cannot change during a take: stop it first".into()));
+                    self.refuse("The frame cannot change during a take: stop it first");
                 } else {
                     let prefs = &mut self.prefs.capture;
                     (prefs.frame, prefs.pan) = (index, 0.5);
@@ -168,7 +168,7 @@ impl App {
             && turns[picked] != prefs.turn
         {
             if self.capture.recorder.recording() {
-                self.say(Err("The frame cannot change during a take: stop it first".into()));
+                self.refuse("The frame cannot change during a take: stop it first");
             } else {
                 (self.prefs.capture.turn, self.prefs.capture.pan) = (turns[picked], 0.5);
                 self.save_settings();
@@ -583,7 +583,7 @@ impl App {
         if self.prefs.capture != before {
             if recording && (self.prefs.capture.size != before.size || self.prefs.capture.turn != before.turn) {
                 (self.prefs.capture.size, self.prefs.capture.turn, self.prefs.capture.frame) = (before.size, before.turn, before.frame);
-                self.say(Err("The frame cannot change during a take: stop it first".into()));
+                self.refuse("The frame cannot change during a take: stop it first");
             }
             self.prefs.capture.mend();
             self.save_settings();

@@ -296,7 +296,7 @@ impl App {
     pub(crate) fn favourite(&mut self, clip: &Clip, from: &str, show_name: &str, pick: Option<Pick>) {
         // favourites last across shows, where a 3D source's id names nothing (refused in the first version)
         if clip.object.is_some() && find(&self.favourites, clip).is_none() {
-            return self.say(Err("A 3D look can't be a favourite yet: its source lives in this show only".into()));
+            return self.refuse("A 3D look can't be a favourite yet: its source lives in this show only");
         }
         // one taken back is logged with what it gave when it was marked
         let was = find(&self.favourites, clip).map(|at| self.favourites[at].clone());

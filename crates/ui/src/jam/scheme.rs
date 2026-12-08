@@ -216,7 +216,7 @@ impl App {
             return;
         }
         if self.capture.wants.is_none() {
-            return self.say(Err("Nothing to steal from: the output is not running".into()));
+            return self.refuse("Nothing to steal from: the output is not running");
         }
         self.jam.stealing = Some(Stealing { started: None, asked: 0, stills: Vec::new(), done: None });
     }
@@ -232,7 +232,7 @@ impl App {
             let Ok(scheme) = done.try_recv() else { return };
             self.jam.stealing = None;
             if scheme.is_empty() {
-                return self.say(Err("Nothing to steal: the picture is black".into()));
+                return self.refuse("Nothing to steal: the picture is black");
             }
             self.jam.scheme = scheme.clone();
             self.jam_log(log::Event::Steal { scheme });

@@ -650,7 +650,7 @@ impl App {
         if typed.lost_focus() {
             match draft.trim().parse::<u16>() {
                 Ok(typed) if typed > 0 => *port = typed,
-                _ => self.say(Err(format!("{draft} is not a UDP port (1 to 65535)"))),
+                _ => self.refuse(format!("{draft} is not a UDP port (1 to 65535)")),
             }
             ui.data_mut(|data| data.remove::<String>(id));
         } else if typed.has_focus() {
@@ -742,7 +742,7 @@ impl App {
         }
     }
 
-    fn show_settings_folder(&mut self) {
+    pub(crate) fn show_settings_folder(&mut self) {
         let Some(dir) = self.settings.clone() else { return };
         if let Err(e) = engine::program::reveal(&dir) {
             self.say(Err(format!("Could not open {}: {e}", dir.display())));
