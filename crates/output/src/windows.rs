@@ -363,13 +363,15 @@ fn fill(window: &Window, monitor: Option<&MonitorHandle>, primary: Option<&Monit
     // Simple fullscreen hides the menu bar only while this app is active; with another app in
     // front, each display's menu bar draws over a normal-level window. Above it (NSMainMenuWindowLevel
     // 24 + 1) it stays covered. Not on the main display: there it would bury the control window.
-    set_level(window, if filled && window.current_monitor().as_ref() != primary { 25 } else { 0 }, filled);
+    let off_main = filled && window.current_monitor().as_ref() != primary;
+    set_level(window, if off_main { 25 } else { 0 }, off_main);
     landed
 }
 
 /// Sets the window's stacking `level` and whether it is `stationary`: a stationary window stays in
 /// place through Mission Control and Show Desktop, so a habitual swipe never shows the desktop on
-/// the projector (issue #1, as Millumin does).
+/// the projector (issue #1, as Millumin does). Off the main display only: there it hid every
+/// window Mission Control laid out, the control window too (2026-12-09).
 #[cfg(target_os = "macos")]
 fn set_level(window: &Window, level: isize, stationary: bool) {
     const STATIONARY: usize = 1 << 4; // NSWindowCollectionBehaviorStationary
