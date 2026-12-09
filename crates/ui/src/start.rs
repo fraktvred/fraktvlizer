@@ -91,7 +91,11 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
         self.control.device_event(event_loop, id, event);
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.output.borrow_mut().sync(event_loop);
+        let control = self.context.get().and_then(control_middle);
+        let mut output = self.output.borrow_mut();
+        output.sync(event_loop);
+        output.hint_escape(control);
+        drop(output);
         self.control.about_to_wait(event_loop);
     }
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {

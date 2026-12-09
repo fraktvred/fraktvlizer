@@ -52,6 +52,9 @@ pub struct Output {
     /// see), so Esc can't wait for them (2026-12-05: Esc did nothing and the user was stuck).
     leaving: std::collections::HashSet<usize>,
     windowed_by_esc: Vec<usize>,
+    /// The screen covering the control window as `hint_escape` last saw it, and where it says so.
+    covering_control: Option<usize>,
+    editing: SharedEditing,
     /// What Capture wants grabbed from the composition (`capture`).
     capture: SharedCapture,
     /// The way from the render thread to the DMX sender, once started (`start_lights`).
@@ -82,7 +85,7 @@ impl Output {
             closing: Vec::new(),
             opening_failed: None,
             changes,
-            threaded: Some((receiver, show, preview, preview_ready, signals, editing)),
+            threaded: Some((receiver, show, preview, preview_ready, signals, editing.clone())),
             monitors: Vec::new(),
             primary: None,
             displays: Vec::new(),
@@ -95,6 +98,8 @@ impl Output {
             told: HashMap::new(),
             leaving: Default::default(),
             windowed_by_esc: Vec::new(),
+            covering_control: None,
+            editing,
             capture: Default::default(),
             lights: Default::default(),
         }
@@ -270,6 +275,17 @@ impl Output {
         }
     }
 
+    /// An output that has just come to cover the control window (`control`, as `escape` takes it)
+    /// says for a few seconds that Esc makes it a window again (`overlay::ESC_HINT`): with the
+    /// control window buried, nothing else tells how to get back (issue #1).
+    pub fn hint_escape(&mut self, control: Option<((f64, f64), f64)>) {
+        let covering = control.and_then(|(at, scale)| self.covering(at, scale));
+        if covering != self.covering_control {
+            self.covering_control = covering;
+            engine::lock(&self.editing).esc_hint = covering.map(|index| (index, Instant::now()));
+        }
+    }
+
     /// The screens Esc made windows since the last call (`escape`), for the UI to write into the setup.
     pub fn take_windowed(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.windowed_by_esc)
@@ -347,12 +363,16 @@ fn fill(window: &Window, monitor: Option<&MonitorHandle>, primary: Option<&Monit
     // Simple fullscreen hides the menu bar only while this app is active; with another app in
     // front, each display's menu bar draws over a normal-level window. Above it (NSMainMenuWindowLevel
     // 24 + 1) it stays covered. Not on the main display: there it would bury the control window.
-    set_level(window, if filled && window.current_monitor().as_ref() != primary { 25 } else { 0 });
+    set_level(window, if filled && window.current_monitor().as_ref() != primary { 25 } else { 0 }, filled);
     landed
 }
 
+/// Sets the window's stacking `level` and whether it is `stationary`: a stationary window stays in
+/// place through Mission Control and Show Desktop, so a habitual swipe never shows the desktop on
+/// the projector (issue #1, as Millumin does).
 #[cfg(target_os = "macos")]
-fn set_level(window: &Window, level: isize) {
+fn set_level(window: &Window, level: isize, stationary: bool) {
+    const STATIONARY: usize = 1 << 4; // NSWindowCollectionBehaviorStationary
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(handle) = window.window_handle() else { return };
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
@@ -362,6 +382,9 @@ fn set_level(window: &Window, level: isize) {
         let ns_window: *mut objc2::runtime::AnyObject = objc2::msg_send![view, window];
         if !ns_window.is_null() {
             let _: () = objc2::msg_send![ns_window, setLevel: level];
+            let behaviour: usize = objc2::msg_send![ns_window, collectionBehavior];
+            let behaviour = if stationary { behaviour | STATIONARY } else { behaviour & !STATIONARY };
+            let _: () = objc2::msg_send![ns_window, setCollectionBehavior: behaviour];
         }
     }
 }

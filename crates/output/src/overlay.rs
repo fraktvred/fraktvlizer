@@ -4,6 +4,7 @@
 //! triangles the mapper draws last. Names use a 5 × 7 pixel font, so no font file is needed here.
 use crate::setup::{Screen, Setup, Slice};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The label colours a slice can carry, in the order the editor offers them (RGB).
 pub const LABELS: [[u8; 3]; 5] = [[0x2b, 0xb3, 0xa3], [0x5b, 0x8d, 0xef], [0xc8, 0x6b, 0xd1], [0xa3, 0xc2, 0x4a], [0xe0, 0xb3, 0x41]];
@@ -25,7 +26,13 @@ pub struct Editing {
     pub point: Option<(usize, [f32; 2])>,
     /// One screen showing its number (the screen menu's Identify this screen).
     pub identify: Option<usize>,
+    /// The screen that came to cover the control window, and when: it says how Esc gets out for
+    /// `ESC_HINT` (`Output::hint_escape`), since nothing else is in sight then.
+    pub esc_hint: Option<(usize, Instant)>,
 }
+
+/// How long a screen covering the control window says Esc makes it a window again.
+pub const ESC_HINT: Duration = Duration::from_secs(5);
 
 pub type SharedEditing = Arc<Mutex<Editing>>;
 
@@ -166,15 +173,30 @@ pub fn outline(slice: &Slice) -> Vec<[f32; 2]> {
     points
 }
 
-/// The triangles to draw over screen `index`, `size` output pixels, while editing on it; empty
-/// when it is not edited on.
+/// The triangles to draw over screen `index`, `size` output pixels: while editing on it, and the
+/// Esc hint while it has; empty otherwise.
 pub fn overlay(setup: &Setup, editing: &Editing, index: usize, size: (u32, u32)) -> Vec<Vertex> {
-    let Some(screen) = setup.screens.get(index).filter(|_| editing.on(index)) else { return Vec::new() };
     let mut draw = Draw { size: (size.0.max(1) as f32, size.1.max(1) as f32), vertices: Vec::new() };
+    let scale = (draw.size.1 / 360.0).clamp(2.0, 6.0);
+    if let Some(screen) = setup.screens.get(index).filter(|_| editing.on(index)) {
+        edited(&mut draw, screen, index, editing, scale);
+    }
+    if editing.esc_hint.is_some_and(|(on, since)| on == index && since.elapsed() < ESC_HINT) {
+        let label = "PRESS ESC TO LEAVE FULL SCREEN";
+        let (width, height) = ((label.chars().count() as f32 * 6.0 + 6.0) * scale, 13.0 * scale);
+        let at = [0.5 - width / 2.0 / draw.size.0, 0.5 - height / 2.0 / draw.size.1];
+        draw.box_px(at, width, height, [INK[0], INK[1], INK[2], 0.9]);
+        let inset = draw.px(3.0 * scale, 3.0 * scale);
+        draw.text([at[0] + inset[0], at[1] + inset[1]], label, scale, WHITE);
+    }
+    draw.vertices
+}
+
+/// Edit on output's dimmed picture, outlines, point and chip.
+fn edited(draw: &mut Draw, screen: &Screen, index: usize, editing: &Editing, scale: f32) {
     // the picture keeps playing, dimmed, so the fit can be seen
     draw.rect([0.0, 0.0], [1.0, 1.0], [0.0, 0.0, 0.0, 0.45]);
-    let scale = (draw.size.1 / 360.0).clamp(2.0, 6.0);
-    shapes(&mut draw, screen, index, editing, scale);
+    shapes(draw, screen, index, editing, scale);
     if let Some((on, [x, y])) = editing.point
         && on == index
     {
@@ -198,7 +220,6 @@ pub fn overlay(setup: &Setup, editing: &Editing, index: usize, size: (u32, u32))
     draw.box_px(chip, width, 13.0 * scale * 0.9, rgba(ORANGE, 1.0));
     let inset = draw.px(3.0 * scale, 3.0 * scale);
     draw.text([chip[0] + inset[0], chip[1] + inset[1]], label, scale * 0.9, INK);
-    draw.vertices
 }
 
 fn shapes(draw: &mut Draw, screen: &Screen, index: usize, editing: &Editing, scale: f32) {
@@ -246,5 +267,16 @@ mod tests {
         setup.screens[1].slices[0].hidden = true;
         assert!(overlay(&setup, &editing, 1, (1920, 1080)).len() < drawn.len(), "a hidden slice has no outline");
         assert_eq!(label(&Slice::default(), 6), LABELS[1]);
+    }
+
+    #[test]
+    fn the_esc_hint_shows_on_the_covering_screen_for_a_while() {
+        let mut setup = Setup::default();
+        setup.screens.push(Screen::new("Two"));
+        let editing = Editing { esc_hint: Some((1, Instant::now())), ..Editing::default() };
+        assert!(overlay(&setup, &editing, 0, (1920, 1080)).is_empty());
+        assert!(!overlay(&setup, &editing, 1, (1920, 1080)).is_empty());
+        let over = Editing { esc_hint: Instant::now().checked_sub(ESC_HINT).map(|since| (1, since)), ..Editing::default() };
+        assert!(overlay(&setup, &over, 1, (1920, 1080)).is_empty());
     }
 }
