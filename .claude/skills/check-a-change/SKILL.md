@@ -83,6 +83,9 @@ copy one of them for a new state rather than adding a flag to the app.
 - What a show file holds, or what an edit, an Agent answer, a format step or `Show::mend` changed in it:
   `cargo show-file diff before.json after.json` (named lines, `-` / `~` / `+`; `--only Bass` narrows it;
   `cargo show-file dump show.json` for one file). Raw JSON diffs are unreadable, since values are stored by position.
+- A change to the lights (desk, pixel mapping, bridges, strobe cap, fog): `cargo dmx-listen --seconds 10 --watch <U.CCC>`
+  started before the app (or the bridge's node set to 127.0.0.1) shows what a node receives; with `--quiet` only the
+  summary (rate per universe, highest levels, a watched channel's flashes a second and longest time on).
 
 - Agent against real Claude: `cargo test -p fraktvlizer claude_operates -- --ignored --nocapture` (slow, uses the user's login).
 - Speed of every generator and effect at 4K: `cargo test --release -p engine --test bench -- --ignored --nocapture`.

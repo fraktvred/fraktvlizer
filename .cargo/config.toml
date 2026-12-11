@@ -22,3 +22,6 @@ shot = "run -p fraktvlizer -- --screenshot"
 # `cargo show-file dump <show.json>` / `cargo show-file diff <a.json> <b.json>` [--only <text>] [--raw]:
 # a show file as named lines, values by their parameter names (crates/engine/examples/show_file.rs).
 show-file = "run -q -p engine --example show_file --"
+# `cargo dmx-listen [--seconds N] [--sacn 1,2] [--watch 0.010] [--quiet]`: what the app sends to the lights,
+# as a node hears it (Art-Net and sACN; crates/control/examples/dmx_listen.rs).
+dmx-listen = "run -q -p control --example dmx_listen --"
