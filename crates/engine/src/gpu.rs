@@ -75,12 +75,15 @@ impl Gpu {
         // timestamps for the GPU timings in the status bar, where the GPU has them; BC textures for
         // HAP files (`hap.rs`), which every desktop GPU has (without them HAP goes to ffmpeg)
         let required_features = adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_COMPRESSION_BC);
-        let descriptor = wgpu::DeviceDescriptor {
-            label: Some("fraktvlizer"),
-            required_features,
-            required_limits: wgpu::Limits { max_texture_dimension_2d: crate::MAX_SIDE, ..wgpu::Limits::default() },
-            ..Default::default()
+        // buffers as big as the GPU takes: the default 256 MB refused a scanned OBJ of 1.3M triangles
+        // (its faces are 283 MB) and the panic stopped the pictures thread (2026-12-11)
+        let limits = wgpu::Limits {
+            max_texture_dimension_2d: crate::MAX_SIDE,
+            max_buffer_size: adapter.limits().max_buffer_size,
+            ..wgpu::Limits::default()
         };
+        let descriptor =
+            wgpu::DeviceDescriptor { label: Some("fraktvlizer"), required_features, required_limits: limits, ..Default::default() };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).expect("could not open the GPU");
         Gpu { instance, adapter, device, queue }
     }

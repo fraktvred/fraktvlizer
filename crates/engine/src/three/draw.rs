@@ -274,7 +274,7 @@ impl Engine {
                 && self.three.cloud_serials.get(&key) != Some(&serial)
             {
                 let uploaded = self.uploaded(cloud.as_ref().clone(), None);
-                self.three.meshes.insert(key.clone(), Some(uploaded));
+                self.three.meshes.insert(key.clone(), uploaded);
                 self.three.cloud_serials.insert(key.clone(), serial);
             }
             return self.three.meshes.get(&key).is_some_and(Option::is_some);
@@ -332,7 +332,7 @@ impl Engine {
                     },
                 },
             };
-            let made = made.map(|(mesh, model)| self.uploaded(mesh, model));
+            let made = made.and_then(|(mesh, model)| self.uploaded(mesh, model));
             // shortcut: past 24 meshes (a word typed, a Bevel dragged) those no object shows go; keep more if
             // shows with many 3D sources rebuild what they had
             if self.three.meshes.len() >= 24 {
@@ -344,8 +344,9 @@ impl Engine {
         self.three.meshes.get(&key).is_some_and(Option::is_some)
     }
 
-    /// A built mesh (and a model's node tree) on the GPU.
-    fn uploaded(&self, mut mesh: mesh::Mesh, model: Option<crate::model::Model>) -> Uploaded {
+    /// A built mesh (and a model's node tree) on the GPU, or None (drawn as nothing) where a buffer of it is
+    /// bigger than this GPU takes: `create_buffer_init` panics on that, which stopped the pictures thread.
+    fn uploaded(&self, mut mesh: mesh::Mesh, model: Option<crate::model::Model>) -> Option<Uploaded> {
         use wgpu::util::DeviceExt;
         let upload = |bytes: Vec<u8>, label, usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &bytes, usage })
@@ -353,12 +354,21 @@ impl Engine {
         let vertex = wgpu::BufferUsages::VERTEX;
         // flattened on the "model" thread where it was built (Strands: 30 ms and more), else here
         let bytes = mesh.take_bytes();
+        let most = self.device.limits().max_buffer_size;
+        let biggest = [&bytes.faces, &bytes.corners, &bytes.indices, &bytes.lines].map(|b| b.len() as u64).into_iter().max().unwrap_or(0);
+        if biggest > most {
+            let triangles = mesh.vertex_count() / 3;
+            crate::trail::warn(format!(
+                "a 3D mesh of {triangles} triangles needs a {biggest}-byte buffer, this GPU takes {most}: not drawn"
+            ));
+            return None;
+        }
         // its images go to the GPU once, here; the mesh keeps no copy (22 MB at most, mip levels included)
         let images = std::mem::take(&mut mesh.images);
         let paint = (!images.is_empty()).then(|| paint_bind(&self.device, &self.queue, &self.three.paint_layout, &images));
         // a model measured at its fitted rest pose; a shape, text or a sculpture as it was built
         let rest = model.as_ref().map_or_else(|| vec![crate::model::IDENTITY], |model| model.matrices(None, 0.0));
-        Uploaded {
+        Some(Uploaded {
             paint,
             painted: mesh.painted(),
             shards: mesh.shard_reach(&rest),
@@ -369,7 +379,7 @@ impl Engine {
             corners: None,
             mesh,
             model,
-        }
+        })
     }
 
     /// Encode the queued mesh passes, each into its own resolved picture, before the passes that
