@@ -84,11 +84,11 @@ impl Engine {
         let colours = object.texture.at(signals) > 0.0;
         if !self.ready_mesh(&key, &body, object.subdivision, ((colours, people), object.device.as_deref())) {
             // the last good mesh plays while the next builds (new words, a new Bevel); a file that failed draws nothing
-            let building = matches!(self.three.loading.get(&key), Some(Loading::Reading(_)));
+            let building = self.pipelines.store.meshes.building(&key);
             key = self.three.shown.get(&id).filter(|last| building && self.three.meshes.get(*last).is_some_and(Option::is_some))?.clone();
         }
         self.three.shown.insert(id, key.clone());
-        if let Some(Some(uploaded)) = self.three.meshes.get_mut(&key) {
+        if let Some(Some(uploaded)) = self.three.meshes.get(&key) {
             use wgpu::util::DeviceExt;
             let device = &self.device;
             let upload = |floats: Vec<f32>, label| {
@@ -96,13 +96,15 @@ impl Engine {
                 let usage = wgpu::BufferUsages::VERTEX;
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &bytes, usage })
             };
-            if matches!(drawn, Drawn::Dots | Drawn::Beads | Drawn::Voxels) && uploaded.dots.is_none() {
-                uploaded.dots = Some(upload(uploaded.mesh.dot_floats(), "mesh dots"));
+            if matches!(drawn, Drawn::Dots | Drawn::Beads | Drawn::Voxels) {
+                uploaded.dots.get_or_init(|| upload(uploaded.mesh.dot_floats(), "mesh dots"));
             }
-            if drawn == Drawn::Corners && uploaded.corners.is_none() {
-                let floats = uploaded.mesh.corner_floats();
-                let count = (floats.len() / DOT_FLOATS) as u32;
-                uploaded.corners = Some((upload(floats, "mesh corners"), count));
+            if drawn == Drawn::Corners {
+                uploaded.corners.get_or_init(|| {
+                    let floats = uploaded.mesh.corner_floats();
+                    let count = (floats.len() / DOT_FLOATS) as u32;
+                    (upload(floats, "mesh corners"), count)
+                });
             }
         }
         let aspect = self.size.0 as f32 / self.size.1 as f32;
@@ -211,9 +213,7 @@ impl Engine {
         // Particles' Count: 500 to all of the mesh's dots
         let count = surface.and_then(|child| Some(preset(&child.kind)?.value(&child.params, 0, signals))).unwrap_or(0.0);
         let dots = match drawn {
-            Drawn::Corners => {
-                self.three.meshes[&key].as_ref().and_then(|uploaded| uploaded.corners.as_ref()).map_or(0, |corners| corners.1)
-            }
+            Drawn::Corners => self.three.meshes[&key].as_ref().and_then(|uploaded| uploaded.corners.get()).map_or(0, |corners| corners.1),
             // as many as cover the surface (about 12 square units on a sphere) at their spacing; Voxels' smallest
             // cells would want more than the mesh carries, so a few may stay empty there
             Drawn::Beads => {
@@ -273,66 +273,32 @@ impl Engine {
             if let Some((serial, cloud)) = crate::depth::newest_cloud(&self.device, &self.queue, cloud_of, which)
                 && self.three.cloud_serials.get(&key) != Some(&serial)
             {
-                let uploaded = self.uploaded(cloud.as_ref().clone(), None);
+                let uploaded = self.uploaded(cloud.as_ref().clone(), None).map(std::sync::Arc::new);
                 self.three.meshes.insert(key.clone(), uploaded);
                 self.three.cloud_serials.insert(key.clone(), serial);
             }
             return self.three.meshes.get(&key).is_some_and(Option::is_some);
         }
         if !self.three.meshes.contains_key(&key) {
-            // a shape is made here; a file is read on a thread, the clip waits (draws nothing) meanwhile
-            let made: Option<(mesh::Mesh, Option<crate::model::Model>)> = match body {
+            // a shape is made here; anything else is built once for every engine of the pipeline store
+            // (`shared.rs`), the clip waiting (drawing nothing) meanwhile
+            let made = match body {
                 // a subdivided one is up to 16 times the triangles: built on the thread as a file is
-                Body::Shape(name) if subdivision == 0.0 => mesh::shape(name, 0).map(|mesh| (mesh, None)),
+                Body::Shape(name) if subdivision == 0.0 => {
+                    mesh::shape(name, 0).and_then(|mesh| self.uploaded(mesh, None)).map(std::sync::Arc::new)
+                }
                 // a name no build knows (an Agent's typo) draws nothing at once, never tried again
                 Body::Crazy { name, .. } if !crate::CRAZY.iter().any(|def| def.name == name) => None,
                 Body::Generative { name, .. } if !crate::GENERATIVE.iter().any(|def| def.name == name) => None,
-                body => match self.three.loading.remove(&key) {
-                    None => {
-                        // builds nobody asks for any more (a Shape stepped on, a word typed on) are let go. shortcut:
-                        // other objects' builds in flight go too and start again next frame; keep the wanted ones if that shows
-                        if self.three.loading.len() >= 32 {
-                            self.three.loading.retain(|_, loading| matches!(loading, Loading::Failed(_)));
-                        }
-                        let (send, receive) = std::sync::mpsc::channel();
-                        let body = body.clone();
-                        let started = std::thread::Builder::new().name("model".into()).spawn(move || {
-                            let _ = send.send(build(&body, subdivision).map(|(mesh, model)| (mesh.flattened(), model)));
-                        });
-                        let loading = if started.is_ok() { Loading::Reading(receive) } else { Loading::Failed(std::time::Instant::now()) };
-                        self.three.loading.insert(key, loading);
-                        return false;
+                body => match self.pipelines.store.meshes.ask(&key, body, subdivision) {
+                    Asked::Waiting => return false,
+                    Asked::Built(built, pending) => {
+                        let (mesh, model) = *built;
+                        pending.made(self.uploaded(mesh, model))
                     }
-                    Some(Loading::Failed(when)) => {
-                        // a file still gone waits on without a read or a note: one a show pointed at in
-                        // Downloads was read and noted every 5 s on two threads all night (2026-11-22)
-                        let gone = || body.path().is_some_and(|path| !std::path::Path::new(path).exists());
-                        let when = if when.elapsed() >= RETRY && gone() { std::time::Instant::now() } else { when };
-                        if when.elapsed() >= RETRY {
-                            return false;
-                        }
-                        self.three.loading.insert(key, Loading::Failed(when));
-                        return false;
-                    }
-                    Some(Loading::Reading(receive)) => match receive.try_recv() {
-                        Ok(Ok(made)) => Some(made),
-                        Ok(Err(error)) => {
-                            crate::trail::note(format!("a 3D file would not load: {error}"));
-                            self.three.loading.insert(key, Loading::Failed(std::time::Instant::now()));
-                            return false;
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => {
-                            self.three.loading.insert(key, Loading::Reading(receive));
-                            return false;
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                            self.three.loading.insert(key, Loading::Failed(std::time::Instant::now()));
-                            return false;
-                        }
-                    },
+                    Asked::Made(made) => made,
                 },
             };
-            let made = made.and_then(|(mesh, model)| self.uploaded(mesh, model));
             // shortcut: past 24 meshes (a word typed, a Bevel dragged) those no object shows go; keep more if
             // shows with many 3D sources rebuild what they had
             if self.three.meshes.len() >= 24 {
@@ -375,8 +341,8 @@ impl Engine {
             triangles: (upload(bytes.faces, "mesh", vertex), mesh.vertex_count()),
             shared: (upload(bytes.corners, "mesh corners", vertex), upload(bytes.indices, "mesh indices", wgpu::BufferUsages::INDEX)),
             lines: (upload(bytes.lines, "mesh lines", vertex), mesh.line_vertex_count()),
-            dots: None,
-            corners: None,
+            dots: Default::default(),
+            corners: Default::default(),
             mesh,
             model,
         })
@@ -440,11 +406,11 @@ impl Engine {
             let (buffer, count) = match draw.surface {
                 Drawn::Faces | Drawn::Glass => (&uploaded.triangles.0, uploaded.triangles.1),
                 Drawn::Lines => (&uploaded.lines.0, uploaded.lines.1),
-                Drawn::Dots | Drawn::Beads | Drawn::Voxels => match &uploaded.dots {
+                Drawn::Dots | Drawn::Beads | Drawn::Voxels => match uploaded.dots.get() {
                     Some(dots) => (dots, draw.dots),
                     None => continue,
                 },
-                Drawn::Corners => match &uploaded.corners {
+                Drawn::Corners => match uploaded.corners.get() {
                     Some(corners) => (&corners.0, draw.dots),
                     None => continue,
                 },

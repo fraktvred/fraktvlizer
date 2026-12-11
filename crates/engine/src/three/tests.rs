@@ -93,6 +93,43 @@ fn pictures_draw_their_mesh_at_half_size() {
     assert_eq!(drawn(&mut engine, Some(0)), (320, 180), "a layer's mesh is the output's, never halved");
 }
 
+/// Engines on one pipeline store draw a model from one mesh, built and uploaded once (a scanned OBJ held
+/// 1 GB in each engine); one with its own store builds its own, and the store lets go of a mesh no engine keeps.
+#[test]
+fn engines_on_one_store_share_a_model_s_mesh() {
+    let crate::Gpu { device, queue, .. } = crate::Gpu::open();
+    let store = crate::Pipelines::new(&device);
+    let mut output = Engine::with_pipelines(device.clone(), queue.clone(), 320, 180, store.clone());
+    let mut pictures = Engine::with_pipelines(device.clone(), queue.clone(), 128, 72, store);
+    let mut apart = Engine::new(device, queue, 128, 72);
+    let model = Object { body: Body::Model(crate::BUNDLED[0].name.into()), ..Object::shape("Cube") };
+    let mesh = |engine: &mut Engine| {
+        engine.set_objects(std::slice::from_ref(&model));
+        let queued = (0..2000).any(|_| {
+            let queued = engine.object_step(model.id, 0, &Signals::default());
+            engine.three.truncate(0);
+            engine.steps.clear();
+            queued || {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                false
+            }
+        });
+        assert!(queued, "the model never drew");
+        let key = engine.three.shown[&model.id].clone();
+        engine.three.meshes[&key].clone().expect("a mesh")
+    };
+    let first = mesh(&mut output);
+    assert!(std::sync::Arc::ptr_eq(&first, &mesh(&mut pictures)), "the second engine built its own");
+    assert!(!std::sync::Arc::ptr_eq(&first, &mesh(&mut apart)), "an engine with a store of its own shares nothing");
+    let key = output.three.shown[&model.id].clone();
+    let kept = std::sync::Arc::downgrade(&first);
+    drop(first);
+    output.three.meshes.clear();
+    pictures.three.meshes.clear();
+    assert!(kept.upgrade().is_none(), "the store kept a mesh no engine keeps");
+    assert!(!output.pipelines.store.meshes.building(&key));
+}
+
 /// A 3D Jam pick that only moves values glides: one mesh pass a frame. One that swaps the Surface
 /// mixes two pictures, the old object's and the new one's, and ends with one.
 #[test]

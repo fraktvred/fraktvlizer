@@ -16,6 +16,7 @@ mod chain;
 mod draw;
 mod rows;
 mod shaders;
+mod shared;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -23,10 +24,12 @@ mod tests;
 use chain::*;
 use rows::*;
 use shaders::*;
+use shared::*;
 use stage::*;
 
 pub(crate) use draw::mesh_pipeline;
 pub use rows::not_drawn;
+pub(crate) use shared::Meshes;
 pub(crate) use stage::Stage;
 
 /// Beads' radius in the unit ball, by Size: small balls to marbles.

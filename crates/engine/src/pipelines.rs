@@ -127,6 +127,9 @@ pub struct Pipelines {
     /// To the worker thread, with a patch's WGSL. None: `get` builds on the calling thread and
     /// waits, which is what tests and benchmarks want (a picture from the first render).
     jobs: Option<mpsc::Sender<(Key, Option<String>)>>,
+    /// The 3D meshes built from files, text and the like, shared by the store's engines (`three/shared.rs`):
+    /// here since the store is what ties engines to one device and one set of layouts.
+    pub(crate) meshes: Arc<crate::three::Meshes>,
 }
 
 type Built = Mutex<HashMap<Key, Option<Option<wgpu::RenderPipeline>>>>;
@@ -342,6 +345,7 @@ impl Pipelines {
             built: Default::default(),
             builds: Default::default(),
             jobs: None,
+            meshes: Default::default(),
         }
     }
 

@@ -107,10 +107,11 @@ pub(super) struct Uploaded {
     /// draws them; for a draw that reads no face centre (`Draw::shared`).
     pub(super) shared: (wgpu::Buffer, wgpu::Buffer),
     pub(super) lines: (wgpu::Buffer, u32),
-    /// The dots (Particles, Points at a Density, Beads, Voxels), made the first time one draws it (4 MB a mesh).
-    pub(super) dots: Option<wgpu::Buffer>,
+    /// The dots (Particles, Points at a Density, Beads, Voxels), made the first time one draws it (4 MB a mesh),
+    /// by whichever engine sharing it does (`shared.rs`).
+    pub(super) dots: std::sync::OnceLock<wgpu::Buffer>,
     /// Points' corners and their count, made the first time a Points surface draws it.
-    pub(super) corners: Option<(wgpu::Buffer, u32)>,
+    pub(super) corners: std::sync::OnceLock<(wgpu::Buffer, u32)>,
     /// The mesh on the CPU, for its dots.
     pub(super) mesh: mesh::Mesh,
     /// A model's nodes and animations, for its slots' matrices; None for a shape.
@@ -173,12 +174,6 @@ pub(super) fn paint_bind(
     })
 }
 
-/// A model file being read on the "model" thread, or one that failed and when.
-pub(super) enum Loading {
-    Reading(std::sync::mpsc::Receiver<Result<(mesh::Mesh, Option<crate::model::Model>), String>>),
-    Failed(std::time::Instant),
-}
-
 /// A Spin's turn so far (in turns) and the beat it was last moved at.
 pub(super) struct Spun {
     pub(super) turns: f64,
@@ -198,12 +193,11 @@ pub(crate) struct Stage {
     /// Drawn in place of the show's object of its id while one clip's steps are made: the version a
     /// transition's picture going out shows, or a glide's object on its way (`Fade::objects`).
     pub(crate) stand_in: Option<Object>,
-    /// The meshes by key; None for one that cannot be made.
-    pub(super) meshes: HashMap<String, Option<Uploaded>>,
+    /// The meshes this engine draws, by key; None for one that cannot be made. Built ones are shared with
+    /// the other engines of the pipeline store (`shared.rs`).
+    pub(super) meshes: HashMap<String, Option<std::sync::Arc<Uploaded>>>,
     /// The depth frame's serial whose cloud is uploaded under each depth camera's key (`ready_mesh`).
     pub(super) cloud_serials: HashMap<String, u64>,
-    /// Model files being read, or failed lately, by mesh key.
-    pub(super) loading: HashMap<String, Loading>,
     /// The mesh each object last drew, by its id: it plays on while the next one builds.
     pub(super) shown: HashMap<u32, String>,
     /// The mesh each object last asked for, by its id: the key of its body as drawn, with a
@@ -281,7 +275,6 @@ impl Stage {
             stand_in: None,
             meshes: HashMap::new(),
             cloud_serials: HashMap::new(),
-            loading: HashMap::new(),
             shown: HashMap::new(),
             asked: HashMap::new(),
             spins: HashMap::new(),
