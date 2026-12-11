@@ -61,11 +61,15 @@ pub struct Three {
     /// Another show came in this frame (`App::loaded`): its ids are not the old one's, so 3D
     /// mappings stay where they point (mapping files are positional).
     pub loaded: bool,
-    /// Model files being read for Import (`App::import_model`), added when read (`App::imports_done`).
+    /// Model files being read for Import or Replace file (`App::read_model_file`), added or swapped in when
+    /// read (`App::imports_done`).
     importing: Vec<Importing>,
     /// What each model file holds (its animations' names, bones), by path: read once, at Import or
     /// the first time the tab needs it, never each frame. None: it could not be read.
     pub(crate) models: std::collections::HashMap<String, Option<engine::ModelInfo>>,
+    /// Model files of a show opened being read for `models` on a thread each (`App::model`): read in the
+    /// frame, a 97 MB OBJ stalled the window for a second as the tab first showed it (user, 2026-12-11).
+    reading: std::collections::HashMap<String, std::sync::mpsc::Receiver<Result<engine::ModelInfo, String>>>,
     /// The view's imported animation paused (the object's id, where in its pass): the view only,
     /// never saved, the audience never sees it held.
     pub held: Option<(u32, f32)>,
@@ -80,7 +84,17 @@ struct Importing {
     name: String,
     /// The slot it was dropped on, where it plays once read.
     slot: Option<crate::clips::Slot>,
+    /// The source whose file this one replaces (Replace file…) once read, instead of a new source.
+    replacing: Option<u32>,
     read: std::sync::mpsc::Receiver<Result<engine::ModelInfo, String>>,
+}
+
+impl Importing {
+    /// What the status bar says while it is read.
+    fn note(&self) -> String {
+        let doing = if self.replacing.is_some() { "Reading" } else { "Importing" };
+        format!("{doing} {}…", self.name)
+    }
 }
 
 impl Three {
@@ -284,12 +298,40 @@ impl App {
         }
     }
 
-    /// What the model file `object` draws holds, None for anything else or a file that could not
-    /// be read. shortcut: a file the tab has not seen (a show opened) is read here, in the control
-    /// window's frame, once; read it on a thread if a big one stalls the window.
+    /// What the model file `object` draws holds, None for anything else, a file that could not be read,
+    /// or one the tab has not seen (a show opened) while it is read on a thread, which wakes the window.
     fn model(&mut self, object: &Object) -> Option<&engine::ModelInfo> {
         let engine::Body::File(path) = &object.body else { return None };
-        self.three.models.entry(path.clone()).or_insert_with(|| engine::model_info(path).ok()).as_ref()
+        if !self.three.models.contains_key(path) {
+            let read = match self.three.reading.get(path) {
+                Some(read) => match read.try_recv() {
+                    Ok(info) => Some(info.ok()),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+                },
+                None => {
+                    let (send, read) = std::sync::mpsc::channel();
+                    let (file, wake) = (path.clone(), self.wake.clone());
+                    let started = std::thread::Builder::new().name("model info".into()).spawn(move || {
+                        let _ = send.send(engine::model_info(&file));
+                        if let Some(wake) = wake {
+                            wake();
+                        }
+                    });
+                    // a thread that would not start reads as a file that could not be read
+                    if started.is_ok() {
+                        self.three.reading.insert(path.clone(), read);
+                        None
+                    } else {
+                        Some(None)
+                    }
+                }
+            };
+            let info = read?;
+            self.three.reading.remove(path);
+            self.three.models.insert(path.clone(), info);
+        }
+        self.three.models.get(path).and_then(Option::as_ref)
     }
 
     /// The names of the animations of the model `object` draws (none for anything else).
@@ -363,20 +405,14 @@ impl App {
                 let svg = matches!(object.body, engine::Body::Svg { .. });
                 let (kind, extensions): (&str, &[&str]) = if svg { ("SVG", &["svg"]) } else { ("3D file", &["glb", "gltf", "obj"]) };
                 let Some(path) = rfd::FileDialog::new().add_filter(kind, extensions).pick_file() else { return };
-                let text = path.to_string_lossy().into_owned();
-                let read = if svg { Ok(engine::ModelInfo::default()) } else { engine::model_info(&text) };
-                match read {
-                    Ok(info) => {
-                        if !svg {
-                            self.three.models.insert(text.clone(), Some(info));
-                        }
-                        if let Some(object) = show.object_mut(id) {
-                            object.set_path(&text);
-                        }
-                        self.say(Ok("Replaced the file. ⌘Z undoes.".into()));
-                    }
-                    Err(error) => self.say(Err(format!("That file could not be read: {error}"))),
+                // a model file is read on a thread first and replaced when read (`imports_done`)
+                if !svg {
+                    return self.read_model_file(&path, None, Some(id));
                 }
+                if let Some(object) = show.object_mut(id) {
+                    object.set_path(&path.to_string_lossy());
+                }
+                self.say(Ok("Replaced the file. ⌘Z undoes.".into()));
             }
             "duplicate" => {
                 self.three.picked = show.duplicate_object(id);

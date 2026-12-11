@@ -342,10 +342,19 @@ impl App {
             return;
         }
         // dropped again while it is read: the newest slot wins
-        if let Some(reading) = self.three.importing.iter_mut().find(|reading| reading.path == text) {
+        if let Some(reading) = self.three.importing.iter_mut().find(|reading| reading.path == text && reading.replacing.is_none()) {
             reading.slot = slot.or(reading.slot);
             return;
         }
+        self.read_model_file(path, slot, None);
+    }
+
+    /// Read the model file at `path` on an "import" thread, so a big one never stalls the control window;
+    /// `imports_done` then adds it as a source (playing in `slot` if one) or, with `replacing`, gives that
+    /// source the file.
+    pub(crate) fn read_model_file(&mut self, path: &std::path::Path, slot: Option<crate::clips::Slot>, replacing: Option<u32>) {
+        let text = path.to_string_lossy().into_owned();
+        let name = path.file_name().map_or_else(|| text.clone(), |name| name.to_string_lossy().into_owned());
         let (send, read) = std::sync::mpsc::channel();
         let (file, wake) = (text.clone(), self.wake.clone());
         let started = std::thread::Builder::new().name("import".into()).spawn(move || {
@@ -355,10 +364,11 @@ impl App {
             }
         });
         if let Err(error) = started {
-            return self.say(Err(format!("{name} could not be imported: {error}")));
+            return self.say(Err(format!("{name} could not be read: {error}")));
         }
-        self.say(Ok(format!("Importing {name}…")));
-        self.three.importing.push(Importing { path: text, name, slot, read });
+        let reading = Importing { path: text, name, slot, replacing, read };
+        self.say(Ok(reading.note()));
+        self.three.importing.push(reading);
     }
 
     /// Add the sources whose files Import finished reading, each in its slot if it was dropped on
@@ -366,29 +376,36 @@ impl App {
     pub(crate) fn imports_done(&mut self, show: &mut Show) {
         // a long read keeps its note up: the status bar drops one after 10 s
         if let Some(last) = self.three.importing.last() {
-            let note = format!("Importing {}…", last.name);
-            self.messages.keep_up(&note, self.start.elapsed().as_secs_f64());
+            self.messages.keep_up(&last.note(), self.start.elapsed().as_secs_f64());
         }
         // taken: adding a source needs the whole App; a file still being read is pushed back
         for reading in std::mem::take(&mut self.three.importing) {
-            let Importing { path, name, slot, read } = reading;
-            let info = match read.try_recv() {
+            let failed = if reading.replacing.is_some() { "could not be read" } else { "could not be imported" };
+            let info = match reading.read.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.three.importing.push(Importing { path, name, slot, read });
+                    self.three.importing.push(reading);
                     continue;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.say(Err(format!("{name} could not be imported: reading it failed")));
+                    self.say(Err(format!("{} {failed}: reading it failed", reading.name)));
                     continue;
                 }
                 Ok(Err(error)) => {
-                    self.say(Err(format!("{name} could not be imported: {error}")));
+                    self.say(Err(format!("{} {failed}: {error}", reading.name)));
                     continue;
                 }
                 Ok(Ok(info)) => info,
             };
+            let Importing { path, name, slot, replacing, .. } = reading;
             // what the file holds is known now: the tab reads its animations' names from here
             self.three.models.insert(path.clone(), Some(info.clone()));
+            if let Some(id) = replacing {
+                if let Some(object) = show.object_mut(id) {
+                    object.set_path(&path);
+                    self.say(Ok("Replaced the file. ⌘Z undoes.".into()));
+                }
+                continue;
+            }
             // the show may have a source of it by now (an Agent answer, an undo): that one plays
             let id = match show.objects.iter().find(|object| object.path() == Some(&path)) {
                 Some(object) => object.id,

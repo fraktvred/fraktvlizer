@@ -257,9 +257,21 @@ pub fn is_model(path: &str) -> bool {
     matches!(extension.as_deref(), Some("glb" | "gltf" | "obj"))
 }
 
-/// Read `path` and say what it holds (the UI's Import, on its own thread).
+/// Read `path` and say what it holds (the UI's Import, on its own thread). An OBJ has no animations or
+/// bones, so it is only parsed and counted, not built: the whole load of a scanned 1.3M-triangle OBJ
+/// (wireframe lines, fitting) took over a second and a gigabyte for an answer of nothing (2026-12-11).
 pub fn model_info(path: &str) -> Result<ModelInfo, String> {
-    load(Path::new(path)).map(|model| model.info)
+    let path = Path::new(path);
+    if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("obj")) {
+        let options = tobj::LoadOptions { triangulate: true, ..Default::default() };
+        let (models, _) = tobj::load_obj(path, &options).map_err(|error| format!("Not an OBJ file: {error}"))?;
+        let triangles = models.iter().map(|part| part.mesh.indices.len() / 3).sum();
+        if triangles == 0 {
+            return Err("There is nothing to draw in it".into());
+        }
+        return Ok(ModelInfo { triangles, ..ModelInfo::default() });
+    }
+    load(path).map(|model| model.info)
 }
 
 pub(crate) fn load(path: &Path) -> Result<Model, String> {
