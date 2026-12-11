@@ -80,6 +80,10 @@ copy one of them for a new state rather than adding a flag to the app.
 
 ## 4. Other checks
 
+- What a show file holds, or what an edit, an Agent answer, a format step or `Show::mend` changed in it:
+  `cargo show-file diff before.json after.json` (named lines, `-` / `~` / `+`; `--only Bass` narrows it;
+  `cargo show-file dump show.json` for one file). Raw JSON diffs are unreadable, since values are stored by position.
+
 - Agent against real Claude: `cargo test -p fraktvlizer claude_operates -- --ignored --nocapture` (slow, uses the user's login).
 - Speed of every generator and effect at 4K: `cargo test --release -p engine --test bench -- --ignored --nocapture`.
 - A control-window frame's profile: `cargo run --release -p fraktvlizer --features profile -- --profile out.txt`.
