@@ -432,6 +432,9 @@ impl App {
                 break;
             }
             egui::Popup::menu(response).width(MESSAGES_WIDTH).show(|ui| {
+                // the popup's width is only where it starts: the header's right-to-left Clear took all the
+                // room it was given and the list grew each frame to the window's width (user, 2026-12-11)
+                ui.set_width(MESSAGES_WIDTH);
                 listed = true;
                 open = self.messages_list(ui);
             });
