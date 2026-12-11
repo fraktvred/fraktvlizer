@@ -102,5 +102,6 @@ Don't restart it first: the state that is slow may not come back.
 ## 6. Then commit
 
 When the checks pass and the task is done, commit it locally as CLAUDE.md's Commits section says: `ListAgents`
-and `.claude/hooks/owners.sh --mine <your session id>` first, then only your own files and hunks, never push.
+and `.claude/hooks/owners.sh --mine <your session id>` first, then only your own files and hunks
+(`.claude/hooks/commit-mine.sh` stages and commits them in one step and refuses what isn't yours), never push.
 Report the commit and that it is not pushed.
