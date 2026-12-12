@@ -70,7 +70,8 @@ impl Engine {
             return None;
         }
         let body = as_drawn(&object.body, signals);
-        let mut key = mesh_key(&body, object.subdivision, object.device.as_deref());
+        let shaping = (object.subdivision, object.own_pivot);
+        let mut key = mesh_key(&body, shaping, object.device.as_deref());
         // the depth camera's cloud of only the people is a mesh of its own, beside the whole one another object may draw
         let people = matches!(body, Body::DepthCamera) && object.people.at(signals) >= 0.5;
         if people {
@@ -82,7 +83,7 @@ impl Engine {
         self.three.asked.insert(id, key.clone());
         // the depth camera's cloud is coloured only while its Colours (the object's Texture) is above 0
         let colours = object.texture.at(signals) > 0.0;
-        if !self.ready_mesh(&key, &body, object.subdivision, ((colours, people), object.device.as_deref())) {
+        if !self.ready_mesh(&key, &body, shaping, ((colours, people), object.device.as_deref())) {
             // the last good mesh plays while the next builds (new words, a new Bevel); a file that failed draws nothing
             let building = self.pipelines.store.meshes.building(&key);
             key = self.three.shown.get(&id).filter(|last| building && self.three.meshes.get(*last).is_some_and(Option::is_some))?.clone();
@@ -265,8 +266,10 @@ impl Engine {
     /// Whether the mesh under `key` (of `body`) is there to draw: a shape is made at once; a file,
     /// text or SVG is built on the "model" thread, false meanwhile, and a failed one is tried
     /// again after `RETRY`. The depth camera's cloud is coloured with `colours` and holds only the
-    /// people with `people`, from the Kinect `which` (None: the first).
-    fn ready_mesh(&mut self, key: &str, body: &Body, subdivision: f32, (cloud_of, which): ((bool, bool), Option<&str>)) -> bool {
+    /// people with `people`, from the Kinect `which` (None: the first). `shaping` is the object's Subdivision
+    /// and Pivot from file.
+    fn ready_mesh(&mut self, key: &str, body: &Body, shaping: (f32, bool), (cloud_of, which): ((bool, bool), Option<&str>)) -> bool {
+        let subdivision = shaping.0;
         let key = key.to_string();
         // the depth camera's cloud: the worker's newest, in place of the last, so the one before draws on meanwhile
         if let Body::DepthCamera = body {
@@ -290,7 +293,7 @@ impl Engine {
                 // a name no build knows (an Agent's typo) draws nothing at once, never tried again
                 Body::Crazy { name, .. } if !crate::CRAZY.iter().any(|def| def.name == name) => None,
                 Body::Generative { name, .. } if !crate::GENERATIVE.iter().any(|def| def.name == name) => None,
-                body => match self.pipelines.store.meshes.ask(&key, body, subdivision) {
+                body => match self.pipelines.store.meshes.ask(&key, body, shaping) {
                     Asked::Waiting => return false,
                     Asked::Built(built, pending) => {
                         let (mesh, model) = *built;

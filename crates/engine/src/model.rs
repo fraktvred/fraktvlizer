@@ -8,6 +8,8 @@
 //! frame the slots' matrices (`Model::matrices`) place them: the node's place in the hierarchy at
 //! the Clip child's time (rigid motion only), then `fit`, which centres the whole at rest and
 //! scales it into the unit ball every preset works in. A file with bones imports as a still pose.
+//! With `own_pivot` (`Object::own_pivot`) the file's origin stays the middle instead of its
+//! bounds' centre, so Spin and the other turns go round the pivot it was made with.
 
 use crate::mesh::{IMAGE_SIZE, MOST_IMAGES, Mesh, Paint, UNPAINTED};
 use std::path::Path;
@@ -242,10 +244,10 @@ pub const BUNDLED: [BundledModel; 8] = [
     ),
 ];
 
-/// The bundled object `name`, read from its bytes.
-pub(crate) fn load_bundled(name: &str) -> Result<Model, String> {
+/// The bundled object `name`, read from its bytes; `own_pivot` as `load`'s.
+pub(crate) fn load_bundled(name: &str, own_pivot: bool) -> Result<Model, String> {
     let bundled = BUNDLED.iter().find(|model| model.name == name).ok_or_else(|| format!("No object is called {name}"))?;
-    load_gltf_bytes(bundled.bytes, None)
+    load_gltf_bytes(bundled.bytes, None)?.finish(own_pivot)
 }
 
 /// What a `.fbx` dropped or picked is told (user, 2026-11-19: FBX later).
@@ -271,17 +273,19 @@ pub fn model_info(path: &str) -> Result<ModelInfo, String> {
         }
         return Ok(ModelInfo { triangles, ..ModelInfo::default() });
     }
-    load(path).map(|model| model.info)
+    load(path, false).map(|model| model.info)
 }
 
-pub(crate) fn load(path: &Path) -> Result<Model, String> {
+/// The model in `path`, fitted round its bounds' centre, or with `own_pivot` round the file's origin.
+pub(crate) fn load(path: &Path, own_pivot: bool) -> Result<Model, String> {
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match extension.as_str() {
         "glb" | "gltf" => load_gltf(path),
         "obj" => load_obj(path),
         "fbx" => Err(FBX_REFUSED.into()),
         _ => Err("Not a 3D file: .glb, .gltf or .obj".into()),
-    }
+    }?
+    .finish(own_pivot)
 }
 
 /// Plain base64, for a glTF's data URIs (the `gltf` crate's reading of them comes with an image decoder).
@@ -452,7 +456,7 @@ fn load_gltf_bytes(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String>
     } else {
         model.animations.clear();
     }
-    model.finish()
+    Ok(model)
 }
 
 fn load_obj(path: &Path) -> Result<Model, String> {
@@ -486,18 +490,19 @@ fn load_obj(path: &Path) -> Result<Model, String> {
         // shortcut: an OBJ is matt (its Ns ignored); read it if imported OBJs look dull
         model.mesh.add_indexed((&positions, normals, uvs.as_deref()), &part.mesh.indices, 0, Paint { layer, colour, ..UNPAINTED });
     }
-    model.finish()
+    Ok(model)
 }
 
 impl Model {
-    /// Fit it, check it has something to draw, and count its triangles.
-    fn finish(mut self) -> Result<Model, String> {
+    /// Fit it, check it has something to draw, and count its triangles. Centred on its bounds at rest, or
+    /// with `own_pivot` on the file's origin, scaled either way so its farthest point is 1 from the middle.
+    fn finish(mut self, own_pivot: bool) -> Result<Model, String> {
         if self.mesh.vertex_count() == 0 {
             return Err("There is nothing to draw in it".into());
         }
         let rest = self.matrices(None, 0.0);
         let (low, high) = self.mesh.bounds(&rest);
-        let middle = std::array::from_fn::<f32, 3, _>(|k| (low[k] + high[k]) * 0.5);
+        let middle = if own_pivot { [0.0; 3] } else { std::array::from_fn::<f32, 3, _>(|k| (low[k] + high[k]) * 0.5) };
         let reach = self.mesh.reach(&rest, middle).max(1e-6);
         let mut fit = IDENTITY;
         (fit[0], fit[5], fit[10]) = (1.0 / reach, 1.0 / reach, 1.0 / reach);
@@ -664,7 +669,7 @@ mod tests {
         let moving = write("slide.gltf", &tiny_gltf(true, false));
         let info = model_info(&moving).unwrap();
         assert_eq!((info.clips, info.bones, info.triangles), (vec!["Slide".to_string()], false, 2));
-        let model = load(Path::new(&moving)).unwrap();
+        let model = load(Path::new(&moving), false).unwrap();
         let (start, end) = (model.matrices(Some(0), 0.0)[0], model.matrices(Some(0), 1.0)[0]);
         assert!(end[12] - start[12] > 1.0, "the clip slides it: {} to {}", start[12], end[12]);
         // fitted at rest into the unit ball
@@ -677,7 +682,25 @@ mod tests {
         assert_eq!(model_info(&write("thing.fbx", "")).unwrap_err(), FBX_REFUSED);
         let obj = write("square.obj", "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n");
         assert_eq!(model_info(&obj).unwrap().triangles, 2);
-        assert!(!load(Path::new(&obj)).unwrap().mesh.painted(), "no materials: nothing for Texture to show");
+        assert!(!load(Path::new(&obj), false).unwrap().mesh.painted(), "no materials: nothing for Texture to show");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A model off its origin is centred on its bounds, or with its own pivot keeps the file's origin in the
+    /// middle, scaled so its farthest point is 1 from it.
+    #[test]
+    fn a_model_keeps_its_own_pivot_when_asked() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-pivot-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("corner.obj");
+        std::fs::write(&path, "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nf 1 2 3 4\n").unwrap();
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let centred = load(&path, false).unwrap().matrices(None, 0.0)[0];
+        assert!(near(apply(&centred, [0.0; 3]), [-half, -half, 0.0]), "{:?}", apply(&centred, [0.0; 3]));
+        let pivoted = load(&path, true).unwrap().matrices(None, 0.0)[0];
+        assert!(near(apply(&pivoted, [0.0; 3]), [0.0; 3]), "the file's origin stays the middle");
+        assert!(near(apply(&pivoted, [2.0, 2.0, 0.0]), [half, half, 0.0]), "the farthest corner lands on the unit ball");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -692,7 +715,7 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         };
-        let gltf = load(&write("red.gltf", painted_gltf([255, 0, 0]).as_bytes())).unwrap();
+        let gltf = load(&write("red.gltf", painted_gltf([255, 0, 0]).as_bytes()), false).unwrap();
         assert!(gltf.mesh.painted());
         assert_eq!(gltf.mesh.images.len(), 1);
         assert_eq!(&gltf.mesh.images[0][..4], &[255, 0, 0, 255], "the image, as large as every layer");
@@ -703,7 +726,7 @@ mod tests {
             (0..crate::mips::levels((IMAGE_SIZE, IMAGE_SIZE))).map(|l| 4 * (IMAGE_SIZE >> l).pow(2)).sum::<u32>()
         );
         assert_eq!(&layer[layer.len() - 4..], &[255, 0, 0, 255]);
-        assert!(!load(&write("plain.gltf", tiny_gltf(false, false).as_bytes())).unwrap().mesh.painted());
+        assert!(!load(&write("plain.gltf", tiny_gltf(false, false).as_bytes()), false).unwrap().mesh.painted());
         let mut png = Vec::new();
         image::RgbImage::from_fn(2, 2, |_, _| image::Rgb([0, 0, 255]))
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -711,7 +734,7 @@ mod tests {
         write("blue.png", &png);
         write("paint.mtl", b"newmtl a\nKd 0.5 1 1\nmap_Kd blue.png\n");
         let obj = "mtllib paint.mtl\nv -1 -1 0\nv 1 -1 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl a\nf 1/1 2/2 3/3\n";
-        let obj = load(&write("painted.obj", obj.as_bytes())).unwrap();
+        let obj = load(&write("painted.obj", obj.as_bytes()), false).unwrap();
         assert!(obj.mesh.painted());
         assert_eq!((obj.mesh.images.len(), &obj.mesh.images[0][..3]), (1, &[0, 0, 255][..]));
         let _ = std::fs::remove_dir_all(&dir);

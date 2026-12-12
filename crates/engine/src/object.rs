@@ -150,6 +150,11 @@ pub struct Object {
     /// people finder found (`depth::newest_cloud`). Off where a file leaves it out.
     #[serde(default = "untextured", skip_serializing_if = "is_untextured")]
     pub people: Param,
+    /// Pivot from file (user, 2026-12-12): a model (`Body::File`, `Body::Model`) keeps its file's origin as its
+    /// middle, so Spin and the other turns go round the pivot it was made with; off, it is centred on its bounds.
+    /// A mesh build, so a plain switch; other bodies ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_pivot: bool,
 }
 
 fn untextured() -> Param {
@@ -259,6 +264,7 @@ impl Object {
             texture: untextured(),
             device: None,
             people: untextured(),
+            own_pivot: false,
         }
     }
 

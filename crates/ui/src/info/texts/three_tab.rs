@@ -78,6 +78,12 @@ pub const TEXTS: &[Text] = &[
         "Makes the surface finer, so deformers bend it smoothly. Each step is up to four times the triangles.",
         &[],
     ),
+    (
+        "3d-own-pivot",
+        "Pivot from file",
+        "Turns the model round the origin set in its file, not the middle of its bounds. Off, it is centred.",
+        &[],
+    ),
     ("3d-dice-sculpture", "Dice", "Picks a new Seed: another sculpture of the same kind.", &[("⌘Z", "Bring the last back")]),
     ("3d-seed", "Seed", "Picks which sculpture grows: the same Seed always grows the same one.", &[]),
     ("3d-density", "Density", "Sets how many curves, bands, branches or splinters it grows.", &[]),

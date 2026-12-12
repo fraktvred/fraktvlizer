@@ -335,14 +335,15 @@ impl Stage {
     }
 }
 
-/// The key a body's mesh is kept under, with a common shape's Subdivision and the depth camera's Kinect
-/// (`Object::device`).
-pub(super) fn mesh_key(body: &Body, subdivision: f32, device: Option<&str>) -> String {
+/// The key a body's mesh is kept under, with a common shape's Subdivision, a model's Pivot from file
+/// (`Object::own_pivot`) and the depth camera's Kinect (`Object::device`).
+pub(super) fn mesh_key(body: &Body, (subdivision, own_pivot): (f32, bool), device: Option<&str>) -> String {
+    let pivot = if own_pivot { ":own pivot" } else { "" };
     match body {
         Body::Shape(name) if subdivision > 0.0 => format!("shape:{name}:{subdivision}"),
         Body::Shape(name) => format!("shape:{name}"),
-        Body::File(path) => format!("file:{path}"),
-        Body::Model(name) => format!("model:{name}"),
+        Body::File(path) => format!("file{pivot}:{path}"),
+        Body::Model(name) => format!("model{pivot}:{name}"),
         // Depth is not in it: it scales the mesh on the GPU, so only these build it again
         Body::Text { words, font, bevel, spacing, .. } => {
             format!("text:{font}:{}:{}:{words}", (bevel * 100.0).round(), (spacing * 100.0).round())
@@ -374,11 +375,12 @@ pub(super) fn as_drawn(body: &Body, signals: &Signals) -> Body {
 }
 
 /// What a body's mesh is built from on the "model" thread: a model file, outlines made solid, a
-/// subdivided common shape.
-pub(super) fn build(body: &Body, subdivision: f32) -> Result<(mesh::Mesh, Option<crate::model::Model>), String> {
+/// subdivided common shape; a model round its own pivot with `own_pivot`.
+pub(super) fn build(body: &Body, (subdivision, own_pivot): (f32, bool)) -> Result<(mesh::Mesh, Option<crate::model::Model>), String> {
+    let split = |mut model: crate::model::Model| (std::mem::take(&mut model.mesh), Some(model));
     match body {
-        Body::File(path) => crate::model::load(std::path::Path::new(path)).map(|mut model| (std::mem::take(&mut model.mesh), Some(model))),
-        Body::Model(name) => crate::model::load_bundled(name).map(|mut model| (std::mem::take(&mut model.mesh), Some(model))),
+        Body::File(path) => crate::model::load(std::path::Path::new(path), own_pivot).map(split),
+        Body::Model(name) => crate::model::load_bundled(name, own_pivot).map(split),
         Body::Text { words, font, bevel, spacing, .. } => {
             // its lines are its outlines, drawn by `extrude::solid`
             let mesh = crate::extrude::text(words, font, *bevel, *spacing)?;

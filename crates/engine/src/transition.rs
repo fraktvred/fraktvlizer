@@ -301,7 +301,7 @@ pub fn morph_object(from: &Object, to: &Object, progress: f32) -> Option<Object>
     {
         *own = new.clone();
     }
-    if !same_rows || mesh.body != to.body || from.subdivision != to.subdivision {
+    if !same_rows || mesh.body != to.body || from.subdivision != to.subdivision || from.own_pivot != to.own_pivot {
         return None;
     }
     let t = progress.clamp(0.0, 1.0);

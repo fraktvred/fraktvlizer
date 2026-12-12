@@ -873,13 +873,13 @@ mod tests {
     #[test]
     fn scanned_models_get_a_net_and_hard_ones_their_edges() {
         for name in ["David", "Hand", "Skull"] {
-            let model = crate::model::load_bundled(name).unwrap();
+            let model = crate::model::load_bundled(name, false).unwrap();
             let loose = model.mesh.loose_ends() / model.mesh.lines.len() as f32;
             // the net has none; the long feature runs over it a few (were 0.31 of David's, 0.82 of the Hand's)
             assert!(loose < MOST_LOOSE_ENDS, "{name}: {loose} of its segments end loose");
             assert!((500..10_000).contains(&model.mesh.lines.len()), "{name} has {} segments", model.mesh.lines.len());
         }
-        let mut deck = crate::model::load_bundled("DJ deck").unwrap().mesh;
+        let mut deck = crate::model::load_bundled("DJ deck", false).unwrap().mesh;
         // in any order: segments sharing a first end come in the map's order
         let sorted = |mesh: &Mesh| {
             let mut lines = mesh.lines.clone();
@@ -900,7 +900,7 @@ mod tests {
             assert_eq!(shape(name, 0).unwrap().shard_reach(&still), 1.0, "{name}");
         }
         assert!(shape("Cube", 3).unwrap().shard_reach(&still) < 0.4);
-        let skull = crate::model::load_bundled("Skull").unwrap();
+        let skull = crate::model::load_bundled("Skull", false).unwrap();
         let reach = skull.mesh.shard_reach(&skull.matrices(None, 0.0));
         assert!(reach < 0.5, "the Skull's shards reach {reach}");
     }

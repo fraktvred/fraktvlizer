@@ -59,6 +59,7 @@ fn shown_shape(shape: &str, body: engine::Body, index: usize) -> Object {
         texture: engine::Param::new(1.0),
         device: None,
         people: engine::Param::new(0.0),
+        own_pivot: false,
     }
 }
 

@@ -721,7 +721,13 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         let about = "How far it shows its own colours and images: 0 is its Surface's look (white without one), 1 \
                                      the file's colours under the Light, between them a mix. A file without colours stays as it is.";
-                        own_value(ui, "Texture", about, &mut object.texture, 1.0, shown)
+                        let fader = own_value(ui, "Texture", about, &mut object.texture, 1.0, shown);
+                        // a mesh build each way (the last plays meanwhile), so a plain switch, never mapped
+                        let pivot = crate::widgets::Button::new("Pivot from file").width(width).toggle(object.own_pivot).show(ui);
+                        if pivot.hint(ui, "3d-own-pivot").clicked() {
+                            object.own_pivot = !object.own_pivot;
+                        }
+                        fader
                     })
                     .inner
                     .into()

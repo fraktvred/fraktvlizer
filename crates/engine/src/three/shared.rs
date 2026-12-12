@@ -73,7 +73,7 @@ impl Meshes {
 
     /// `key`'s mesh (of `body`), starting its build on a "model" thread the first time any engine of the
     /// store asks, and again when no engine kept it or `RETRY` after a failure. Never waits.
-    pub(super) fn ask(self: &Arc<Self>, key: &str, body: &Body, subdivision: f32) -> Asked {
+    pub(super) fn ask(self: &Arc<Self>, key: &str, body: &Body, shaping: (f32, bool)) -> Asked {
         let mut entries = crate::lock(&self.0);
         match entries.get_mut(key) {
             Some(Entry::Ready(kept)) => {
@@ -124,7 +124,7 @@ impl Meshes {
         let (send, receive) = std::sync::mpsc::channel();
         let body = body.clone();
         let started = std::thread::Builder::new().name("model".into()).spawn(move || {
-            let _ = send.send(build(&body, subdivision).map(|(mesh, model)| (mesh.flattened(), model)));
+            let _ = send.send(build(&body, shaping).map(|(mesh, model)| (mesh.flattened(), model)));
         });
         let entry = if started.is_ok() { Entry::Reading(receive) } else { Entry::Failed(std::time::Instant::now()) };
         entries.insert(key.to_string(), entry);
