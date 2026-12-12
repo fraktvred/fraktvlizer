@@ -17,7 +17,12 @@ pub const TEXTS: &[Text] = &[
     ("lfo-preset-name", "Preset name", "Names the preset. A built-in's name can't be taken.", &[("↵", "Save"), ("Esc", "Cancel")]),
     ("lfo-save-confirm", "Save", "Saves this LFO under the name typed, in Your presets.", &[("↵", "Save")]),
     ("lfo-save-cancel", "Cancel", "Leaves the preset unsaved.", &[("Esc", "Cancel")]),
-    ("lfo-preset-folder", "Folder", "Picks the folder the preset is listed in.", &[]),
+    (
+        "lfo-rename",
+        "Rename preset",
+        "Gives your preset the name typed. Values set from it keep its old name.",
+        &[("↵", "Rename"), ("Esc", "Keep the old name")],
+    ),
     // the wave and its values
     ("lfo-shape", "Shape", "Picks the wave the LFO follows.", &[]),
     ("lfo-draw", "Draw curve", "Opens the curve editor on the wave shown, to draw it your own way.", &[]),

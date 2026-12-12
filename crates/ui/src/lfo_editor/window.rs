@@ -1,6 +1,7 @@
 //! The editor's window: header, the catalogue (left; a picker in the header below `WIDE` or in Draw), the wave
 //! with its shapes and values (middle), Timing and Output (right). As the "LFO editor (full scale)" board.
 
+use super::naming::{self, Naming, Problem, Typed};
 use super::*;
 use crate::info::Hint;
 use crate::menu;
@@ -38,8 +39,6 @@ pub(super) fn show(ctx: &egui::Context, param: Option<&mut Param>, signals: &Sig
     ctx.show_viewport_immediate(id, builder, |ui, _| {
         ui.painter().rect_filled(ui.max_rect(), 0.0, PANEL);
         editor(ui, &mut state, param.as_deref_mut(), signals);
-        // Save as preset and Rename ask here, in front: the control window is behind this one
-        super::presets::preset_dialog(ui.ctx(), &shared(ui.ctx()).presets, &[]);
         let typing = ui.ctx().text_edit_focused();
         let holding = ui.input(|input| input.pointer.any_down()) || typing;
         ui.ctx().data_mut(|data| data.insert_temp(holding_id(), holding));
@@ -214,12 +213,13 @@ fn header_strip(
         state.follow = !state.follow;
     }
     if let (true, Some((m, lfo))) = (with_picker, edited) {
-        state.pointed = preset_picker(&mut child, m, lfo, shared, 220.0, None);
+        state.pointed = preset_picker(&mut child, m, lfo, shared, 220.0, None, Id::unique("lfo header naming"));
     }
 }
 
 /// The catalogue as a picker: each folder's presets with a small wave; Save as preset… and, from a value's row
-/// (`row`: its id and name), All presets in the editor… last. Returns the preset pointed at, drawn dashed.
+/// (`row`: its id and name), All presets in the editor… last. Returns the preset pointed at, drawn dashed. Save as
+/// preset… names it in the picker's place (`naming`, the key its typed name is kept under in egui's memory).
 pub(crate) fn preset_picker(
     ui: &mut Ui,
     m: &mut Modulation,
@@ -227,29 +227,54 @@ pub(crate) fn preset_picker(
     shared: &Shared,
     width: f32,
     row: Option<(Id, &str)>,
+    naming: Id,
 ) -> Option<Preset> {
+    let mut saving = m.clone();
+    saving.lfo = Some(Box::new(lfo.clone()));
+    if let Some(mut typed) = ui.data(|data| data.get_temp::<Naming>(naming)) {
+        let keep = match naming::line(ui, &mut typed, &shared.presets, width) {
+            Typed::Save => {
+                naming::store_new(ui.ctx(), &typed.text, saving);
+                false
+            }
+            Typed::Cancel => false,
+            Typed::Typing | Typed::Left => true,
+        };
+        ui.data_mut(|data| {
+            if keep {
+                data.insert_temp(naming, typed);
+            } else {
+                data.remove::<Naming>(naming);
+            }
+        });
+        return None;
+    }
     let current = preset_label(m, shared);
     let mut picked = None;
     let mut pointed = None;
     picker(ui, "Preset", &current, width, |ui| {
-        for (folder, presets) in folders(shared, "") {
-            menu::heading(ui, &folder);
-            for preset in presets {
-                let row = preset_row(ui, &preset, preset_of(m, &shared.presets).is_some_and(|(p, _)| p.name == preset.name), 220.0);
-                if row.hovered() {
-                    pointed = Some(preset.clone());
-                }
-                if row.clicked() {
-                    picked = Some(preset.clone());
-                    ui.close();
+        // the presets scroll, so the actions under them stay in a short window (the list is taller than the
+        // editor's 620 px)
+        let room = (ui.ctx().content_rect().height() - MENU_ACTIONS).max(120.0);
+        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+            for (folder, presets) in folders(shared, "") {
+                menu::heading(ui, &folder);
+                for preset in presets {
+                    let row = preset_row(ui, &preset, preset_of(m, &shared.presets).is_some_and(|(p, _)| p.name == preset.name), 220.0);
+                    if row.hovered() {
+                        pointed = Some(preset.clone());
+                    }
+                    if row.clicked() {
+                        picked = Some(preset.clone());
+                        ui.close();
+                    }
                 }
             }
-        }
+        });
         menu::separator(ui);
-        if menu::item(ui, "Save as preset…", "", "Keeps this LFO among your presets.") {
-            let mut saving = m.clone();
-            saving.lfo = Some(Box::new(lfo.clone()));
-            ask(ui.ctx(), Ask::SaveAs(saving));
+        if menu::item(ui, "Save as preset…", "", "Keeps this LFO among your presets, named here.") {
+            let first = Naming::new(super::presets::name_to_save(&saving, &shared.presets));
+            ui.data_mut(|data| data.insert_temp(naming, first));
         }
         if let Some((id, name)) = row
             && menu::item(ui, "All presets in the editor…", "", "Opens the LFO editor on this value.")
@@ -264,6 +289,10 @@ pub(crate) fn preset_picker(
     }
     pointed
 }
+
+/// The window's height the preset picker's menu leaves for what is not the list: its place below the picker, the
+/// actions under the list, the edges.
+const MENU_ACTIONS: f32 = 160.0;
 
 /// "Kick pump", "Kick pump (edited)", or "Custom".
 pub(crate) fn preset_label(m: &Modulation, shared: &Shared) -> String {
@@ -338,7 +367,7 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
     ui.add_space(6.0);
     // Save as preset: a button, or while a name is typed its field, a note when the name can't be or replaces, and
     // Cancel / Save
-    let problem = state.saving.as_deref().and_then(|name| name_problem(name.trim(), &shared.presets));
+    let problem = state.saving.as_ref().and_then(|naming| naming::problem(naming.text.trim(), &shared.presets, None));
     // what the foot lays out under the list, the spacing after each item counted
     let gap = ui.spacing().item_spacing.y;
     let foot = match (&state.saving, &problem) {
@@ -369,6 +398,29 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
             }
             for preset in presets {
                 let own = shared.presets.iter().any(|p| p.name == preset.name);
+                // Rename… types the new name on the preset's own row
+                if let Some((old, naming)) = state.renaming.as_mut().filter(|(old, _)| *old == preset.name) {
+                    let typed = naming::field(ui, naming, ui.available_width(), "lfo-rename");
+                    let name = naming.text.trim().to_string();
+                    let problem = naming::problem(&name, &shared.presets, Some(old));
+                    let refusal = naming::refusal(&name, &problem).or_else(|| problem.map(|(words, _)| words));
+                    match (typed, refusal) {
+                        (Typed::Save, Some(words)) => {
+                            ask(ui.ctx(), Ask::Refuse(words));
+                            naming.refocus();
+                        }
+                        (Typed::Save | Typed::Left, None) => {
+                            if name != *old {
+                                naming::store_rename(ui.ctx(), old, &name, &preset.folder);
+                            }
+                            state.renaming = None;
+                        }
+                        // a click away from a name that can't be taken leaves the name as it was
+                        (Typed::Cancel | Typed::Left, _) => state.renaming = None,
+                        (Typed::Typing, _) => {}
+                    }
+                    continue;
+                }
                 let row = preset_row(ui, &preset, chosen.as_deref() == Some(preset.name.as_str()), ui.available_width());
                 if row.hovered() {
                     pointed = Some(preset.clone());
@@ -377,8 +429,8 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
                     picked = Some(preset.clone());
                 }
                 menu::context(&row, |ui| {
-                    if own && menu::item(ui, "Rename…", "", "Gives the preset another name.") {
-                        ask(ui.ctx(), Ask::Rename(preset.name.clone()));
+                    if own && menu::item(ui, "Rename", "", "Gives the preset another name, typed on its row.") {
+                        state.renaming = Some((preset.name.clone(), Naming::new(preset.name.clone())));
                     }
                     if menu::item(ui, "Duplicate", "⌘D", "Makes a copy among your presets.") {
                         ask(ui.ctx(), Ask::Duplicate(preset.name.clone()));
@@ -398,29 +450,23 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
     ui.add_space(4.0);
     let mut saving = m.clone();
     saving.lfo = Some(Box::new(lfo.clone()));
-    let Some(name) = &mut state.saving else {
+    let Some(naming) = &mut state.saving else {
         if Button::new("Save as preset…").width(ui.available_width()).show(ui).hint(ui, "lfo-save").clicked() {
-            state.saving = Some(super::presets::name_to_save(&saving, &shared.presets));
+            state.saving = Some(Naming::new(super::presets::name_to_save(&saving, &shared.presets)));
         }
         return;
     };
     let width = ui.available_width();
-    // `widgets::draft_field`'s focus, with the field's Info text
-    let field = crate::widgets::field(ui, name, "Preset name", width).hint(ui, "lfo-preset-name");
-    if !field.has_focus() && !field.lost_focus() {
-        field.request_focus();
-    }
-    let ended = field.lost_focus();
+    let typed = naming::field(ui, naming, width, "lfo-preset-name");
     ui.add_space(6.0);
-    let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
-    let mut save = ended && enter;
-    let mut cancel = ended && escape;
+    let mut save = typed == Typed::Save;
+    let mut cancel = typed == Typed::Cancel;
     if let Some((words, _)) = &problem {
         let galley = ui.painter().layout(words.clone(), body(TYPE_NOTE), ORANGE, width);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, NOTE_LINES), egui::Sense::hover());
         ui.painter().galley(rect.min, galley, ORANGE);
     }
-    let refused = name.trim().is_empty() || matches!(problem, Some((_, Problem::BuiltIn)));
+    let refused = naming::refusal(naming.text.trim(), &problem).is_some();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let each = (width - 4.0) / 2.0;
@@ -433,9 +479,11 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
         save |= answer.enabled(!refused).width(each).show(ui).hint(ui, "lfo-save-confirm").clicked();
     });
     if save && !refused {
-        let draft = PresetDraft { name: name.trim().to_string(), folder: engine::lfo::YOURS.into(), saving: Some(saving), renaming: None };
-        ask(ui.ctx(), Ask::Store(draft));
+        naming::store_new(ui.ctx(), &naming.text, saving);
         state.saving = None;
+    } else if save {
+        // ↵ on a name that can't be taken: the note says why, and the field takes the focus again
+        naming.refocus();
     } else if cancel {
         state.saving = None;
     }
@@ -443,23 +491,6 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
 
 /// Room for the inline save's note: two lines of `TYPE_NOTE`.
 const NOTE_LINES: f32 = 32.0;
-
-/// Why a name typed for Save as preset is a problem: one of yours has it (Replace), or a built-in does (refused).
-#[derive(Clone, Copy, PartialEq)]
-enum Problem {
-    Yours,
-    BuiltIn,
-}
-
-fn name_problem(name: &str, presets: &[Preset]) -> Option<(String, Problem)> {
-    if built_in().iter().any(|preset| preset.name == name) {
-        Some((format!("{name} is a built-in preset: pick another name."), Problem::BuiltIn))
-    } else if presets.iter().any(|preset| preset.name == name) {
-        Some((format!("You have a preset named {name}: Replace takes its place."), Problem::Yours))
-    } else {
-        None
-    }
-}
 
 /// The wave (or Draw's curve), the shapes and the shape's values.
 fn wave_pane(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, signals: &Signals) {

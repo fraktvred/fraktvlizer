@@ -81,7 +81,6 @@ fn editor_harness(width: f32, param: Param) -> egui_kittest::Harness<'static, (S
             let signals = Signals { beat: 1.25, bpm: 128.0, ..Signals::default() };
             ui.painter().rect_filled(ui.max_rect(), 0.0, crate::style::PANEL);
             window::editor(ui, state, Some(param), &signals);
-            presets::preset_dialog(ui.ctx(), &[], &[]);
         },
         (state, param),
     )
@@ -149,14 +148,14 @@ fn save_as_preset_names_it_inline_in_the_catalogue() {
     harness.run_steps(4);
     harness.get_by_label("Save as preset…").click();
     harness.run_steps(3);
-    assert_eq!(harness.state().0.saving.as_deref(), Some("My LFO"));
+    assert_eq!(harness.state().0.saving.as_ref().map(|naming| naming.text.as_str()), Some("My LFO"));
     // a built-in's name can't be saved
-    harness.state_mut().0.saving = Some("Sine".into());
+    harness.state_mut().0.saving.as_mut().unwrap().text = "Sine".into();
     harness.run_steps(3);
     harness.get_by_label("Save").click();
     harness.run_steps(3);
     assert!(take_asks(&harness.ctx).is_empty());
-    harness.state_mut().0.saving = Some("Mine".into());
+    harness.state_mut().0.saving.as_mut().unwrap().text = "Mine".into();
     harness.run_steps(3);
     harness.get_by_label("Save").click();
     harness.run_steps(3);
@@ -164,6 +163,59 @@ fn save_as_preset_names_it_inline_in_the_catalogue() {
     assert!(matches!(asks.as_slice(), [Ask::Store(draft)] if draft.name == "Mine" && draft.saving.is_some()), "{asks:?}");
     assert!(harness.state().0.saving.is_none(), "the row goes back to its button");
     assert!(harness.query_by_label("Save as preset…").is_some());
+}
+
+#[test]
+fn the_header_s_picker_names_a_preset_in_its_own_place() {
+    use egui_kittest::kittest::Queryable;
+    // narrow, the catalogue is the header's picker: Save as preset… there turns the picker into the name's line
+    let mut harness = editor_harness(720.0, on_lfo(Some(Lfo { shape: Wave::Pulse, ..Lfo::default() })));
+    harness.run_steps(4);
+    // the menu's presets scroll, so Save as preset… under them is in sight in the editor's 620 px
+    harness.get_by_label("Preset: Custom").click();
+    harness.run_steps(3);
+    harness.run_steps(3);
+    harness.get_by_label("Save as preset…").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Preset: Custom").is_none(), "the line takes the picker's place");
+    harness.get_by_label("Save").click();
+    harness.run_steps(3);
+    let asks = take_asks(&harness.ctx);
+    assert!(matches!(asks.as_slice(), [Ask::Store(draft)] if draft.name == "My LFO"), "{asks:?}");
+    assert!(harness.query_by_label("Preset: Custom").is_some(), "the picker is back");
+}
+
+#[test]
+fn rename_types_the_name_on_the_preset_s_row() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = editor_harness(1080.0, on_lfo(None));
+    let mine = engine::lfo::Preset::from("Mine", engine::lfo::YOURS, &fresh());
+    share(&harness.ctx, Shared { presets: Arc::new(vec![mine]), ..Shared::default() });
+    // searched for, so its row is in sight (Yours comes after the built-in folders)
+    harness.state_mut().0.search = "Mine".into();
+    harness.run_steps(4);
+    harness.get_by_label("Mine").click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Rename").click();
+    harness.run_steps(3);
+    assert!(harness.state().0.renaming.is_some());
+    // a built-in's name is refused, and the row keeps typing
+    harness.state_mut().0.renaming.as_mut().unwrap().1.text = "Sine".into();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(matches!(take_asks(&harness.ctx).as_slice(), [Ask::Refuse(_)]));
+    assert!(harness.state().0.renaming.is_some());
+    harness.state_mut().0.renaming.as_mut().unwrap().1.text = "Ours".into();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let asks = take_asks(&harness.ctx);
+    assert!(
+        matches!(asks.as_slice(), [Ask::Store(draft)] if draft.name == "Ours" && draft.renaming.as_deref() == Some("Mine")),
+        "{asks:?}"
+    );
+    assert!(harness.state().0.renaming.is_none());
 }
 
 #[test]
@@ -197,6 +249,12 @@ fn render_the_lfo_editor() {
     harness.set_size(Vec2::new(720.0, 620.0));
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-narrow.png")).unwrap();
+    // the header's picker naming a preset in its place (lfo-narrow-save.png)
+    let header = Id::unique("lfo header naming");
+    harness.ctx.data_mut(|data| data.insert_temp(header, naming::Naming::new("Kick pump 2")));
+    harness.run_steps(3);
+    harness.render().unwrap().save(out.join("lfo-narrow-save.png")).unwrap();
+    harness.ctx.data_mut(|data| data.remove::<naming::Naming>(header));
     let mut draw = Lfo { shape: Wave::Draw, ..Lfo::default() };
     draw.points = draw.points_from(0.5);
     let ctx = egui::Context::default();
@@ -208,7 +266,7 @@ fn render_the_lfo_editor() {
     harness.render().unwrap().save(out.join("lfo-draw.png")).unwrap();
     // Save as preset's name typed at the catalogue's foot, one of the built-ins' (lfo-save.png)
     harness.state_mut().1 = Param { value: 0.4, modulation: Some(kick.modulation()) };
-    harness.state_mut().0.saving = Some("Kick pump".into());
+    harness.state_mut().0.saving = Some(naming::Naming::new("Kick pump"));
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-save.png")).unwrap();
     harness.state_mut().0.saving = None;

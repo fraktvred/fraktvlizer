@@ -22,7 +22,7 @@ pub(crate) fn rows(ui: &mut Ui, m: &mut Modulation, place: &LfoPlace, width: f32
     let shared = shared(ui.ctx());
     let mut lfo = lfo_of(m);
     let before = (m.clone(), lfo.clone());
-    let pointed = window::preset_picker(ui, m, &mut lfo, &shared, width, Some((place.id, place.name)));
+    let pointed = window::preset_picker(ui, m, &mut lfo, &shared, width, Some((place.id, place.name)), place.id.with("lfo naming"));
     ui.data_mut(|data| match pointed {
         Some(preset) => {
             data.insert_temp(pointed_id(place.id), preset);

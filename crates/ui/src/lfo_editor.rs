@@ -19,6 +19,7 @@ use engine::{Modulation, Param, Signals, Source};
 use crate::style::{LINE, LINE_STRONG, MUTE, focus};
 
 mod curve;
+mod naming;
 mod presets;
 mod row;
 #[cfg(test)]
@@ -57,7 +58,9 @@ pub(crate) struct State {
     /// Asked to open while open: the window comes to the front at its next draw.
     pub raise: bool,
     /// Save as preset's name while it is typed at the catalogue's foot.
-    pub saving: Option<String>,
+    pub saving: Option<naming::Naming>,
+    /// Rename: your preset's name and the new one, typed on its row.
+    pub renaming: Option<(String, naming::Naming)>,
 }
 
 impl Default for State {
@@ -77,6 +80,7 @@ impl Default for State {
             find: false,
             raise: false,
             saving: None,
+            renaming: None,
         }
     }
 }
@@ -96,12 +100,9 @@ pub(crate) fn set_state(ctx: &egui::Context, state: State) {
 /// What the editor asks of the App, which the rows can't do: drained by `App::lfo_tend` each frame.
 #[derive(Clone, Debug)]
 pub(crate) enum Ask {
-    /// Save as preset… from this modulation.
-    SaveAs(Modulation),
-    /// The user's preset by name: rename (the draft opens), duplicate, delete.
-    Rename(String),
-    /// Save as / Rename confirmed in its dialog.
+    /// Save as preset or Rename, its name typed inline (`naming`).
     Store(PresetDraft),
+    /// The user's preset by name: duplicate, delete.
     Duplicate(String),
     Delete(String),
     /// Map to control… for gate n (1-based).
