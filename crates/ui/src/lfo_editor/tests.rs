@@ -81,6 +81,7 @@ fn editor_harness(width: f32, param: Param) -> egui_kittest::Harness<'static, (S
             let signals = Signals { beat: 1.25, bpm: 128.0, ..Signals::default() };
             ui.painter().rect_filled(ui.max_rect(), 0.0, crate::style::PANEL);
             window::editor(ui, state, Some(param), &signals);
+            presets::preset_dialog(ui.ctx(), &[], &[]);
         },
         (state, param),
     )
@@ -142,6 +143,28 @@ fn draw_curve_starts_from_the_wave_shown_and_done_leaves_it_playing() {
 }
 
 #[test]
+fn save_as_preset_asks_its_name_in_the_editor_s_own_window() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = editor_harness(1080.0, on_lfo(Some(Lfo { shape: Wave::Pulse, ..Lfo::default() })));
+    harness.run_steps(4);
+    harness.get_by_label("Save as preset…").click();
+    harness.run_steps(2);
+    // the App answers the ask with a draft (`App::lfo_tend`); the dialog is drawn where the editor is
+    let asks = take_asks(&harness.ctx);
+    let Some(Ask::SaveAs(modulation)) = asks.into_iter().next() else { panic!("Save as preset… asks the App") };
+    presets::set_draft(
+        &harness.ctx,
+        Some(PresetDraft { name: "Mine".into(), folder: "Yours".into(), saving: Some(modulation), renaming: None }),
+    );
+    harness.run_steps(3);
+    harness.get_by_label("Save").click();
+    harness.run_steps(3);
+    let asks = take_asks(&harness.ctx);
+    assert!(matches!(asks.as_slice(), [Ask::Store(draft)] if draft.name == "Mine" && draft.saving.is_some()), "{asks:?}");
+    assert!(harness.query_by_label("Save").is_none(), "the dialog closes");
+}
+
+#[test]
 fn a_value_moved_by_another_source_offers_use_lfo() {
     use egui_kittest::kittest::Queryable;
     let mut param = on_lfo(None);
@@ -154,7 +177,8 @@ fn a_value_moved_by_another_source_offers_use_lfo() {
 }
 
 /// `FRAKTVLIZER_SHOT=<dir>`: the editor wide and narrow (lfo-wide.png, lfo-narrow.png), a preset pointed at
-/// (lfo-pointed.png) and Draw's curve editor with a point picked (lfo-draw.png).
+/// (lfo-pointed.png), Draw's curve editor with a point picked (lfo-draw.png) and Save as preset's dialog
+/// (lfo-save.png).
 #[test]
 #[ignore]
 fn render_the_lfo_editor() {
@@ -180,6 +204,12 @@ fn render_the_lfo_editor() {
     harness.set_size(Vec2::new(1080.0, 620.0));
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-draw.png")).unwrap();
+    // Save as preset's dialog over the editor (lfo-save.png)
+    let saving = harness.state().1.modulation.clone();
+    presets::set_draft(&harness.ctx, Some(PresetDraft { name: "My LFO".into(), folder: "Yours".into(), saving, renaming: None }));
+    harness.run_steps(4);
+    harness.render().unwrap().save(out.join("lfo-save.png")).unwrap();
+    presets::set_draft(&harness.ctx, None);
     // the value's row in an inspector, its modulation open on the preset (lfo-row.png)
     let mut row = egui_kittest::Harness::builder().with_size(Vec2::new(300.0, 190.0)).with_step_dt(crate::ui_tests::STEP).build_ui_state(
         |ui, param: &mut Param| {

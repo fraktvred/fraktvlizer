@@ -452,9 +452,8 @@ struct App {
     templates: Vec<(String, Patch)>,
     /// Looks the user marked as good (`favourites`), from the settings folder.
     favourites: Vec<favourites::Favourite>,
-    /// The user's LFO presets (`lfo_editor::presets::FILE`), and Save as preset… or Rename… while its dialog is open.
+    /// The user's LFO presets (`lfo_editor::presets::FILE`).
     lfo_presets: Vec<engine::lfo::Preset>,
-    lfo_draft: Option<lfo_editor::PresetDraft>,
     /// Jam's taste profile, learning from what is done in Jam (`jam::profile`).
     taste: jam::profile::Learner,
     /// While the taste is made again from the log on a thread (`App::read_taste`): where it
@@ -678,7 +677,6 @@ impl App {
             templates: Vec::new(),
             favourites: Vec::new(),
             lfo_presets: Vec::new(),
-            lfo_draft: None,
             taste: jam::profile::Learner::new(),
             taste_remaking: None,
             favourite_folders: Default::default(),

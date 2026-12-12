@@ -25,7 +25,8 @@ mod row;
 mod tests;
 mod window;
 
-pub(crate) use presets::{FILE as PRESETS_FILE, PresetDraft};
+pub(crate) use presets::FILE as PRESETS_FILE;
+use presets::PresetDraft;
 pub(crate) use row::{own_wave_row, rows};
 
 /// The editor's own state, kept in egui's memory (the rows that draw it have no `App`).
@@ -96,6 +97,8 @@ pub(crate) enum Ask {
     SaveAs(Modulation),
     /// The user's preset by name: rename (the draft opens), duplicate, delete.
     Rename(String),
+    /// Save as / Rename confirmed in its dialog.
+    Store(PresetDraft),
     Duplicate(String),
     Delete(String),
     /// Map to control… for gate n (1-based).

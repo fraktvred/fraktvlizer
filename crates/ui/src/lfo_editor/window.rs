@@ -38,6 +38,8 @@ pub(super) fn show(ctx: &egui::Context, param: Option<&mut Param>, signals: &Sig
     ctx.show_viewport_immediate(id, builder, |ui, _| {
         ui.painter().rect_filled(ui.max_rect(), 0.0, PANEL);
         editor(ui, &mut state, param.as_deref_mut(), signals);
+        // Save as preset and Rename ask here, in front: the control window is behind this one
+        super::presets::preset_dialog(ui.ctx(), &shared(ui.ctx()).presets, &[]);
         let typing = ui.ctx().text_edit_focused();
         let holding = ui.input(|input| input.pointer.any_down()) || typing;
         ui.ctx().data_mut(|data| data.insert_temp(holding_id(), holding));
