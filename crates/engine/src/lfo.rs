@@ -6,10 +6,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::show::{random_at, saturating};
-use crate::{GATES, NEVER, NEVER_GATE, Shape, Signals};
+use crate::{GATES, Modulation, NEVER, NEVER_GATE, Shape, Signals, Source};
 
+mod presets;
 #[cfg(test)]
 mod tests;
+
+pub use presets::{FOLDERS, Preset, YOURS, built_in};
 
 /// Most points a drawn wave holds: a fixed size keeps it plain data in the show.
 pub const MOST_POINTS: usize = 16;

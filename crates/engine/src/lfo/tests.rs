@@ -161,6 +161,33 @@ fn kick_and_gate_starts_run_from_their_ages() {
 }
 
 #[test]
+fn the_built_in_presets_are_whole_and_play_themselves() {
+    let presets = built_in();
+    assert_eq!(presets.len(), 18);
+    let mut names = std::collections::HashSet::new();
+    for preset in presets {
+        assert!(names.insert(&preset.name), "{} twice", preset.name);
+        assert!(FOLDERS.contains(&preset.folder.as_str()), "{} in {}", preset.name, preset.folder);
+        let mut mended = preset.clone();
+        mended.mend();
+        assert_eq!(&mended, preset, "{} is out of range", preset.name);
+        let mut modulation = Modulation { source: Source::Bass, amount: 0.1, shape: Shape::Saw, beats: 1.0, gate: 0.3, lfo: None };
+        preset.apply(&mut modulation);
+        assert!(preset.plays(&modulation), "{}", preset.name);
+        assert_eq!(modulation.gate, 0.3, "the gate stays");
+        assert_eq!(modulation.lfo.as_ref().and_then(|lfo| lfo.preset.as_deref()), Some(preset.name.as_str()));
+        // an edit makes it another
+        modulation.amount += 0.1;
+        assert!(!preset.plays(&modulation));
+    }
+    // saving a value as a preset keeps what it plays
+    let kick = &presets[5];
+    let saved = Preset::from("Mine", YOURS, &kick.modulation());
+    assert!(saved.plays(&kick.modulation()));
+    assert_eq!(saved.lfo.preset, None);
+}
+
+#[test]
 fn drawn_segments() {
     let p = |x, y, after, bend, slope| Point { x, y, slope, after, bend };
     let draw = |points: Vec<Point>| Lfo { shape: Wave::Draw, points, ..Lfo::default() };
