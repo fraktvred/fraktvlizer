@@ -647,8 +647,16 @@ impl Param {
 /// pictures and the UI agree without sharing state, and each start of the app plays new values.
 /// shortcut: a Tap restarts the beat count, so the run's sequence starts over; carry a tap count
 /// in `Signals` into the hash if that shows in a set.
+/// The run's seed for Random modulation, picked at its first use unless `fix_random_seed` came first.
+static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// Make Random modulation play the same values every run (`cargo pictures`, whose two saves of one build must
+/// match). Only before anything has read a Random value; false when the run's seed is already picked.
+pub fn fix_random_seed(seed: u64) -> bool {
+    SEED.set(seed).is_ok()
+}
+
 fn random_at(steps: f32, glide: bool, salt: u64) -> f32 {
-    static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     let seed =
         *SEED.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos() as u64));
     let step = steps.floor();

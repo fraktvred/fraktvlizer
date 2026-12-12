@@ -16,10 +16,9 @@
 //! largest difference and the share of pixels that moved, the worst first, and pictures only one side has. With
 //! `--out`, each changed picture is written as before | after | difference (×8) side by side to look at. It
 //! exits 1 when anything differs. Two saves of the same build should compare equal: a picture that differs between
-//! them draws from something other than its time and beat (the clock, a thread), worth knowing on its own. Two
-//! do (RTX 3080, 2026-12-12): Scope trace, whose outline is read back on the CPU and taken when it arrives, and the
-//! White rush template (Corridor, Skew, Zoom blur, Exposure, Bloom), whose generator and effects are each steady as
-//! a clip; not yet explained.
+//! them draws from something other than its time and beat (the clock, a thread), worth knowing on its own. One
+//! does (RTX 3080, 2026-12-12): Scope trace, whose outline is read back on the CPU and taken when it arrives. Random
+//! modulation, seeded anew each run in the app, is seeded the same in every save here.
 
 use engine::{
     Blend, Child, Clip, EFFECTS, Effect, Engine, Fade, GENERATORS, Layer, Object, PRESETS, PREVIEW_SIZE, Param, Show, Signals, Transition,
@@ -33,6 +32,8 @@ const MOMENTS: [(f32, f32); 4] = [(1.0, 0.1), (7.0, 0.35), (19.0, 4.6), (40.0, 9
 const PLAYED: usize = 60;
 
 fn main() {
+    // Random modulation (White rush's Corridor) is seeded once per run, new each start: one seed for every save
+    engine::fix_random_seed(1);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut flags = std::collections::HashMap::new();
     let mut rest = Vec::new();

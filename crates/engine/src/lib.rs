@@ -119,7 +119,7 @@ pub use shapes::{Order, ShapeEffect, ShapeKind};
 pub use show::{
     Blend, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE, Master,
     Modulation, NEVER, NEVER_GATE, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source, StrobeShows, fit_in_f32,
-    spectrum_hz, write_whole,
+    fix_random_seed, spectrum_hz, write_whole,
 };
 use steps::*;
 pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};
