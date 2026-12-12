@@ -593,6 +593,7 @@ impl App {
     pub fn write_recent(&mut self) {
         // not said when it fails: the list is a convenience, and this runs right after a Save or Open that has its own message
         if let Some(file) = self.settings_file("recent.json")
+            && !self.scripted
             && let Ok(json) = serde_json::to_string(&self.recent)
         {
             let _ = engine::write_whole(&file, &json);

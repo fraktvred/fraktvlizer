@@ -339,12 +339,13 @@ struct Opened {
     sends: Vec<crate::sends::SentTo>,
 }
 
-fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files::Settings) -> Opened {
+fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files::Settings, scripted: bool) -> Opened {
     // File › Settings… › Open at start › Last show: the newest recent show, while it is still there
     let last = || files::read_setting::<Vec<PathBuf>>(settings, "recent.json").into_iter().next().filter(|path| path.exists());
     // Welcome show opens the welcome show with no file, as File › Welcome does: a show.json in the
-    // working folder would otherwise be loaded and the setting ignored
-    let welcome = args.is_empty() && !prefs.open_last;
+    // working folder would otherwise be loaded and the setting ignored. A script run without a show
+    // gets it too, whatever the setting, so its clicks never land in the user's last show
+    let welcome = args.is_empty() && (!prefs.open_last || scripted);
     let path = match args.first() {
         Some(path) => PathBuf::from(path),
         None if welcome => "untitled.json".into(),
@@ -432,7 +433,7 @@ pub(crate) fn run() {
         mut failed,
         no_file,
         sends,
-    } = open_files(&args, settings.as_deref(), &prefs);
+    } = open_files(&args, settings.as_deref(), &prefs, script.is_some());
     // Settings › Outputs at start: Dark
     show.master.blackout |= prefs.dark_at_start;
     let show: SharedShow = Arc::new(Mutex::new(Arc::new(show)));
@@ -634,6 +635,8 @@ pub(crate) fn run() {
                 // a screenshot or script run never sends a screen to a display
                 sends_restore: (screenshot.is_none() && !scripted && !prefs.screens_nowhere_at_start).then_some(sends),
                 scripted,
+                // nor writes to the settings folder or the mappings file
+                writer: if scripted { crate::writer::Writer::off() } else { Default::default() },
                 out: mapping::OutputEditor::new(editing, app_output.clone()),
                 capture: capture::Capture::new(capture_wants, dev),
                 rigging: crate::lights::Rigging::new(lights_sent, dmx_status, lights.clone(), lights_held, pads),

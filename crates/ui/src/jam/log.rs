@@ -487,7 +487,8 @@ impl App {
             let label = value.get("label").and_then(|label| label.as_str()).map(|label| format!(": {label}"));
             engine::trail::note(format!("jam {}{}", value["event"].as_str().unwrap_or("?"), label.unwrap_or_default()));
         }
-        let Some(dir) = self.settings.clone() else { return };
+        // a script run (`cargo drive`) keeps the user's log as it was
+        let Some(dir) = self.settings.clone().filter(|_| !self.scripted) else { return };
         // a round teaches nothing by itself, so the profile is as it was
         if teaches && !matches!(line.event, Event::Round { .. }) {
             self.keep_taste();

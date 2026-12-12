@@ -26,9 +26,17 @@ pub struct Writer {
     queue: Arc<(Mutex<Queue>, Condvar)>,
     /// Whether the thread runs, started at the first write: tests make many apps that never write.
     started: OnceLock<bool>,
+    /// Write nothing: a `cargo drive` run clicks through the app and must leave the user's
+    /// settings, taste, favourites, mappings and autosaves as they were.
+    off: bool,
 }
 
 impl Writer {
+    /// A writer that drops every write.
+    pub fn off() -> Self {
+        Writer { off: true, ..Default::default() }
+    }
+
     /// Write the text `text` makes to `file`, in place of a write of it still waiting.
     pub fn write(&self, file: PathBuf, text: impl FnOnce() -> serde_json::Result<String> + Send + 'static) {
         let to = file.clone();
@@ -38,6 +46,9 @@ impl Writer {
     /// Run `job`, which writes `file` its own way (the autosave writes aside and rotates), in place
     /// of a job for `file` still waiting.
     pub fn run(&self, file: PathBuf, job: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
+        if self.off {
+            return;
+        }
         let started = *self.started.get_or_init(|| {
             let queue = self.queue.clone();
             std::thread::Builder::new().name("settings writer".into()).spawn(move || write_on(&queue)).is_ok()

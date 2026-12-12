@@ -84,11 +84,12 @@ with egui_kittest, e.g. `FRAKTVLIZER_SHOT=<file>.png cargo test -p fraktvlizer r
 copy one of them for a new state rather than adding a flag to the app.
 
 **Clicking through the real app** (what the egui_kittest tests can't show: the render thread, previews, real
-timing): `cargo drive <script.txt> <copy of a show>.json` runs a script of commands in the app (`crates/ui/src/script.rs`
+timing): `cargo drive <script.txt> [<copy of a show>.json]` runs a script of commands in the app (`crates/ui/src/script.rs`
 lists them): `wait 30`, `labels [text]` (what can be clicked, by label), `click <label> [@n]`, `rclick`, `hover`,
 `drag <label> [@n] <dx> <dy>`, `key cmd+Z`, `type`, `shot <file.png>`, `show <file.json>` (then
-`cargo show-file diff before.json after.json`), `quit`. Give it a copy of a show: without one it opens the user's
-last show. Start with `labels` to find names. A label not found quits with code 1 and the nearest labels; the run
+`cargo show-file diff before.json after.json`), `quit`. Without a show it opens the welcome show, whatever Open at start
+says; a show given is edited by the clicks, so give a copy. A run writes nothing to the settings folder
+or the mappings file (settings, taste, Jam log, autosaves, recent shows). Start with `labels` to find names. A label not found quits with code 1 and the nearest labels; the run
 quits by itself after its last line or 120 s (`timeout <s>` changes it). The same one-run-per-question rule applies.
 
 ## 4. Other checks
