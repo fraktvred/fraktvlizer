@@ -116,7 +116,7 @@ pub(crate) fn editor(ui: &mut Ui, state: &mut State, param: Option<&mut Param>, 
     let mut m = before.clone();
     let mut lfo = lfo_of(&m);
     let lfo_before = lfo.clone();
-    let draw = lfo.shape == Wave::Draw;
+    let draw = lfo.shape == Wave::Draw && state.curve.editing;
     let folded = !wide || draw;
     header_strip(ui, state, header, Some((&mut m, &mut lfo)), &shared, signals, folded);
     let (left, rest) = if folded {
@@ -398,7 +398,7 @@ fn wave_pane(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
     let values_height = 2.0 * ROW + SHAPE_BUTTON + 36.0 + 28.0;
     let height = (ui.available_height() - values_height).max(140.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
-    if lfo.shape == Wave::Draw {
+    if lfo.shape == Wave::Draw && state.curve.editing {
         curve::show(ui, rect, lfo, m, signals, &mut state.curve);
     } else {
         display(ui, rect, lfo, m, signals, state.pointed.as_ref());
@@ -414,16 +414,22 @@ fn wave_pane(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
             let draw = wave == Wave::Draw;
             if draw {
                 let (gap, _) = ui.allocate_exact_size(Vec2::new(DRAW_APART - 4.0, SHAPE_BUTTON), egui::Sense::hover());
-                ui.painter().vline(gap.center().x - 2.0, gap.y_range().shrink(6.0), Stroke::new(1.0, LINE));
+                // the item spacing either side of the gap is alike, so its middle is the buttons' middle
+                ui.painter().vline(gap.center().x, gap.y_range().shrink(6.0), Stroke::new(1.0, LINE));
             }
             let (name, look, hint) = if draw { ("Draw curve", each * DRAW_WIDER, "lfo-draw") } else { (wave.name(), each, "lfo-shape") };
             let response = Button::new("").named(name).picked(picked).width(look).height(SHAPE_BUTTON).show(ui).hint(ui, hint);
             shape_face(ui, response.rect, wave, name, picked || response.hovered() || response.has_focus());
-            if response.clicked() && lfo.shape != wave {
-                if wave == Wave::Draw && lfo.points.is_empty() {
-                    // the drawn wave starts as the one it was, so switching keeps the look
+            if response.clicked() && draw {
+                // the curve starts as the wave shown (a preset just picked too), never as points drawn earlier
+                // and kept under another shape: what the user sees is what they edit. A drawn wave is edited on
+                if lfo.shape != Wave::Draw {
                     lfo.points = lfo.points_from(m.amount);
+                    lfo.shape = wave;
+                    state.curve.picked = None;
                 }
+                state.curve.editing = true;
+            } else if response.clicked() && lfo.shape != wave {
                 lfo.shape = wave;
                 state.curve.picked = None;
             }
@@ -504,7 +510,8 @@ fn display(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signals: &Sig
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, WELL);
     let meter = Rect::from_min_max(Pos2::new(rect.right() - 10.0, rect.top() + 8.0), Pos2::new(rect.right() - 4.0, rect.bottom() - 8.0));
-    let inner = Rect::from_min_max(Pos2::new(rect.left() + 34.0, rect.top() + 14.0), Pos2::new(meter.left() - 10.0, rect.bottom() - 22.0));
+    // the top margin holds Skew's handle clear of a wave at full height
+    let inner = Rect::from_min_max(Pos2::new(rect.left() + 34.0, rect.top() + 30.0), Pos2::new(meter.left() - 10.0, rect.bottom() - 22.0));
     let cycles = cycles_shown(lfo);
     // the grid: beats on the beat (bars stronger), seconds in hertz
     let (span, unit, strong) = match lfo.hz() {
@@ -565,7 +572,7 @@ fn display(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signals: &Sig
     };
     if let Some(at) = handle {
         let cycle = inner.width() / cycles;
-        let centre = Pos2::new(inner.left() + at * cycle, inner.top() - 6.0);
+        let centre = Pos2::new(inner.left() + at * cycle, inner.top() - 16.0);
         let hit = Rect::from_center_size(centre, Vec2::splat(16.0));
         let response = ui.interact(hit, Id::unique("lfo handle"), egui::Sense::drag()).hint(ui, "lfo-handle");
         let hot = response.hovered() || response.dragged();

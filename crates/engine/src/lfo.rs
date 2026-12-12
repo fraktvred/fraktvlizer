@@ -53,7 +53,8 @@ pub struct Lfo {
     /// Off: the value moves up from where it is set (amount × 0..1); on: either side of it (amount × −1..1).
     pub bipolar: bool,
     pub start: Start,
-    /// Draw's points, by x from 0 to 1; kept under another shape, so switching back loses nothing.
+    /// Draw's points, by x from 0 to 1; kept under another shape, though the editor's Draw curve starts anew from
+    /// the wave shown.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Point>,
     /// The preset it was picked from: a label only, never a link (the values are a copy).

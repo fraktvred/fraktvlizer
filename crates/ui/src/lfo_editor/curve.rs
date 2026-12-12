@@ -32,12 +32,14 @@ pub(crate) struct Curve {
     pub join: bool,
     /// Grid steps a beat: 2, 4 or 8.
     pub grid: u32,
+    /// The curve editor shows in place of the wave; Done leaves it, the drawn wave still playing.
+    pub editing: bool,
     drag: Option<Drag>,
 }
 
 impl Default for Curve {
     fn default() -> Curve {
-        Curve { picked: None, pencil: false, snap: true, join: false, grid: 4, drag: None }
+        Curve { picked: None, pencil: false, snap: true, join: false, grid: 4, editing: true, drag: None }
     }
 }
 
@@ -460,6 +462,12 @@ fn tools(ui: &mut Ui, lfo: &mut Lfo, curve: &mut Curve) {
             lfo.points = vec![Point { x: 0.0, y: 0.0, ..Point::default() }, Point { x: 1.0, y: end, ..Point::default() }];
             curve.picked = Some(0);
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if Button::new("Done").show(ui).hint(ui, "lfo-done").clicked() {
+                curve.editing = false;
+                curve.picked = None;
+            }
+        });
     });
 }
 

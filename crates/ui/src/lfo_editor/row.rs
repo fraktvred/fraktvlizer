@@ -77,7 +77,8 @@ pub(crate) fn own_wave_row(ui: &mut Ui, m: &mut Modulation, half: f32) {
         })
         .hint(ui, "lfo-shape");
         if let Some(wave) = shape {
-            if wave == Wave::Draw && lfo.points.len() < 2 {
+            // as the editor's Draw curve: the drawing starts as the wave shown
+            if wave == Wave::Draw && lfo.shape != Wave::Draw {
                 lfo.points = lfo.points_from(m.amount);
             }
             lfo.shape = wave;

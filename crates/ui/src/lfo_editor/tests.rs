@@ -104,7 +104,41 @@ fn looking_changes_nothing_and_a_shape_picked_is_the_value_s() {
     // narrow, the catalogue folds into the header's picker
     harness.set_size(Vec2::new(720.0, 620.0));
     harness.run_steps(3);
-    assert!(harness.query_by_label("Search presets").is_none());
+    assert!(harness.query_by_label("Offbeat gate").is_none());
+}
+
+#[test]
+fn draw_curve_starts_from_the_wave_shown_and_done_leaves_it_playing() {
+    use egui_kittest::kittest::Queryable;
+    // a preset picked over points drawn earlier: Draw curve edits the preset's wave, not the old drawing
+    let kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap();
+    let mut modulation = kick.modulation();
+    let shown = modulation.lfo.clone().unwrap();
+    let stale = Lfo { shape: Wave::Saw, ..Lfo::default() }.points_from(0.5);
+    modulation.lfo.as_mut().unwrap().points = stale.clone();
+    let amount = modulation.amount;
+    let mut harness = editor_harness(1080.0, Param { value: 0.4, modulation: Some(modulation) });
+    harness.run_steps(4);
+    harness.get_by_label("Draw curve").click();
+    harness.run_steps(3);
+    let lfo = harness.state().1.modulation.as_ref().unwrap().lfo.clone().unwrap();
+    assert_eq!(lfo.shape, Wave::Draw);
+    assert_eq!(lfo.points, shown.points_from(amount));
+    assert_ne!(lfo.points, stale);
+    // a catalogue row: only the catalogue shows it
+    assert!(harness.query_by_label("Offbeat gate").is_none(), "the curve editor takes the catalogue's room");
+    // Done: the drawn wave plays on, shown as the other waves are, with the catalogue back
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    assert!(!harness.state().0.curve.editing);
+    assert_eq!(harness.state().1.modulation.as_ref().unwrap().lfo.as_ref().unwrap().shape, Wave::Draw);
+    assert!(harness.query_by_label("Offbeat gate").is_some());
+    // Draw curve again edits the drawing as it is
+    let drawn = harness.state().1.modulation.as_ref().unwrap().lfo.as_ref().unwrap().points.clone();
+    harness.get_by_label("Draw curve").click();
+    harness.run_steps(3);
+    assert!(harness.state().0.curve.editing);
+    assert_eq!(harness.state().1.modulation.as_ref().unwrap().lfo.as_ref().unwrap().points, drawn);
 }
 
 #[test]
