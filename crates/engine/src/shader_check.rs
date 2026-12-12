@@ -105,6 +105,87 @@ pub fn check_shader(node: &Node) -> Result<(), (Option<usize>, String)> {
     fits(&module).map_err(|error| (None, error))
 }
 
+/// Every shader a patch makes, whole as the renderer builds them: each pass's (`Patch::passes`, in drawing order)
+/// and last the output's; or why it compiles to none. For tools that show or check the WGSL.
+pub fn patch_shaders(patch: &Patch) -> Result<Vec<String>, String> {
+    let mut shaders = patch.compile_with_passes(&patch.passes())?;
+    let output = shaders.pop().expect("the output's shader");
+    let mut whole: Vec<String> = shaders.iter().map(|wgsl| patch_pass_source(wgsl)).collect();
+    whole.push(patch_source(&output));
+    Ok(whole)
+}
+
+/// Everything wrong with a patch, each at the node it comes from where that can be told (by id): what `faults`
+/// finds, a shader node's own error at its line, the room for passes, media and frames running out, and naga's
+/// errors in every shader it makes, the passes' too, which `check_patch` (the one shader) never sees. The
+/// node of a naga error is the `n<id>_` function its line is in, so an error in shared code has none.
+pub fn patch_problems(patch: &Patch) -> Vec<(Option<u32>, String)> {
+    let mut found: Vec<(Option<u32>, String)> = patch.faults().into_iter().map(|(id, why)| (Some(id), why)).collect();
+    for node in patch.nodes.iter().filter(|node| node.kind == SHADER) {
+        if let Err((line, why)) = check_shader(node) {
+            found.push((Some(node.id), line.map_or(why.clone(), |line| format!("line {line} of its code: {why}"))));
+        }
+    }
+    found.extend(patch.passes_past_room().into_iter().map(|id| {
+        (Some(id), format!("wants a pass past the room for {MOST_PASSES}: runs as a call, its inputs as often as it reads them"))
+    }));
+    found.extend(patch.media_past_room().into_iter().map(|id| (Some(id), format!("past the room for {MOST_MEDIA} media: draws black"))));
+    found.extend(patch.forgetful().into_iter().map(|id| (Some(id), "keeps frames but reads only now here".to_string())));
+    let shaders = match patch_shaders(patch) {
+        Ok(shaders) => shaders,
+        Err(why) => {
+            found.push((None, format!("does not compile: {why}")));
+            return found;
+        }
+    };
+    let names = patch.passes();
+    // naga's errors, each once with the shaders it is in: code every shader holds fails in each
+    let mut naga: Vec<(Option<u32>, String, Vec<String>)> = Vec::new();
+    let mut add = |node: Option<u32>, why: String, which: String| match naga.iter_mut().find(|(n, w, _)| *n == node && *w == why) {
+        Some((_, _, all)) => all.push(which),
+        None => naga.push((node, why, vec![which])),
+    };
+    for (k, source) in shaders.iter().enumerate() {
+        let which = names.get(k).map_or("the output's shader".to_string(), |id| format!("pass {k} (node {id})"));
+        // the node whose function holds `line`: the nearest `fn n<id>_` above it
+        let node_at = |line: usize| {
+            source.lines().take(line).collect::<Vec<_>>().into_iter().rev().find_map(|text| {
+                let rest = text.trim_start().strip_prefix("fn n")?;
+                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                rest[digits.len()..].starts_with('_').then(|| digits.parse().ok()).flatten()
+            })
+        };
+        let at = |location: Option<wgpu::naga::SourceLocation>| location.map(|l| l.line_number as usize);
+        let module = match wgpu::naga::front::wgsl::parse_str(source) {
+            Ok(module) => module,
+            Err(error) => {
+                let line = at(error.location(source));
+                add(line.and_then(node_at), error.message().to_string(), format!("{which} line {}", line.unwrap_or(0)));
+                continue;
+            }
+        };
+        let mut validator =
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty());
+        if let Err(error) = validator.validate(&module) {
+            let line = at(error.location(source));
+            add(line.and_then(node_at), error.as_inner().to_string(), format!("{which} line {}", line.unwrap_or(0)));
+            continue;
+        }
+        if let Err(why) = fits(&module) {
+            add(None, why, which);
+        }
+    }
+    // a shader node whose own code failed above has said why already
+    let said: Vec<Option<u32>> = found.iter().map(|(node, _)| *node).collect();
+    for (node, why, all) in naga {
+        if node.is_some() && said.contains(&node) && patch.node(node.unwrap()).is_some_and(|n| n.kind == SHADER) {
+            continue;
+        }
+        found.push((node, format!("{why} (in {})", all.join(", "))));
+    }
+    found
+}
+
 impl Engine {
     /// The graph (its `Patch::shape_hash`) to draw for the patch in `slot` (layer, column): its own
     /// if that is a valid shader and built, else the last valid one it had. Whatever is returned has

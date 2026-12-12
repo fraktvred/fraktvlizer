@@ -25,3 +25,6 @@ show-file = "run -q -p engine --example show_file --"
 # `cargo dmx-listen [--seconds N] [--sacn 1,2] [--watch 0.010] [--quiet]`: what the app sends to the lights,
 # as a node hears it (Art-Net and sACN; crates/control/examples/dmx_listen.rs).
 dmx-listen = "run -q -p control --example dmx_listen --"
+# `cargo patch-check <show.json | patch.json | --templates> [--wgsl <dir>]`: every shader of each patch checked
+# by naga, problems at their nodes, without a GPU (crates/engine/examples/patch_check.rs).
+patch-check = "run -q -p engine --example patch_check --"

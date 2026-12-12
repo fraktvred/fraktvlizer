@@ -121,6 +121,25 @@ fn the_templates_compile_and_fit() {
     }
 }
 
+/// Every shader a template or kit example makes is valid, its passes' too (`check_patch` reads only the one
+/// shader); a broken shader node is told once, at that node, by the line of its own code.
+#[test]
+fn every_shader_of_the_templates_is_valid_and_a_broken_node_is_named() {
+    let examples = kit_examples().into_iter().map(|(name, _, patch)| (name, patch));
+    for (name, patch) in templates().iter().map(|(name, _, patch)| (*name, patch.clone())).chain(examples) {
+        assert_eq!(crate::patch_problems(&patch), Vec::new(), "{name}");
+    }
+    let mut broken = templates().iter().find(|(name, _, _)| *name == "Shader starter").expect("a shader starter").2.clone();
+    let shader = broken.nodes.iter_mut().find(|node| node.kind == SHADER).expect("the starter has a shader node");
+    let id = shader.id;
+    let code = shader.code.replacen("return", "retrun", 1);
+    shader.set_code(code);
+    let problems = crate::patch_problems(&broken);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].0, Some(id));
+    assert!(problems[0].1.starts_with("line "), "{problems:?}");
+}
+
 /// The signal greys (Value, Beat, Audio) and Channel and Overlay read their inputs once at their own pixel, as the
 /// kit does, so a patch of them needs no pass.
 #[test]
