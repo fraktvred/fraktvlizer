@@ -104,7 +104,7 @@ pub const COMBO: f32 = 1.0;
 /// logged after it, so weights tuned on picks are never graded on the same picks. Set it to now
 /// in the same commit as any change to a number above or to how `learn` credits.
 #[cfg(test)]
-pub const TUNED: u64 = 1_796_407_588_000;
+pub const TUNED: u64 = 1_797_037_911_000;
 
 /// What was learnt about one feature.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

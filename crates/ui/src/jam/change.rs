@@ -228,11 +228,16 @@ pub(crate) fn change(
             let name = steered(rng, &fits, &near, &all, stray, mood.pull(strict), |name| mood.source_weight(name) * calm(name))?;
             let new = all_sources().find(|other| other.name == name)?;
             used.push(new.name);
-            // values are kept by position, so a value goes along only where the new source has one of that name
-            clip.params = (new.params.iter())
-                .map(|(name, default)| {
+            // values are kept by position, so a value goes along only where the new source has one of that name; a
+            // moving one stops where the new source reads that value in whole steps (Synapse's Size onto Gears')
+            clip.params = (new.params.iter().enumerate())
+                .map(|(at, (name, default))| {
                     let had = def.params.iter().position(|(old, _)| old == name).and_then(|index| clip.params.get(index));
-                    had.cloned().unwrap_or(Param::new(*default))
+                    let mut param = had.cloned().unwrap_or(Param::new(*default));
+                    if jumps(new.name, at) {
+                        param.modulation = None;
+                    }
+                    param
                 })
                 .collect();
             let was = std::mem::replace(&mut clip.generator, new.name.into());
@@ -256,6 +261,13 @@ pub(crate) fn change(
                 && let Some(at) = clip.effects.iter().position(|effect| job(&effect.kind) == Job::Glow)
             {
                 said.push(format!("− {}", clip.effects.remove(at).kind));
+            } else if clip.effects.len() >= LONGEST && rng.next() < vibe.drops() {
+                // and in any vibe a long chain may let a tone or glow go, beside the step (user, 2026-12-12:
+                // Exposure, once in, stayed a whole set); in place of the step it left FM in too many rounds
+                let dressing: Vec<usize> = (0..clip.effects.len()).filter(|at| !in_body(&clip.effects[*at].kind)).collect();
+                if let Some(at) = one(rng, &dressing) {
+                    said.push(format!("− {}", crate::plugins::shown(&clip.effects.remove(at).kind)));
+                }
             }
             said.extend((0..steps).filter_map(|_| effects_step(clip, bold, vibe, heat, stray, mood, homes, room, used, &mut brought, rng)));
             (!said.is_empty()).then(|| said.join(", "))
@@ -424,7 +436,10 @@ pub(crate) fn effects_step(
     let bodies: Vec<usize> = (0..clip.effects.len()).filter(|at| in_body(&clip.effects[*at].kind)).collect();
     // a breakdown strips a longer chain back before it adds
     let strip = vibe == Vibe::Breakdown && bodies.len() >= 2;
-    let add = bodies.is_empty() || (!strip && !bold && bodies.len() < longest);
+    // below the cap a chain may shed too, the likelier the longer it is (user, 2026-12-12: until then every
+    // Effects tile added until the chain was full, so chains sat at the cap)
+    let shed = bodies.len() > 1 && rng.next() < vibe.drops() * bodies.len() as f32 / longest as f32;
+    let add = bodies.is_empty() || (!strip && !shed && !bold && bodies.len() < longest);
     // what goes, when one goes, is preferably an effect of the other energy
     let mut out = None;
     if !add {
@@ -441,7 +456,7 @@ pub(crate) fn effects_step(
         let fights: Vec<usize> = old.iter().copied().filter(|at| mood.effect_fit(&clip.effects[*at].kind) < 0.0).collect();
         let fights = if mood.strength() > 0.25 { fights } else { Vec::new() };
         let at = one(rng, &fights).or_else(|| one(rng, &clash)).or_else(|| one(rng, &old))?;
-        if bodies.len() > 1 && (strip || rng.next() < vibe.drops()) {
+        if bodies.len() > 1 && (strip || shed || rng.next() < vibe.drops()) {
             return Some(format!("− {}", crate::plugins::shown(&clip.effects.remove(at).kind)));
         }
         out = Some(at);

@@ -57,8 +57,9 @@ pub fn last_night(lines: &[Line]) -> Option<Night> {
 /// fallback keeps flicker out (2026-11-24, after `judge_autopilot` on 2026-11-23's night); then
 /// the round a section change brings is measured before the plan draws it (`autopilot_coming`).
 /// 2026-12-04: dead tiles rank last (`shape::dead`), and the refused and stepped values never come.
+/// 2026-12-12: chains shed below the cap, and a long one lets a tone or glow go (`change::effects_step`).
 #[cfg(test)]
-const CHANGED: u64 = 1_796_407_588_000;
+const CHANGED: u64 = 1_797_037_911_000;
 
 /// One section's auto picks and what came of them.
 #[derive(Clone, Debug, Default, PartialEq)]

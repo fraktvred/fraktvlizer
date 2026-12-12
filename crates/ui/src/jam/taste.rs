@@ -198,8 +198,8 @@ pub(crate) fn in_body(effect: &str) -> bool {
     !matches!(job(effect), Job::Tone | Job::Colour | Job::Glow)
 }
 
-/// The most effects a chain grows to with everything counted (three body effects, a tone, a colour).
-#[cfg(test)]
+/// The most effects a chain grows to with everything counted (three body effects, a tone, a colour); from
+/// there an Effects tile may take a tone or glow off too (`change::effects_step`).
 pub(crate) const LONGEST: usize = 5;
 
 /// The most values a look has moving (one more when hot): past it a Motion tile swaps one
