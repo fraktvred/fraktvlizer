@@ -61,6 +61,11 @@ only those: `FRAKTVLIZER_ONLY="Clovers,LED screen"` on any of the three takes se
 table holds them. A change to Jam's taste: `jam_sheets` in
 `fraktvlizer` (`crates/ui/src/jam/sheets.rs` says how) renders every tile of a few jams onto a page for the user to mark.
 
+**What else did a change move?** A change to shared WGSL, the frame plan, fusing, a uniform or anything every picture
+goes through: `cargo pictures save <scratchpad>/before` on the commit before (or before editing), then
+`cargo pictures save <scratchpad>/after` and `cargo pictures compare <scratchpad>/before <scratchpad>/after --out
+<scratchpad>/diff`, and open the sheets it names. About a minute a save; `--only Tunnel` for one family.
+
 ## 3. Screenshot the app
 
 ```sh

@@ -31,3 +31,7 @@ patch-check = "run -q -p engine --example patch_check --"
 # `cargo show-perf <show.json> [--seconds N] [--size WxH] [--bpm N] [--first] [--no-lowering]`: what a show costs
 # to play, by layer and pass, its worst frames against its budget, and memory (crates/engine/examples/show_perf.rs).
 show-perf = "run -q -p engine --example show_perf --"
+# `cargo pictures save <dir> [--only <text>] [--show show.json]`, then `cargo pictures compare <before> <after>
+# [--out <dir>] [--tolerance N]`: what every generator, effect, preset, template and transition draws, before and
+# after a change (crates/engine/examples/pictures.rs).
+pictures = "run -q -p engine --example pictures --"
