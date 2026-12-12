@@ -625,6 +625,148 @@ fn the_strobe_key_taps_on_and_off_and_holds() {
     assert!(!now.master.strobe, "held on, it ends as the key is let go");
 }
 
+/// The music a scripted run plays when `FRAKTVLIZER_AUTOPILOT_SCRIPT` names no file: a set's usual turns, a
+/// drop caught out of a build, a short fill, and a drop caught out of a breakdown.
+const SCRIPT: &str = "0 Chill\n64 Build\n96 Drop caught\n160 Breakdown\n192 Build\n200 Drop caught\n208 Drop\n256 Chill\n";
+
+/// One line of a script: from which beat a section plays, and whether its first bar catches a drop.
+fn script_line(line: &str) -> Option<(f64, Section, bool)> {
+    let line = line.split('#').next()?.trim();
+    let mut words = line.split_whitespace();
+    let beat = words.next()?.parse().ok()?;
+    let name = words.next()?;
+    let section = [Section::None, Section::Drop, Section::Build, Section::Chill, Section::Breakdown]
+        .into_iter()
+        .find(|section| section.name().eq_ignore_ascii_case(name) || format!("{section:?}").eq_ignore_ascii_case(name))
+        .unwrap_or_else(|| panic!("no section named {name}"));
+    Some((beat, section, words.next() == Some("caught")))
+}
+
+/// What a layer plays, in a few words: its source and its effects.
+fn described(clip: Option<&Clip>) -> String {
+    let Some(clip) = clip else { return "nothing".into() };
+    let source = match &clip.name {
+        Some(name) if *name != clip.generator => format!("{} ({name})", clip.generator),
+        _ => clip.generator.clone(),
+    };
+    let effects: Vec<&str> = clip.effects.iter().map(|effect| effect.kind.as_str()).collect();
+    if effects.is_empty() { source } else { format!("{source} + {}", effects.join(" + ")) }
+}
+
+/// For agents and people tuning Autopilot: the whole app played on a made-up beat clock to scripted music,
+/// printing every plan it makes (when, for which beat, why) and every look or column that lands, Heat, Colour
+/// and Light as the music moves them, and the strobe. `FRAKTVLIZER_AUTOPILOT_SCRIPT=<file>` is the music, a
+/// line `<beat> <section> [caught]` each (Chill, Build, Drop, Breakdown, None; `#` starts a comment), else
+/// `SCRIPT`; `FRAKTVLIZER_AUTOPILOT_MODE=classic` plays Classic's columns instead of Jam;
+/// `FRAKTVLIZER_AUTOPILOT_BEATS` how long (64 beats past the script's last line by default).
+/// `cargo test -p fraktvlizer autopilot_on_a_script -- --ignored --nocapture`
+/// It runs on the tests' own profile and log (no user's taste), and tiles are judged unmeasured unless the
+/// looks thread caught up, so it shows the rules' timing and choices, not what a night's log would pick.
+#[test]
+#[ignore]
+fn autopilot_on_a_script() {
+    let script = std::env::var("FRAKTVLIZER_AUTOPILOT_SCRIPT")
+        .map_or(SCRIPT.to_string(), |path| std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}")));
+    let mut music: Vec<(f64, Section, bool)> = script.lines().filter_map(script_line).collect();
+    music.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(!music.is_empty(), "the script has no lines");
+    let classic = std::env::var("FRAKTVLIZER_AUTOPILOT_MODE").is_ok_and(|mode| mode.eq_ignore_ascii_case("classic"));
+    let beats: f64 =
+        std::env::var("FRAKTVLIZER_AUTOPILOT_BEATS").ok().and_then(|beats| beats.parse().ok()).unwrap_or(music.last().unwrap().0 + 64.0);
+    let (mut harness, layer) = if classic {
+        (classic_app(), None)
+    } else {
+        let (harness, layer) = jam_app();
+        (harness, Some(layer))
+    };
+    println!("{} on a script of {} lines, {beats} beats", if classic { "Classic" } else { "Jam" }, music.len());
+    let playing = |harness: &Harness<App>| -> String {
+        let show = show(harness);
+        match layer {
+            Some(layer) => described(show.layers[layer].live()),
+            None => show
+                .layers
+                .iter()
+                .map(|layer| layer.playing.map_or("-".to_string(), |column| (column + 1).to_string()))
+                .collect::<Vec<_>>()
+                .join(" "),
+        }
+    };
+    let mut said = (None::<Plan>, playing(&harness), None::<(f32, f32, f32)>, false);
+    let mut next = 0;
+    let mut beat = 0.0;
+    while beat <= beats {
+        let mut caught_now = false;
+        while next < music.len() && music[next].0 <= beat {
+            let (_, section, caught) = music[next];
+            harness.state_mut().autopilot.sections.force(section, caught);
+            println!("{beat:>6.1}  music: {}{}", section.name(), if caught { ", drop caught" } else { "" });
+            caught_now |= caught;
+            next += 1;
+        }
+        at_beat(&mut harness, beat);
+        // a catch is of one bar: the reader's next bar line no longer says it
+        if !caught_now && beat.rem_euclid(4.0) == 0.0 && harness.state().autopilot.sections.caught() {
+            let section = harness.state().autopilot.sections.section();
+            harness.state_mut().autopilot.sections.force(section, false);
+        }
+        let state = harness.state();
+        let plan = state.autopilot.plan.clone();
+        if plan != said.0 {
+            match &plan {
+                Some(Plan { at, what: Planned::Tile(tile), caught, .. }) => {
+                    let why = &tile.why;
+                    println!(
+                        "{beat:>6.1}  plan for {at}: {} ({:?} tile {}, {}{}) {} of {} passed, chance {:.2}, taste {:.2}, \
+                         steer {:.2} shape {:.2} lean {:.2}{}",
+                        described(Some(&tile.clip)),
+                        tile.vibe,
+                        tile.tile,
+                        why.how,
+                        if *caught { ", caught drop" } else { "" },
+                        why.passing,
+                        why.pool,
+                        tile.chance,
+                        why.taste,
+                        why.steer,
+                        why.shape,
+                        why.lean,
+                        if why.fails.is_empty() { String::new() } else { format!(", failed {}", why.fails.join(", ")) },
+                    );
+                }
+                Some(Plan { at, section, what: Planned::Column(column), caught }) => println!(
+                    "{beat:>6.1}  plan for {at}: column {} of deck {} in a {}{} (wanted energy {}, it has {})",
+                    column.column + 1,
+                    column.deck + 1,
+                    section.name(),
+                    if *caught { ", caught drop" } else { "" },
+                    column.wanted,
+                    column.energy
+                ),
+                None => println!("{beat:>6.1}  no plan"),
+            }
+            said.0 = plan;
+        }
+        let now = playing(&harness);
+        if now != said.1 {
+            println!("{beat:>6.1}  landed: {now}");
+            said.1 = now;
+        }
+        let state = harness.state();
+        let mood = (state.jam.heat, state.jam.colour, state.jam.light);
+        if !classic && said.2 != Some(mood) {
+            println!("{beat:>6.1}  heat {:.2} colour {:.2} light {:.2}", mood.0, mood.1, mood.2);
+            said.2 = Some(mood);
+        }
+        let strobe = show(&harness).master.strobe_auto;
+        if strobe != said.3 {
+            println!("{beat:>6.1}  strobe {}", if strobe { "on" } else { "off" });
+            said.3 = strobe;
+        }
+        beat += 0.5;
+    }
+}
+
 /// The bar's section chip pins a section: it stands in for the reader until the reader catches a drop.
 #[test]
 fn a_pinned_section_stands_until_a_drop_is_caught() {

@@ -94,7 +94,10 @@ copy one of them for a new state rather than adding a flag to the app.
 - A change to the lights (desk, pixel mapping, bridges, strobe cap, fog): `cargo dmx-listen --seconds 10 --watch <U.CCC>`
   started before the app (or the bridge's node set to 127.0.0.1) shows what a node receives; with `--quiet` only the
   summary (rate per universe, highest levels, a watched channel's flashes a second and longest time on).
-
+- A change to Autopilot (when it plans, what it lands, Heat / Colour / Light, the strobe on drops):
+  `cargo test -p fraktvlizer autopilot_on_a_script -- --ignored --nocapture` prints a whole set's decisions on a made-up
+  clock, with the music from `FRAKTVLIZER_AUTOPILOT_SCRIPT` (lines `<beat> <section> [caught]`) and
+  `FRAKTVLIZER_AUTOPILOT_MODE=classic` for Classic. Run it before and after and compare the lines.
 - Agent against real Claude: `cargo test -p fraktvlizer claude_operates -- --ignored --nocapture` (slow, uses the user's login).
 - A show the user calls heavy, or a change that may cost frames: `cargo show-perf show.json --seconds 10` (the show as
   saved playing; `--first` plays each layer's first clip, `--size 3840x2160` another output) names the layer and the
