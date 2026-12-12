@@ -14,7 +14,9 @@ pub const TEXTS: &[Text] = &[
     // the catalogue
     ("lfo-search", "Search presets", "Finds presets by name or folder.", &[("⌘F", "Search")]),
     ("lfo-save", "Save as preset", "Keeps this LFO among your presets, in Settings' folder.", &[]),
-    ("lfo-preset-name", "Preset name", "Names the preset. A built-in's name can't be taken.", &[("↵", "Save")]),
+    ("lfo-preset-name", "Preset name", "Names the preset. A built-in's name can't be taken.", &[("↵", "Save"), ("Esc", "Cancel")]),
+    ("lfo-save-confirm", "Save", "Saves this LFO under the name typed, in Your presets.", &[("↵", "Save")]),
+    ("lfo-save-cancel", "Cancel", "Leaves the preset unsaved.", &[("Esc", "Cancel")]),
     ("lfo-preset-folder", "Folder", "Picks the folder the preset is listed in.", &[]),
     // the wave and its values
     ("lfo-shape", "Shape", "Picks the wave the LFO follows.", &[]),

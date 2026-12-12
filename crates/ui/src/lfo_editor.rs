@@ -56,6 +56,8 @@ pub(crate) struct State {
     pub find: bool,
     /// Asked to open while open: the window comes to the front at its next draw.
     pub raise: bool,
+    /// Save as preset's name while it is typed at the catalogue's foot.
+    pub saving: Option<String>,
 }
 
 impl Default for State {
@@ -74,6 +76,7 @@ impl Default for State {
             saved: None,
             find: false,
             raise: false,
+            saving: None,
         }
     }
 }

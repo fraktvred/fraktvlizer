@@ -143,25 +143,27 @@ fn draw_curve_starts_from_the_wave_shown_and_done_leaves_it_playing() {
 }
 
 #[test]
-fn save_as_preset_asks_its_name_in_the_editor_s_own_window() {
+fn save_as_preset_names_it_inline_in_the_catalogue() {
     use egui_kittest::kittest::Queryable;
     let mut harness = editor_harness(1080.0, on_lfo(Some(Lfo { shape: Wave::Pulse, ..Lfo::default() })));
     harness.run_steps(4);
     harness.get_by_label("Save as preset…").click();
-    harness.run_steps(2);
-    // the App answers the ask with a draft (`App::lfo_tend`); the dialog is drawn where the editor is
-    let asks = take_asks(&harness.ctx);
-    let Some(Ask::SaveAs(modulation)) = asks.into_iter().next() else { panic!("Save as preset… asks the App") };
-    presets::set_draft(
-        &harness.ctx,
-        Some(PresetDraft { name: "Mine".into(), folder: "Yours".into(), saving: Some(modulation), renaming: None }),
-    );
+    harness.run_steps(3);
+    assert_eq!(harness.state().0.saving.as_deref(), Some("My LFO"));
+    // a built-in's name can't be saved
+    harness.state_mut().0.saving = Some("Sine".into());
+    harness.run_steps(3);
+    harness.get_by_label("Save").click();
+    harness.run_steps(3);
+    assert!(take_asks(&harness.ctx).is_empty());
+    harness.state_mut().0.saving = Some("Mine".into());
     harness.run_steps(3);
     harness.get_by_label("Save").click();
     harness.run_steps(3);
     let asks = take_asks(&harness.ctx);
     assert!(matches!(asks.as_slice(), [Ask::Store(draft)] if draft.name == "Mine" && draft.saving.is_some()), "{asks:?}");
-    assert!(harness.query_by_label("Save").is_none(), "the dialog closes");
+    assert!(harness.state().0.saving.is_none(), "the row goes back to its button");
+    assert!(harness.query_by_label("Save as preset…").is_some());
 }
 
 #[test]
@@ -204,12 +206,12 @@ fn render_the_lfo_editor() {
     harness.set_size(Vec2::new(1080.0, 620.0));
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-draw.png")).unwrap();
-    // Save as preset's dialog over the editor (lfo-save.png)
-    let saving = harness.state().1.modulation.clone();
-    presets::set_draft(&harness.ctx, Some(PresetDraft { name: "My LFO".into(), folder: "Yours".into(), saving, renaming: None }));
+    // Save as preset's name typed at the catalogue's foot, one of the built-ins' (lfo-save.png)
+    harness.state_mut().1 = Param { value: 0.4, modulation: Some(kick.modulation()) };
+    harness.state_mut().0.saving = Some("Kick pump".into());
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-save.png")).unwrap();
-    presets::set_draft(&harness.ctx, None);
+    harness.state_mut().0.saving = None;
     // the value's row in an inspector, its modulation open on the preset (lfo-row.png)
     let mut row = egui_kittest::Harness::builder().with_size(Vec2::new(300.0, 190.0)).with_step_dt(crate::ui_tests::STEP).build_ui_state(
         |ui, param: &mut Param| {

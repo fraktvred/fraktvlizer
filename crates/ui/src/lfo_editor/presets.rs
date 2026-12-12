@@ -38,6 +38,13 @@ fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     (2..).map(|n| format!("{name} {n}")).find(|candidate| !taken(candidate)).unwrap_or_else(|| name.to_string())
 }
 
+/// Save as preset's first name for `modulation`: the preset it came from, else "My LFO", made free with a number.
+pub(super) fn name_to_save(modulation: &Modulation, presets: &[Preset]) -> String {
+    let taken = |name: &str| presets.iter().chain(built_in()).any(|preset| preset.name == name);
+    let base = preset_of(modulation, presets).map(|(preset, _)| preset.name).unwrap_or_else(|| "My LFO".into());
+    if taken(&base) { free_name(&base, taken) } else { base }
+}
+
 impl App {
     fn lfo_name_taken(&self, name: &str) -> bool {
         self.lfo_presets.iter().chain(built_in()).any(|preset| preset.name == name)
@@ -70,8 +77,7 @@ impl App {
         for asked in take_asks(ctx) {
             match asked {
                 Ask::SaveAs(modulation) => {
-                    let base = preset_of(&modulation, &self.lfo_presets).map(|(preset, _)| preset.name).unwrap_or_else(|| "My LFO".into());
-                    let name = if self.lfo_name_taken(&base) { free_name(&base, |n| self.lfo_name_taken(n)) } else { base };
+                    let name = name_to_save(&modulation, &self.lfo_presets);
                     set_draft(ctx, Some(PresetDraft { name, folder: YOURS.into(), saving: Some(modulation), renaming: None }));
                 }
                 Ask::Rename(name) => {

@@ -336,7 +336,16 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
     crate::widgets::search_field(ui, &mut state.search, search_id, "Search presets", "⌘F", Vec2::new(ui.available_width(), ROW))
         .hint(ui, "lfo-search");
     ui.add_space(6.0);
-    let foot = 30.0;
+    // Save as preset: a button, or while a name is typed its field, a note when the name can't be or replaces, and
+    // Cancel / Save
+    let problem = state.saving.as_deref().and_then(|name| name_problem(name.trim(), &shared.presets));
+    // what the foot lays out under the list, the spacing after each item counted
+    let gap = ui.spacing().item_spacing.y;
+    let foot = match (&state.saving, &problem) {
+        (None, _) => 30.0,
+        (Some(_), None) => 4.0 + 2.0 * ROW + 6.0 + 3.0 * gap,
+        (Some(_), Some(_)) => 4.0 + 2.0 * ROW + 6.0 + NOTE_LINES + 4.0 * gap,
+    };
     let list_height = (ui.available_height() - foot).max(40.0);
     let mut pointed = None;
     let mut picked = None;
@@ -387,10 +396,68 @@ fn catalogue(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
         *lfo = lfo_of(m);
     }
     ui.add_space(4.0);
-    if Button::new("Save as preset…").width(ui.available_width()).show(ui).hint(ui, "lfo-save").clicked() {
-        let mut saving = m.clone();
-        saving.lfo = Some(Box::new(lfo.clone()));
-        ask(ui.ctx(), Ask::SaveAs(saving));
+    let mut saving = m.clone();
+    saving.lfo = Some(Box::new(lfo.clone()));
+    let Some(name) = &mut state.saving else {
+        if Button::new("Save as preset…").width(ui.available_width()).show(ui).hint(ui, "lfo-save").clicked() {
+            state.saving = Some(super::presets::name_to_save(&saving, &shared.presets));
+        }
+        return;
+    };
+    let width = ui.available_width();
+    // `widgets::draft_field`'s focus, with the field's Info text
+    let field = crate::widgets::field(ui, name, "Preset name", width).hint(ui, "lfo-preset-name");
+    if !field.has_focus() && !field.lost_focus() {
+        field.request_focus();
+    }
+    let ended = field.lost_focus();
+    ui.add_space(6.0);
+    let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
+    let mut save = ended && enter;
+    let mut cancel = ended && escape;
+    if let Some((words, _)) = &problem {
+        let galley = ui.painter().layout(words.clone(), body(TYPE_NOTE), ORANGE, width);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, NOTE_LINES), egui::Sense::hover());
+        ui.painter().galley(rect.min, galley, ORANGE);
+    }
+    let refused = name.trim().is_empty() || matches!(problem, Some((_, Problem::BuiltIn)));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let each = (width - 4.0) / 2.0;
+        cancel |= Button::new("Cancel").quiet().width(each).show(ui).hint(ui, "lfo-save-cancel").clicked();
+        let answer = if matches!(problem, Some((_, Problem::Yours))) {
+            Button::new("Replace").danger()
+        } else {
+            Button::new("Save").default().key("↵")
+        };
+        save |= answer.enabled(!refused).width(each).show(ui).hint(ui, "lfo-save-confirm").clicked();
+    });
+    if save && !refused {
+        let draft = PresetDraft { name: name.trim().to_string(), folder: engine::lfo::YOURS.into(), saving: Some(saving), renaming: None };
+        ask(ui.ctx(), Ask::Store(draft));
+        state.saving = None;
+    } else if cancel {
+        state.saving = None;
+    }
+}
+
+/// Room for the inline save's note: two lines of `TYPE_NOTE`.
+const NOTE_LINES: f32 = 32.0;
+
+/// Why a name typed for Save as preset is a problem: one of yours has it (Replace), or a built-in does (refused).
+#[derive(Clone, Copy, PartialEq)]
+enum Problem {
+    Yours,
+    BuiltIn,
+}
+
+fn name_problem(name: &str, presets: &[Preset]) -> Option<(String, Problem)> {
+    if built_in().iter().any(|preset| preset.name == name) {
+        Some((format!("{name} is a built-in preset: pick another name."), Problem::BuiltIn))
+    } else if presets.iter().any(|preset| preset.name == name) {
+        Some((format!("You have a preset named {name}: Replace takes its place."), Problem::Yours))
+    } else {
+        None
     }
 }
 
