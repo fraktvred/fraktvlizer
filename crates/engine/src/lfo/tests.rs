@@ -122,6 +122,45 @@ fn an_lfo_takes_over_from_the_shape() {
 }
 
 #[test]
+fn kick_and_gate_starts_run_from_their_ages() {
+    // a 4-beat saw at 120 BPM: half a cycle a second
+    let kick = Lfo { shape: Wave::Saw, start: Start::Kick, ..Lfo::default() };
+    let at = |lfo: &Lfo, signals: Signals| lfo.cycles(&signals, 4.0);
+    let base = Signals { beat: 6.0, seconds: 3.0, bpm: 120.0, ..Signals::default() };
+    // no kick heard yet: as Free, on the beat count
+    assert!(near(at(&kick, base), 1.5));
+    // a kick a second ago: half a cycle in, whatever the beat count says
+    assert!(near(at(&kick, Signals { kick_ago: 1.0, ..base }), 0.5));
+    assert!(near(at(&kick, Signals { kick_ago: 0.0, ..base }), 0.0));
+
+    let gate = Lfo { start: Start::Gate(2), ..kick.clone() };
+    // never pressed: at the start
+    assert_eq!(at(&gate, base), 0.0);
+    let mut held = base;
+    held.gates[1] = (2.0, true, NEVER);
+    assert!(near(at(&gate, held), 1.0));
+    // let go after 1.5 s, half a second ago: stands where it was let go
+    let mut released = base;
+    released.gates[1] = (2.0, false, 0.5);
+    assert!(near(at(&gate, released), 0.75));
+    // another gate's press moves nothing
+    let mut other = base;
+    other.gates[0] = (2.0, true, NEVER);
+    assert_eq!(at(&gate, other), 0.0);
+
+    // in hertz the ages count on the clock
+    let hz = Lfo { rate: Rate::Hz(2.0), ..kick.clone() };
+    assert!(near(at(&hz, Signals { kick_ago: 0.25, ..base }), 0.5));
+    // Launch runs as Free until the clip's age is in the signals
+    let launch = Lfo { start: Start::Launch, ..kick.clone() };
+    assert!(near(at(&launch, base), 1.5));
+    // a file's gate past the last one, or a NaN age, never gives NaN
+    let far = Lfo { start: Start::Gate(99), ..kick.clone() };
+    assert_eq!(at(&far, base), 0.0);
+    assert!(at(&kick, Signals { kick_ago: f32::NAN, bpm: f32::NAN, ..base }).is_finite());
+}
+
+#[test]
 fn drawn_segments() {
     let p = |x, y, after, bend, slope| Point { x, y, slope, after, bend };
     let draw = |points: Vec<Point>| Lfo { shape: Wave::Draw, points, ..Lfo::default() };

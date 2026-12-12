@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::show::{random_at, saturating};
-use crate::{GATES, Shape, Signals};
+use crate::{GATES, NEVER, NEVER_GATE, Shape, Signals};
 
 #[cfg(test)]
 mod tests;
@@ -221,11 +221,39 @@ impl Lfo {
         }
     }
 
-    /// Cycles run this frame: from the downbeat on the beat, from the clock's start in hertz.
-    pub fn cycles(&self, signals: &Signals, beats: f32) -> f32 {
+    /// Cycles a second at this tempo (or on the clock in hertz).
+    fn per_second(&self, signals: &Signals, beats: f32) -> f32 {
         match self.hz() {
+            None => finite(signals.bpm, 120.0).max(1.0) / 60.0 / self.period(beats),
+            Some(hz) => hz,
+        }
+    }
+
+    /// Cycles run this frame. Free: from the downbeat on the beat, from the clock's start in hertz. Kick: from
+    /// the last kick, and as Free until the first is heard (no audio input). Gate n: from its press while held,
+    /// standing where it was let go once released, and at the start before the first press. Launch runs as
+    /// Free: the clip's age since its launch is not in `Signals` yet (`shortcut: one set of signals a frame,
+    /// add a per-clip age when Launch is wanted`), so the UI does not offer it. All ages, so it stays stateless.
+    pub fn cycles(&self, signals: &Signals, beats: f32) -> f32 {
+        let free = || match self.hz() {
             None => signals.beat / self.period(beats),
             Some(hz) => signals.seconds * hz,
+        };
+        let since = |age: f32| age.max(0.0) * self.per_second(signals, beats);
+        match self.start {
+            Start::Free | Start::Launch => free(),
+            Start::Kick if signals.kick_ago.is_finite() && signals.kick_ago < NEVER * 0.5 => since(signals.kick_ago),
+            Start::Kick => free(),
+            Start::Gate(n) => {
+                let (on, held, off) = signals.gates.get((n as usize).wrapping_sub(1)).copied().unwrap_or(NEVER_GATE);
+                if !on.is_finite() || on >= NEVER * 0.5 {
+                    0.0
+                } else if held {
+                    since(on)
+                } else {
+                    since(on - off.max(0.0))
+                }
+            }
         }
     }
 
