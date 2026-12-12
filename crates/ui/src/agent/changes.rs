@@ -199,6 +199,47 @@ pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Sna
     (merged, lost)
 }
 
+/// An LFO's own wave is not in the Agent's schema (`Modulation::lfo`), so an answer's show never carries one:
+/// each value of `new` moved by the same source and shape as the value in the same place of `old` gets its
+/// wave back, wherever a value sits (clips, effects, colours, 3D sources, patches), matched on the JSON so no
+/// list of places can miss one. shortcut: places are matched by position, so an LFO on a value the answer
+/// moved stays where it was (dropped, unless that place's value has the same source and shape).
+pub(super) fn keep_lfos(new: &mut Show, old: &Show) {
+    fn carry(new: &mut serde_json::Value, old: &serde_json::Value) -> bool {
+        use serde_json::Value;
+        match (new, old) {
+            (Value::Object(new), Value::Object(old)) => {
+                let mut carried = false;
+                if let Some(lfo) = old.get("lfo")
+                    && !new.contains_key("lfo")
+                    && new.contains_key("source")
+                    && new.get("source") == old.get("source")
+                    && new.get("shape") == old.get("shape")
+                {
+                    new.insert("lfo".into(), lfo.clone());
+                    carried = true;
+                }
+                for (key, value) in new.iter_mut() {
+                    if let Some(was) = old.get(key) {
+                        carried |= carry(value, was);
+                    }
+                }
+                carried
+            }
+            (Value::Array(new), Value::Array(old)) => new.iter_mut().zip(old).fold(false, |carried, (a, b)| carry(a, b) | carried),
+            _ => false,
+        }
+    }
+    let (Ok(mut json), Ok(was)) = (serde_json::to_value(&*new), serde_json::to_value(old)) else { return };
+    if carry(&mut json, &was)
+        && let Ok(kept) = serde_json::from_value::<Show>(json)
+    {
+        // what plays is no show data, so the JSON lost it: it comes back from the answer as it was
+        let kept = kept.with_live_from(new);
+        *new = kept;
+    }
+}
+
 /// Put a reply into the app. Returns the line for the chat: what the agent said, then anything
 /// that could not be applied, so the agent reads it with the next request and can put it right.
 pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Vec<Mapping>, tempo: &mut Tempo) -> String {
@@ -222,6 +263,7 @@ pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Ve
                     lines.push(format!("The patch on {layer}, column {}, does not compile: {e}", column + 1));
                 }
             }
+            keep_lfos(&mut new, show);
             *show = new;
         }
     }

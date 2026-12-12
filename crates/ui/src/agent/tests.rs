@@ -47,6 +47,33 @@ fn an_answer_with_a_setup_keeps_the_lights() {
     assert_eq!((setup.screens[0].slices[0].name.as_str(), &setup.rig), ("Left", &rig));
 }
 
+/// An LFO's own wave is not in the Agent's schema: an answer's show keeps it on every value still moved by the
+/// same source and shape, and drops it where the Agent changed the source.
+#[test]
+fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
+    let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
+    let kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap().modulation();
+    let (layer, column) = show
+        .layers
+        .iter()
+        .enumerate()
+        .find_map(|(l, layer)| layer.clips.iter().position(|c| c.as_ref().is_some_and(|c| c.params.len() > 1)).map(|c| (l, c)))
+        .unwrap();
+    let clip = show.layers[layer].clips[column].as_mut().unwrap();
+    clip.params[0].modulation = Some(kick.clone());
+    clip.params[1].modulation = Some(kick.clone());
+    // the answer as the schema lets the Agent write it: no own waves, and one value moved by the bass now
+    let mut answer = show.clone();
+    let clip = answer.layers[layer].clips[column].as_mut().unwrap();
+    clip.params[0].modulation.as_mut().unwrap().lfo = None;
+    clip.params[1].modulation = Some(engine::Modulation { source: engine::Source::Bass, lfo: None, ..kick.clone() });
+    let reply = format!("{{\"show\": {}}}", serde_json::to_string(&answer).unwrap());
+    apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
+    let clip = show.layers[layer].clips[column].as_ref().unwrap();
+    assert_eq!(clip.params[0].modulation.as_ref(), Some(&kick));
+    assert_eq!(clip.params[1].modulation.as_ref().unwrap().lfo, None);
+}
+
 /// A display's name is kept by a new setup from the Agent while the screen stays on its display, and
 /// dropped when the Agent moves it (an old name would pull it back).
 #[test]
