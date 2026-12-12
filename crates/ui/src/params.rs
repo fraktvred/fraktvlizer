@@ -76,7 +76,9 @@ pub fn set_source(param: &mut Param, source: Option<Source>) {
         (None, modulation) => *modulation = None,
         (Some(source), Some(modulation)) if !same_kind(Some(source), Some(modulation.source)) => modulation.source = source,
         (Some(_), Some(_)) => {}
-        (Some(source), None) => param.modulation = Some(Modulation { source, amount: 0.5, shape: Shape::Sine, beats: 1.0, gate: 0.0 }),
+        (Some(source), None) => {
+            param.modulation = Some(Modulation { source, amount: 0.5, shape: Shape::Sine, beats: 1.0, gate: 0.0, lfo: None })
+        }
     }
 }
 
@@ -486,7 +488,7 @@ mod tests {
         assert_eq!(describe(param.modulation.as_ref().unwrap()), "Moved by the bass band, amount -0.25.");
         set_source(&mut param, None);
         assert_eq!(param.modulation, None);
-        let lfo = Modulation { source: Source::Lfo, amount: 0.6, shape: Shape::Sine, beats: 4.0, gate: 0.0 };
+        let lfo = Modulation { source: Source::Lfo, amount: 0.6, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None };
         assert_eq!(describe(&lfo), "Moved by an LFO, sine, every 4 beats, amount +0.60.");
         assert_eq!((rate_label(0.25), rate_label(1.0)), ("1/4 beat".to_string(), "1 beat".to_string()));
     }

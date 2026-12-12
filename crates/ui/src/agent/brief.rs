@@ -49,8 +49,10 @@ pub(super) fn brief() -> String {
             format!("{name} [{}]: {look}", params.join(", "))
         })
         .collect();
-    let modulated =
-        Param { value: 0.3, modulation: Some(Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0 }) };
+    let modulated = Param {
+        value: 0.3,
+        modulation: Some(Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None }),
+    };
     let (clip, patch) = (finished_clip(), finished_patch());
     let sources = [
         Input::Cc { channel: 1, number: 20 },
@@ -186,7 +188,8 @@ MAPPINGS. Which input drives which control, by position in the show. One example
 /// table moves the brief's examples with it, and a renamed parameter fails the brief's test.
 fn tune(params: &mut [Param], table: &[(&str, f32)], name: &str, value: f32, modulation: Option<Swing>) {
     let at = table.iter().position(|(param, _)| *param == name).unwrap_or_else(|| panic!("no parameter {name}"));
-    let modulation = modulation.map(|(source, amount, beats)| Modulation { source, amount, shape: Shape::Sine, beats, gate: 0.0 });
+    let modulation =
+        modulation.map(|(source, amount, beats)| Modulation { source, amount, shape: Shape::Sine, beats, gate: 0.0, lfo: None });
     params[at] = Param { value, modulation };
 }
 

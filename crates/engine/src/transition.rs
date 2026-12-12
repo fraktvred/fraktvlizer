@@ -525,7 +525,7 @@ mod tests {
         let (was, now) = (to.params[0].value, if to.params[0].value < 0.5 { 1.0 } else { 0.0 });
         to.params[0].value = now;
         to.params[1].modulation =
-            Some(Modulation { source: crate::Source::Kick, amount: 0.8, shape: crate::Shape::Decay, beats: 1.0, gate: 0.0 });
+            Some(Modulation { source: crate::Source::Kick, amount: 0.8, shape: crate::Shape::Decay, beats: 1.0, gate: 0.0, lfo: None });
         // `from` stores no values: they are the defaults
         assert_eq!(morph(&from, &to, 0.0).unwrap().params[0].value, was);
         let half = morph(&from, &to, 0.5).unwrap();

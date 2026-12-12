@@ -7,7 +7,7 @@ use super::*;
 fn a_gate_lets_only_loud_sound_through() {
     let param = |gate| Param {
         value: 0.0,
-        modulation: Some(Modulation { source: Source::Bass, amount: 1.0, shape: Shape::Sine, beats: 1.0, gate }),
+        modulation: Some(Modulation { source: Source::Bass, amount: 1.0, shape: Shape::Sine, beats: 1.0, gate, lfo: None }),
     };
     let at = |gate, bass| param(gate).at(&Signals::with_bands(0.0, 0.0, [bass, 0.0, 0.0]));
     assert_eq!((at(0.0, 0.4), at(0.5, 0.4), at(0.5, 1.0)), (0.4, 0.0, 1.0));
@@ -17,8 +17,10 @@ fn a_gate_lets_only_loud_sound_through() {
 #[test]
 fn random_holds_a_value_per_step_and_glides_on_sine() {
     let random = |shape, beat| {
-        let param =
-            Param { value: 0.0, modulation: Some(Modulation { source: Source::Random, amount: 1.0, shape, beats: 4.0, gate: 0.0 }) };
+        let param = Param {
+            value: 0.0,
+            modulation: Some(Modulation { source: Source::Random, amount: 1.0, shape, beats: 4.0, gate: 0.0, lfo: None }),
+        };
         param.at(&Signals { beat, ..Signals::default() })
     };
     // held for the whole step, a new value on the next
@@ -63,7 +65,7 @@ fn an_envelope_rises_holds_and_lets_go() {
     // through a parameter: nothing at all before a trigger, so pictures and tests don't fire it
     let param = Param {
         value: 0.2,
-        modulation: Some(Modulation { source: Source::Envelope(kick), amount: 0.5, shape: Shape::Sine, beats: 1.0, gate: 0.0 }),
+        modulation: Some(Modulation { source: Source::Envelope(kick), amount: 0.5, shape: Shape::Sine, beats: 1.0, gate: 0.0, lfo: None }),
     };
     assert_eq!(param.at(&Signals::default()), 0.2);
     assert!(near(param.at(&Signals { kick_ago: 0.1, ..Signals::default() }), 0.7));

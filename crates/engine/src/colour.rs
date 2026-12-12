@@ -136,7 +136,7 @@ mod tests {
     fn hue_wraps_round_and_a_grey_keeps_its_hue() {
         let mut colour = Colour::from([1.0, 0.0, 0.0]);
         colour.hue.value = 0.9;
-        colour.hue.modulation = Some(Modulation { source: Source::Lfo, amount: 0.2, shape: Shape::Saw, beats: 1.0, gate: 0.0 });
+        colour.hue.modulation = Some(Modulation { source: Source::Lfo, amount: 0.2, shape: Shape::Saw, beats: 1.0, gate: 0.0, lfo: None });
         let signals = Signals { beat: 0.5, ..Signals::default() };
         // 0.9 + 0.2 × the saw at half = 1.0, round to red, not clamped at the pink of 1.0 either way
         let [r, g, b] = colour.at(&signals);

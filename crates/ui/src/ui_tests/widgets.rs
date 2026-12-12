@@ -276,8 +276,14 @@ fn a_node_parameter_opens_its_modulation_under_the_value_not_beside_it() {
 #[test]
 fn an_envelope_shows_its_start_and_stages_and_a_gate_keeps_its_times() {
     let envelope = engine::Envelope { attack: 40, ..Default::default() };
-    let modulation =
-        engine::Modulation { source: engine::Source::Envelope(envelope), amount: 0.5, shape: engine::Shape::Sine, beats: 1.0, gate: 0.0 };
+    let modulation = engine::Modulation {
+        source: engine::Source::Envelope(envelope),
+        amount: 0.5,
+        shape: engine::Shape::Sine,
+        beats: 1.0,
+        gate: 0.0,
+        lfo: None,
+    };
     let param = engine::Param { value: 0.2, modulation: Some(modulation) };
     let mut harness = Harness::builder()
         .with_size(Vec2::new(300.0, 160.0))
@@ -513,8 +519,14 @@ fn the_colour_picker_modulates_a_channel_and_remembers_the_colour_it_closed_on()
 fn render_the_colour_picker() {
     let Ok(file) = std::env::var("FRAKTVLIZER_SHOT") else { return };
     let mut colour = engine::Colour::from([0.565, 0.271, 0.98]);
-    colour.hue.modulation =
-        Some(engine::Modulation { source: engine::Source::Lfo, amount: 0.25, shape: engine::Shape::Sine, beats: 1.0, gate: 0.0 });
+    colour.hue.modulation = Some(engine::Modulation {
+        source: engine::Source::Lfo,
+        amount: 0.25,
+        shape: engine::Shape::Sine,
+        beats: 1.0,
+        gate: 0.0,
+        lfo: None,
+    });
     let mut harness = Harness::builder().with_size(Vec2::new(360.0, 440.0)).with_pixels_per_point(2.0).with_step_dt(STEP).build_ui_state(
         |ui, colour: &mut engine::Colour| {
             let swatch = Rect::from_min_size(Pos2::new(62.0, 32.0), Vec2::new(40.0, 22.0));

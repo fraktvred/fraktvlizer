@@ -92,8 +92,14 @@ fn serve_the_page_for_a_minute() {
         clip.effects.extend(["Bloom", "Mirror", "Colourise"].into_iter().filter_map(engine::Effect::new));
         clip.colours.push(engine::Colour::from([0.48, 0.24, 1.0]));
         if let Some(param) = clip.params.get_mut(1) {
-            param.modulation =
-                Some(engine::Modulation { source: engine::Source::Lfo, amount: 0.3, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0 });
+            param.modulation = Some(engine::Modulation {
+                source: engine::Source::Lfo,
+                amount: 0.3,
+                shape: engine::Shape::Sine,
+                beats: 4.0,
+                gate: 0.0,
+                lfo: None,
+            });
         }
     }
     let place = std::env::var("FRAKTVLIZER_PHONE").unwrap_or_default();

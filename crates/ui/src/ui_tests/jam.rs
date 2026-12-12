@@ -221,6 +221,7 @@ fn a_favourite_is_dragged_onto_a_slot_whole_previews_on_hover_and_is_renamed_and
             shape: engine::Shape::Decay,
             beats: 1.0,
             gate: 0.0,
+            lfo: None,
         }),
     };
     look.colours = vec![[1.0, 0.2, 0.1].into(); 4];

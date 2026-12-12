@@ -321,7 +321,7 @@ fn a_vibe_steers_what_its_tile_changes() {
     kicking.params = def.params.iter().map(|(_, default)| Param::new(*default)).collect();
     let at = (0..def.params.len()).find(|index| !clips::aims(def.name, def.params[*index].0)).unwrap();
     kicking.params[at].modulation =
-        Some(Modulation { source: Source::Kick, amount: 0.5, shape: engine::Shape::Decay, beats: 1.0, gate: 0.0 });
+        Some(Modulation { source: Source::Kick, amount: 0.5, shape: engine::Shape::Decay, beats: 1.0, gate: 0.0, lfo: None });
     let mut rng = Rng(7);
     let said = change(
         &mut kicking,
@@ -652,8 +652,8 @@ fn no_jam_look_strobes() {
 /// Picks of one vibe after another stop at the vibe's range instead of running on.
 #[test]
 fn a_vibe_paces_towards_its_range_and_stops() {
-    let lfo = |beats: f32| Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats, gate: 0.0 };
-    let kick = Modulation { source: Source::Kick, amount: 0.9, shape: engine::Shape::Decay, beats: 1.0, gate: 0.0 };
+    let lfo = |beats: f32| Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats, gate: 0.0, lfo: None };
+    let kick = Modulation { source: Source::Kick, amount: 0.9, shape: engine::Shape::Decay, beats: 1.0, gate: 0.0, lfo: None };
     let mut clip = live();
     pad(&mut clip, generator(&live()).unwrap());
     (clip.params[0].modulation, clip.params[2].modulation, clip.params[3].modulation) = (Some(lfo(32.0)), Some(lfo(1.0)), Some(kick));
@@ -1056,7 +1056,7 @@ fn a_value_that_jumps_from_step_to_step_is_never_set_moving() {
     for base in ["Helix dive", "Synapse", "Brian's Brain", "Mandelbrot dive"] {
         let mut look = Clip::new(base);
         look.params[0].modulation =
-            Some(Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0 });
+            Some(Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0, lfo: None });
         for seed in 0..40 {
             for tile in variants(&look, seed, [0.2, 0.9][seed as usize % 2], 0.0, 0.0, [false; 4], None) {
                 assert_eq!(moving_jumps(&tile.clip), None, "{base}, seed {seed}: {}", tile.label);

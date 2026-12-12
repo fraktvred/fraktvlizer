@@ -1242,7 +1242,7 @@ fn every_crazy_shape_draws_and_shape_reshapes_it() {
     // a Shape swept by an LFO: built step by step, never a blank frame once drawn
     let mut ball = engine::Object::crazy("Spike ball");
     if let engine::Body::Crazy { shape, .. } = &mut ball.body {
-        shape.modulation = Some(Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Sine, beats: 4.0, gate: 0.0 });
+        shape.modulation = Some(Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None });
     }
     draw_built(&mut engine, ball.clone(), "crazy-modulated");
     let layer = Layer { clips: vec![Some(Clip::of_object(&ball))], playing: Some(0), ..Layer::new("3D", 1) };

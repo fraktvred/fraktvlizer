@@ -23,7 +23,7 @@ fn patches_compile_wire_and_keep_playing_through_a_broken_edit() {
     near(centre(&mut e, vec![patched(&patch)]), 128);
     // parameters follow modulators, each node its own
     patch.nodes[3].ports[0].param.modulation =
-        Some(Modulation { source: Source::Bass, amount: 1.0, shape: Shape::Sine, beats: 1.0, gate: 0.0 });
+        Some(Modulation { source: Source::Bass, amount: 1.0, shape: Shape::Sine, beats: 1.0, gate: 0.0, lfo: None });
     near(centre_of(&mut e, &show(vec![patched(&patch)]), &Signals { bands: [0.25, 0.0, 0.0], ..Signals::default() }), 191);
 
     // two shader nodes with the same helper and parameter names do not clash
@@ -118,8 +118,10 @@ fn a_patch_blends_between_its_snapshots() {
     patch.snapshots.as_mut().unwrap().blend.param.value = 0.25;
     near(centre(&mut e, vec![patched(&patch)]), 64);
     // an LFO on the blend: a saw at beat 0.5 of 1 is half way
-    patch.snapshots.as_mut().unwrap().blend.param =
-        Param { value: 0.0, modulation: Some(Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Saw, beats: 1.0, gate: 0.0 }) };
+    patch.snapshots.as_mut().unwrap().blend.param = Param {
+        value: 0.0,
+        modulation: Some(Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Saw, beats: 1.0, gate: 0.0, lfo: None }),
+    };
     near(centre_of(&mut e, &show(vec![patched(&patch)]), &Signals { beat: 0.5, ..Signals::default() }), 128);
     // go_to writes the look into the nodes, so the editor shows it
     patch.go_to(1.0);

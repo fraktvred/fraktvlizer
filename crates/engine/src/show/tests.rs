@@ -459,7 +459,8 @@ fn mend_leaves_no_fraction_of_a_show_as_nan() {
     let clip = show.layers[2].clips[0].as_mut().unwrap();
     (clip.transport.speed, clip.transport.cues[1]) = (0.5, Some(0.25));
     clip.effects.push(Effect::new("Hue").unwrap());
-    clip.params[0].modulation = Some(Modulation { source: Source::Bass, amount: 0.5, shape: Shape::Sine, beats: 1.5, gate: 0.25 });
+    clip.params[0].modulation =
+        Some(Modulation { source: Source::Bass, amount: 0.5, shape: Shape::Sine, beats: 1.5, gate: 0.25, lfo: None });
     let before = serde_json::to_value(&show).unwrap();
     let mut poisoned = Show::deserialize(Poisoned(before.clone())).unwrap();
     let mut found = Vec::new();

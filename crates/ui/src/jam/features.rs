@@ -228,8 +228,9 @@ mod tests {
         let before = chained();
         let mut after = before.clone();
         after.effects[1].params[0].modulation =
-            Some(Modulation { source: Source::Lfo, amount: 0.3, shape: Shape::Sine, beats: 16.0, gate: 0.0 });
-        after.params[0].modulation = Some(Modulation { source: Source::Kick, amount: 0.5, shape: Shape::Decay, beats: 1.0, gate: 0.0 });
+            Some(Modulation { source: Source::Lfo, amount: 0.3, shape: Shape::Sine, beats: 16.0, gate: 0.0, lfo: None });
+        after.params[0].modulation =
+            Some(Modulation { source: Source::Kick, amount: 0.5, shape: Shape::Decay, beats: 1.0, gate: 0.0, lfo: None });
         let found = features(&before, &after, Some(Kind::Motion), None, 0.5);
         let first = |of: &'static [(&'static str, f32)]| of[0].0;
         let tunnel = first(GENERATORS.iter().find(|def| def.name == "Tunnel").unwrap().params);

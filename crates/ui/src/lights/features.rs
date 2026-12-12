@@ -455,8 +455,14 @@ pub(super) fn set_driver(fixture: &mut Fixture, feature: &Feature, word: &str, h
         "Picture" if from_picture(feature) => None,
         "Picture" | "Fixed" => Some(Driver::Fixed(rest)),
         _ => {
-            let modulation =
-                engine::Modulation { source: engine::Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats: 16.0, gate: 0.0 };
+            let modulation = engine::Modulation {
+                source: engine::Source::Lfo,
+                amount: 0.5,
+                shape: engine::Shape::Sine,
+                beats: 16.0,
+                gate: 0.0,
+                lfo: None,
+            };
             Some(Driver::Modulator(engine::Param { value: (rest - 0.25).max(0.0), modulation: Some(modulation) }))
         }
     };

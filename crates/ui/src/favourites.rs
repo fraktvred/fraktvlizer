@@ -512,7 +512,8 @@ pub(crate) mod tests {
         close.params[0].value += 0.05;
         let mut far = clip.clone();
         far.params.iter_mut().for_each(|param| param.value = 1.0 - param.value);
-        let kick = engine::Modulation { source: engine::Source::Kick, amount: 0.5, shape: engine::Shape::Sine, beats: 1.0, gate: 0.0 };
+        let kick =
+            engine::Modulation { source: engine::Source::Kick, amount: 0.5, shape: engine::Shape::Sine, beats: 1.0, gate: 0.0, lfo: None };
         far.params[0].modulation = Some(kick);
         let mut of = Vec::new();
         for look in [&clip, &close, &far, &Clip::new("Tunnel")] {

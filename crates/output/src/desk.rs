@@ -71,6 +71,8 @@ pub struct Preset {
 }
 
 /// What a preset stores.
+// a rig holds a handful of presets, each made once: the Colour variant's size does not matter
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Look {
     /// One colour, mixed per light from its emitters; a colour wheel takes the slot nearest it.

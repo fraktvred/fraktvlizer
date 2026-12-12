@@ -487,8 +487,14 @@ mod tests {
         let mut rng = crate::graph::Rng(7);
         let mut clip = Clip::new("Tunnel frames"); // ten parameters
         clip.params.truncate(2);
-        clip.params[1].modulation =
-            Some(engine::Modulation { source: engine::Source::Bass, amount: 0.5, shape: engine::Shape::Sine, beats: 1.0, gate: 0.0 });
+        clip.params[1].modulation = Some(engine::Modulation {
+            source: engine::Source::Bass,
+            amount: 0.5,
+            shape: engine::Shape::Sine,
+            beats: 1.0,
+            gate: 0.0,
+            lfo: None,
+        });
         let before = clip.params[1].value;
         // parameter 2 is mapped, 1 modulated, the last four aim or open the tunnel: four of ten change
         assert_eq!(dice(&mut clip, &[2], &mut rng, false), Some(4));

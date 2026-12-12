@@ -753,7 +753,7 @@ pub(crate) fn motion_step(
         Source::Hats => 0.2,
         _ => 0.0,
     };
-    param_mut(clip, all[at].0).modulation = Some(Modulation { source, amount, shape, beats, gate });
+    param_mut(clip, all[at].0).modulation = Some(Modulation { source, amount, shape, beats, gate, lfo: None });
     Some(format!("{} → {}", source_name(source), shown(at)))
 }
 
@@ -898,7 +898,7 @@ pub(crate) fn tunnel(clip: &mut Clip, base: &Clip, vibe: Vibe) {
         }
         if effect.params[roll].modulation.is_none() {
             effect.params[roll].modulation =
-                Some(Modulation { source: Source::Lfo, amount: 1.0, shape: engine::Shape::Saw, beats: turn, gate: 0.0 });
+                Some(Modulation { source: Source::Lfo, amount: 1.0, shape: engine::Shape::Saw, beats: turn, gate: 0.0, lfo: None });
         }
     }
 }

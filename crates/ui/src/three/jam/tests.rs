@@ -27,7 +27,7 @@ fn with_body(body: Body) -> Object {
 fn rounds(each: impl Fn(&Object, &[Variant], f32, [bool; 4])) {
     let mut modulated = knot();
     modulated.children[1].params[0].modulation =
-        Some(engine::Modulation { source: engine::Source::Lfo, amount: 0.3, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0 });
+        Some(engine::Modulation { source: engine::Source::Lfo, amount: 0.3, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0, lfo: None });
     modulated.children[3].enabled = false;
     // Neon rim coloured: a swapped Light must carry it
     modulated.children[4].params[2].value = 0.6;

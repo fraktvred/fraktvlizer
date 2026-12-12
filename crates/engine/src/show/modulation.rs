@@ -32,6 +32,16 @@ pub struct Modulation {
     /// it the rest of the range is spread over 0..1, so a high gate turns a band into clean hits.
     #[serde(default)]
     pub gate: f32,
+    /// The LFO editor's wave, in place of `shape` for the LFO source. None plays `shape` exactly as
+    /// before the editor, so older files (and Jam, which writes None) play as they always did; an
+    /// older app leaves the field out and plays `shape`. Kept, like the rest, under other sources.
+    /// Not in the Agent's schema, which is at its limit (with it, 32 723 of 31 000 characters; without Draw's
+    /// points and the preset name still 32 159): the Agent reads it in the state and the brief says it in words,
+    /// but its answers are not checked against it (the schema allows fields it doesn't list), and `mend` puts
+    /// what it writes into range. Boxed, so the values that have none (nearly all) stay small.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub lfo: Option<Box<crate::Lfo>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -75,7 +85,7 @@ pub struct Envelope {
 
 /// A whole number from any JSON number, held to `u32`'s range, so a hand-edited `-1` or `1e12`
 /// loads (and `mend` brings it into range) instead of making the show unloadable.
-fn saturating<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+pub(crate) fn saturating<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
     let number = f64::deserialize(from)?;
     Ok(if number.is_nan() { 0 } else { number.clamp(0.0, u32::MAX as f64).round() as u32 })
 }
@@ -204,6 +214,9 @@ impl Param {
             if let Source::Envelope(envelope) = &mut modulation.source {
                 envelope.mend();
             }
+            if let Some(lfo) = &mut modulation.lfo {
+                lfo.mend();
+            }
         }
     }
 
@@ -215,6 +228,9 @@ impl Param {
     /// How far the modulation moves the value this frame, before clamping (a colour's Hue wraps it instead).
     pub fn moved(&self, signals: &Signals) -> f32 {
         self.modulation.as_ref().map_or(0.0, |m| {
+            if let (Source::Lfo, Some(lfo)) = (m.source, &m.lfo) {
+                return lfo.moved(signals, m.beats, m.amount);
+            }
             // a NaN gate from a hand-written file reads as no gate
             let gate = if m.gate.is_nan() { 0.0 } else { m.gate.clamp(0.0, 0.95) };
             let gated = |level: f32| ((level - gate) / (1.0 - gate)).max(0.0);
@@ -250,7 +266,7 @@ pub fn fix_random_seed(seed: u64) -> bool {
     SEED.set(seed).is_ok()
 }
 
-fn random_at(steps: f32, glide: bool, salt: u64) -> f32 {
+pub(crate) fn random_at(steps: f32, glide: bool, salt: u64) -> f32 {
     let seed =
         *SEED.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos() as u64));
     let step = steps.floor();

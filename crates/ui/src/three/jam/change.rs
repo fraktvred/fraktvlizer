@@ -714,7 +714,7 @@ fn motion(object: &mut Object, bold: bool, round: &mut Round, draws: &mut Draws)
         // slow: a few bars a sweep, never a beat rate of its own that moves
         _ => (0.15 + 0.25 * reach * (0.5 + round.heat), [8.0, 16.0, 32.0][((period * 3.0) as usize).min(2)], 0.0),
     };
-    let modulation = Modulation { source: signal, amount: amount.min(1.0), shape: Wave::Sine, beats, gate };
+    let modulation = Modulation { source: signal, amount: amount.min(1.0), shape: Wave::Sine, beats, gate, lfo: None };
     round.moving.push(match spot {
         Spot::Row(row, index) => (Some(object.children[row].id), index),
         Spot::Own(index) => (None, index),

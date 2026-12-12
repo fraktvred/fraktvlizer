@@ -137,7 +137,8 @@ fn drives(feature: Feature, driver: crate::Driver) -> crate::FeatureDriver {
 
 /// A Saw LFO over 4 beats from 0 to 1.
 fn saw() -> crate::Driver {
-    let modulation = engine::Modulation { source: engine::Source::Lfo, amount: 1.0, shape: engine::Shape::Saw, beats: 4.0, gate: 0.0 };
+    let modulation =
+        engine::Modulation { source: engine::Source::Lfo, amount: 1.0, shape: engine::Shape::Saw, beats: 4.0, gate: 0.0, lfo: None };
     crate::Driver::Modulator(engine::Param { value: 0.0, modulation: Some(modulation) })
 }
 

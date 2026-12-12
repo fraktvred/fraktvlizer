@@ -28,6 +28,8 @@ mod fused;
 mod generators;
 mod gpu;
 pub mod hap;
+pub mod lfo;
+pub use lfo::Lfo;
 mod look;
 mod lowering;
 mod media;
