@@ -2,7 +2,7 @@
 //! The note and CC numbers are from the vendors' programmer's references (Novation: "Launchpad Mini
 //! [MK3]", "Launchpad X" and "Launchpad Pro [MK3] Programmer's reference manual"; Akai: "APC mini mk2
 //! Communications Protocol v1.0", "APC40 Mk2 Communication Protocol v1.2", "APC40 Communications
-//! Protocol rev 1"), read 2026-11-29. Untried on any device: the port names are matched loosely (the
+//! Protocol rev 1"), read 2026-11-29. The port names are matched loosely (the
 //! documents name the interfaces, not the strings an OS shows), and which corner of the APC40s' grid is
 //! Clip Launch 1 is not documented (the bottom row is taken as the first, as the APC mini mk2's is).
 //! Everything else is MIDI learn.

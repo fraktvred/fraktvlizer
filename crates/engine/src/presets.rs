@@ -437,7 +437,7 @@ pub const PRESETS: &[PresetDef] = &[
                 still between hits.",
         look: "The object judders hard for a moment on each beat and settles, as if hit.",
     },
-    // Burst, Slices, Tunnel, Mirrors and Dissolve (user, 2026-11-20, from a feature review; values guesses, untried)
+    // Burst, Slices, Tunnel, Mirrors and Dissolve (user, 2026-11-20, from a feature review; values guesses)
     PresetDef {
         name: "Burst",
         kind: PresetKind::Deform,
@@ -501,7 +501,7 @@ pub const PRESETS: &[PresetDef] = &[
         look: "A see-through glowing ghost of the object with a bright rim and a fine grid over it, added up; coloured, its hue \
                changes from the faces to the edge like oil on water.",
     },
-    // Morph and Swarm (2026-11-20, from a feature review; values guesses, untried)
+    // Morph and Swarm (2026-11-20, from a feature review; values guesses)
     PresetDef {
         name: "Morph",
         kind: PresetKind::Deform,
@@ -519,7 +519,7 @@ pub const PRESETS: &[PresetDef] = &[
         look: "The object breaks into a cloud of its own faces, each hovering and circling around where it belongs; \
                synced, they jump outward together on the beat.",
     },
-    // Equalizer (2026-11-20; values guesses, untried)
+    // Equalizer (2026-11-20; values guesses)
     PresetDef {
         name: "Equalizer",
         kind: PresetKind::Deform,
@@ -528,7 +528,7 @@ pub const PRESETS: &[PresetDef] = &[
         look: "The object bulges in bands that pump with the music like an equalizer's bars wrapped round it, bass at \
                the bottom, highs at the top; it rests in its own shape in silence.",
     },
-    // Magnet, Impact and Blow away (user, 2026-11-20; values guesses, untried)
+    // Magnet, Impact and Blow away (user, 2026-11-20; values guesses)
     PresetDef {
         name: "Magnet",
         kind: PresetKind::Deform,

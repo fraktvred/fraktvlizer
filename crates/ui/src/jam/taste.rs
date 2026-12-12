@@ -87,7 +87,7 @@ pub(crate) fn insert(effects: &mut Vec<Effect>, effect: Effect) {
 /// too little to read as a change, and Shake reads as jarring. Strobe is the output's switch, not a
 /// look's (user, 2026-11-22; `jam::STROBE`). Blur (2026-11-22) was made for patches and plain softening,
 /// not asked of Jam; a soft copy of the live look reads as no change.
-/// A new effect is offered from the start, untried or not (user, 2026-11-24): only a reason like those above keeps
+/// A new effect is offered from the start, tried or not (user, 2026-11-24): only a reason like those above keeps
 /// one out.
 pub(crate) const NOT_OFFERED: &[&str] = &["CRT", "Signal loss", "Bump", "Shake", "Interlace", "Mosh bleed", "Film grain", "Strobe", "Blur"];
 

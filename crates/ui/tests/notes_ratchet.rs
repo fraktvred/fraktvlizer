@@ -14,6 +14,32 @@ use std::path::{Path, PathBuf};
 /// 1.0's day: the user tried everything built before it.
 const RELEASED: &str = "2026-12-03";
 
+/// Names the notes cite from outside the repo's code: system and library calls, Claude Code's tools, file
+/// formats' keys. A new one goes here only when the name is really someone else's.
+const OUTSIDE_NAMES: &[&str] = &[
+    "B8G8R8A8",
+    "CGWindowListCopyWindowInfo",
+    "FFMixed",
+    "GpuWaitTimeout",
+    "ListAgents",
+    "MTLRegion",
+    "NSRect",
+    "NSWindowCollectionBehaviorStationary",
+    "STREAM_CAPTURE_SINK",
+    "SendMessage",
+    "WGPU_BACKEND",
+    "color_edit_button_rgb",
+    "configure_surface",
+    "float_roundtrip",
+    "map_Kd",
+    "send_video_v2",
+];
+
+/// Paths the notes cite that are not in the repo: another repo's file, the settings or show folder's, the file
+/// splitting rule's placeholder `x`, a file named for what happened to it.
+const OUTSIDE_PATHS: &[&str] =
+    &["dmx/LightboksPersonality.kt", "media/", "models/rfdetr-seg-nano.onnx", "x/", "x/mod.rs", "x/tests.rs", "ui_tests/output.rs"];
+
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -72,7 +98,14 @@ fn code_words(root: &Path, all: &[PathBuf]) -> HashSet<String> {
     for path in all {
         let name = slashed(root, path);
         let rust = path.extension().is_some_and(|e| e == "rs" || e == "wgsl");
-        let other = name.ends_with("Cargo.toml")
+        // a file is named by its name too (the repo's NOTICE)
+        if let Some(file) = path.file_name().filter(|_| path.is_file()) {
+            found.insert(file.to_string_lossy().into_owned());
+        }
+        // a skill's own files (the effect skill's playground template) hold the names its steps cite
+        let skill_file = name.starts_with(".claude/skills/") && !name.ends_with(".md");
+        let other = skill_file
+            || name.ends_with("Cargo.toml")
             || name == ".cargo/config.toml"
             || name == "clippy.toml"
             || name.starts_with(".claude/hooks/")
@@ -196,17 +229,26 @@ fn findings() -> BTreeMap<String, Vec<String>> {
             if fenced {
                 continue;
             }
+            // code a line says is gone (`… in the git history`) is named on purpose
+            let history = line.contains("git history");
             for span in line.split('`').skip(1).step_by(2) {
-                if span.starts_with("docs/") || span.starts_with("design/") {
+                // the folder itself, or a page to make there (`docs/<topic>.html`), points at nothing in it
+                let pointer = span.starts_with("docs/") || span.starts_with("design/");
+                if pointer && !matches!(span, "docs/" | "design/") && !span.contains('<') {
                     found.entry(name.clone()).or_default().push(format!("{at}: `{span}` points into the ignored local notes"));
+                    continue;
+                }
+                if pointer {
                     continue;
                 }
                 for cite in cited(span) {
                     match cite {
-                        Cited::Name(w) if !code.contains(w) => {
+                        Cited::Name(w) if !code.contains(w) && !history && !OUTSIDE_NAMES.contains(&w) => {
                             found.entry(name.clone()).or_default().push(format!("{at}: `{w}` is in no code"))
                         }
-                        Cited::Path(p) if !exists(p) => found.entry(name.clone()).or_default().push(format!("{at}: `{p}` is no file")),
+                        Cited::Path(p) if !exists(p) && !OUTSIDE_PATHS.contains(&p) => {
+                            found.entry(name.clone()).or_default().push(format!("{at}: `{p}` is no file"))
+                        }
                         _ => {}
                     }
                 }
