@@ -19,6 +19,9 @@ lint = "clippy --workspace --all-targets --all-features -- -D warnings"
 # `cargo shot out.png [--patch | --3d | --output | --lights | --capture | --control | --agent | --keys | --settings | --settings-show] [show.json]`:
 # opens the app, saves one frame of the control window as PNG and quits by itself.
 shot = "run -p fraktvlizer -- --screenshot"
+# `cargo drive script.txt [show.json]`: the app driven by a file of commands (click by label, keys, drags,
+# screenshots, the show written out), quitting after the last (crates/ui/src/script.rs).
+drive = "run -p fraktvlizer -- --script"
 # `cargo show-file dump <show.json>` / `cargo show-file diff <a.json> <b.json>` [--only <text>] [--raw]:
 # a show file as named lines, values by their parameter names (crates/engine/examples/show_file.rs).
 show-file = "run -q -p engine --example show_file --"

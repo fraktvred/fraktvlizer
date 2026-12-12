@@ -262,6 +262,8 @@ struct Flags {
     map_mode: bool,
     jam: bool,
     dev: bool,
+    /// `--script <file>`'s commands (`script.rs`), read before the window opens so a bad line stops the start.
+    script: Option<Vec<(usize, crate::script::Command)>>,
 }
 
 fn flags() -> Flags {
@@ -304,7 +306,15 @@ fn flags() -> Flags {
     let map_mode = args.iter().position(|a| a == "--map").map(|i| args.remove(i)).is_some();
     let jam = args.iter().position(|a| a == "--jam").map(|i| args.remove(i)).is_some();
     let dev = args.iter().position(|a| a == "--dev").map(|i| args.remove(i)).is_some();
-    Flags { args, screenshot, workspace, agent_open, keyboard, settings_category, settings_open, map_mode, jam, dev }
+    let script = args.iter().position(|a| a == "--script").map(|i| {
+        args.remove(i);
+        let path = PathBuf::from(if i < args.len() { args.remove(i) } else { "script.txt".into() });
+        crate::script::read(&path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1)
+        })
+    });
+    Flags { args, screenshot, workspace, agent_open, keyboard, settings_category, settings_open, map_mode, jam, dev, script }
 }
 
 /// The show, output setup and mappings the app opens with, where they are saved, and what the status
@@ -405,7 +415,7 @@ fn open_files(args: &[String], settings: Option<&std::path::Path>, prefs: &files
 
 pub(crate) fn run() {
     guard_the_process();
-    let Flags { args, screenshot, workspace, agent_open, keyboard, settings_category, settings_open, map_mode, jam, dev } = flags();
+    let Flags { args, screenshot, workspace, agent_open, keyboard, settings_category, settings_open, map_mode, jam, dev, script } = flags();
     let settings = files::settings_dir();
     let prefs = files::Settings::read(settings.as_deref());
     let Opened {
@@ -599,6 +609,14 @@ pub(crate) fn run() {
             style::theme(&cc.egui_ctx);
             cc.egui_ctx.set_zoom_factor(prefs.zoom);
             let _ = context.set(cc.egui_ctx.clone());
+            let scripted = script.is_some();
+            if let Some(lines) = script {
+                // the script finds widgets by the accessibility tree, which egui builds only when asked
+                cc.egui_ctx.enable_accesskit();
+                let tempo = tempo.clone();
+                let bpm = Arc::new(move || engine::lock(&tempo).bpm as f32);
+                cc.egui_ctx.add_plugin(crate::script::Script::new(lines, show.clone(), bpm));
+            }
             let shown = engine::lock(&show).clone();
             let capture_wants = app_output.borrow().capture();
             let mut app = App {
@@ -613,8 +631,9 @@ pub(crate) fn run() {
                 osc_status,
                 path,
                 setup_path,
-                // a screenshot run never sends a screen to a display
-                sends_restore: (screenshot.is_none() && !prefs.screens_nowhere_at_start).then_some(sends),
+                // a screenshot or script run never sends a screen to a display
+                sends_restore: (screenshot.is_none() && !scripted && !prefs.screens_nowhere_at_start).then_some(sends),
+                scripted,
                 out: mapping::OutputEditor::new(editing, app_output.clone()),
                 capture: capture::Capture::new(capture_wants, dev),
                 rigging: crate::lights::Rigging::new(lights_sent, dmx_status, lights.clone(), lights_held, pads),

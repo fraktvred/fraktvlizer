@@ -186,7 +186,7 @@ impl App {
             self.benchmark.offered = true;
             let computer = self.computer();
             let quiet = self.prefs.benchmark_asked.as_ref() == Some(&computer) || self.fresh_results().is_some();
-            if !quiet && self.gpu.is_some() && self.screenshot.is_none() && !self.capture.recorder.recording() {
+            if !quiet && self.gpu.is_some() && self.screenshot.is_none() && !self.scripted && !self.capture.recorder.recording() {
                 self.benchmark.dialog = Some(Dialog::Offer);
             }
         }

@@ -54,6 +54,7 @@ mod patch;
 mod people;
 mod plugins;
 mod profile;
+mod script;
 mod sends;
 mod settings;
 mod shape_fx;
@@ -517,6 +518,8 @@ struct App {
     input_values: HashMap<Input, (f32, f64)>,
     /// Where `--screenshot` saves a frame.
     screenshot: Option<PathBuf>,
+    /// A `--script` run (`script.rs`): no benchmark offer, as in a screenshot run.
+    scripted: bool,
     frame: u32,
 }
 
@@ -590,6 +593,7 @@ impl App {
             messages: Default::default(),
             output: None,
             screenshot: None,
+            scripted: false,
             frame: 0,
             map_mode: false,
             edits,
