@@ -458,6 +458,7 @@ impl App {
         self.templates = read_setting(self.settings.as_deref(), "templates.json");
         self.favourites = read_setting(self.settings.as_deref(), crate::favourites::FILE);
         self.favourites_without_strobe();
+        self.read_lfo_presets();
         self.read_taste();
         self.jam.homes = self.taste.profile.homes();
     }

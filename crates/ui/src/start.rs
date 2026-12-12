@@ -64,8 +64,14 @@ impl ApplicationHandler<eframe::UserEvent> for Windows<'_> {
             return self.output.borrow_mut().window_event(id, &event);
         }
         let control = *self.control_id.get_or_insert(id);
-        // a floating monitor's keys are the control window's too (floating.rs), as an output window's are
-        if id != control && matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)) {
+        // a floating monitor's keys are the control window's too (floating.rs), as an output window's are;
+        // the LFO editor's while a field of it has the focus or a drawn point is picked stay its own
+        let keeps = id != control && crate::lfo_editor::keeps_keys();
+        if id != control && !keeps && matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)) {
+            // the editor's curve reads ⌥ and ⇧ on its own clicks and drags, so it sees the modifiers too
+            if let (WindowEvent::ModifiersChanged(_), true) = (&event, crate::lfo_editor::is_open()) {
+                self.control.window_event(event_loop, id, event.clone());
+            }
             return self.control.window_event(event_loop, control, event);
         }
         output::configure_lost(); // only what this event loses counts

@@ -1,0 +1,177 @@
+//! The curve editor's edits, and the editor drawn for a look (`render_the_lfo_editor`, ignored).
+
+use super::curve::{Fill, add_at, fill, flip, move_point, reverse, smooth_all};
+use super::*;
+use engine::lfo::{MOST_POINTS, Point, Segment};
+
+fn line() -> Vec<Point> {
+    vec![Point { x: 0.0, y: 0.0, ..Point::default() }, Point { x: 1.0, y: 1.0, ..Point::default() }]
+}
+
+#[test]
+fn a_point_added_keeps_the_shape_and_the_seventeenth_is_refused() {
+    let ctx = egui::Context::default();
+    let mut points = line();
+    let i = add_at(&mut points, 0.25, &ctx).unwrap();
+    assert_eq!(i, 1);
+    assert!((points[1].y - 0.25).abs() < 1e-5);
+    for k in 6..19 {
+        add_at(&mut points, k as f32 / 20.0, &ctx).unwrap();
+    }
+    assert_eq!(points.len(), MOST_POINTS);
+    assert!(add_at(&mut points, 0.1, &ctx).is_none());
+    let asks = take_asks(&ctx);
+    assert!(matches!(asks.as_slice(), [Ask::Refuse(words)] if words.starts_with("16 points at most")));
+}
+
+#[test]
+fn a_point_stays_between_its_neighbours_and_the_ends_stay_put() {
+    let mut points = line();
+    points.insert(1, Point { x: 0.5, y: 0.5, ..Point::default() });
+    move_point(&mut points, 1, 2.0, 3.0, false);
+    assert!(points[1].x < 1.0 && points[1].y == 1.0);
+    move_point(&mut points, 0, 0.3, 0.4, true);
+    assert_eq!((points[0].x, points[0].y, points[2].y), (0.0, 0.4, 0.4));
+}
+
+#[test]
+fn flip_reverse_and_smooth_all_keep_a_valid_curve() {
+    let ctx = egui::Context::default();
+    let mut points = line();
+    add_at(&mut points, 0.3, &ctx);
+    points[0].after = Segment::Bend;
+    points[0].bend = 0.5;
+    let before = points.clone();
+    flip(&mut points);
+    flip(&mut points);
+    assert_eq!(points, before);
+    reverse(&mut points);
+    assert_eq!(points.first().unwrap().x, 0.0);
+    assert_eq!(points.last().unwrap().x, 1.0);
+    assert_eq!(points.last().unwrap().after, Segment::Line);
+    reverse(&mut points);
+    for (a, b) in points.iter().zip(&before) {
+        assert!((a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6 && a.after == b.after && (a.bend - b.bend).abs() < 1e-6);
+    }
+    smooth_all(&mut points);
+    assert!(points.iter().all(|p| p.after == Segment::Smooth));
+    assert_eq!((points[0].slope, points.last().unwrap().slope), (0.0, 0.0));
+}
+
+#[test]
+fn a_spike_adds_its_top_and_a_full_curve_refuses_it() {
+    let ctx = egui::Context::default();
+    let mut points = line();
+    assert_eq!(fill(&mut points, 0, Fill::Spike, &ctx), 1);
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[1].y, 1.0);
+    assert_eq!(fill(&mut points, 0, Fill::Exp, &ctx), 0);
+    assert_eq!((points[0].after, points[0].bend), (Segment::Bend, 0.6));
+}
+
+/// The editor's inside, as its window draws it, on one value: its state and the value in the harness's state.
+fn editor_harness(width: f32, param: Param) -> egui_kittest::Harness<'static, (State, Param)> {
+    let state = State { open: true, name: "Zoom".into(), ..State::default() };
+    egui_kittest::Harness::builder().with_size(Vec2::new(width, 620.0)).with_step_dt(crate::ui_tests::STEP).build_ui_state(
+        |ui, (state, param): &mut (State, Param)| {
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                crate::style::theme(ui.ctx()); // the fonts are used from the next frame
+                return;
+            }
+            let signals = Signals { beat: 1.25, bpm: 128.0, ..Signals::default() };
+            ui.painter().rect_filled(ui.max_rect(), 0.0, crate::style::PANEL);
+            window::editor(ui, state, Some(param), &signals);
+        },
+        (state, param),
+    )
+}
+
+fn on_lfo(lfo: Option<Lfo>) -> Param {
+    Param { value: 0.4, modulation: Some(Modulation { lfo: lfo.map(Box::new), ..fresh() }) }
+}
+
+#[test]
+fn looking_changes_nothing_and_a_shape_picked_is_the_value_s() {
+    use egui_kittest::kittest::Queryable;
+    // an old show's LFO, opened in the editor, stays on its old path until something is changed
+    let mut harness = editor_harness(1080.0, on_lfo(None));
+    harness.run_steps(4);
+    assert_eq!(harness.state().1.modulation.as_ref().unwrap().lfo, None);
+    harness.get_by_label("Pulse").click();
+    harness.run_steps(3);
+    let lfo = harness.state().1.modulation.as_ref().unwrap().lfo.clone().expect("an LFO of its own");
+    assert_eq!(lfo.shape, Wave::Pulse);
+    // narrow, the catalogue folds into the header's picker
+    harness.set_size(Vec2::new(720.0, 620.0));
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Search presets").is_none());
+}
+
+#[test]
+fn a_value_moved_by_another_source_offers_use_lfo() {
+    use egui_kittest::kittest::Queryable;
+    let mut param = on_lfo(None);
+    param.modulation.as_mut().unwrap().source = Source::Bass;
+    let mut harness = editor_harness(1080.0, param);
+    harness.run_steps(3);
+    harness.get_by_label("Use LFO").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().1.modulation.as_ref().unwrap().source, Source::Lfo);
+}
+
+/// `FRAKTVLIZER_SHOT=<dir>`: the editor wide and narrow (lfo-wide.png, lfo-narrow.png), a preset pointed at
+/// (lfo-pointed.png) and Draw's curve editor with a point picked (lfo-draw.png).
+#[test]
+#[ignore]
+fn render_the_lfo_editor() {
+    let Ok(out) = std::env::var("FRAKTVLIZER_SHOT") else { return };
+    let out = std::path::Path::new(&out);
+    let kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap();
+    let mut harness = editor_harness(1080.0, Param { value: 0.4, modulation: Some(kick.modulation()) });
+    harness.run_steps(4);
+    harness.render().expect("a GPU to render with").save(out.join("lfo-wide.png")).unwrap();
+    harness.state_mut().0.pointed = engine::lfo::built_in().iter().find(|preset| preset.name == "Wobble").cloned();
+    harness.run_steps(1);
+    harness.render().unwrap().save(out.join("lfo-pointed.png")).unwrap();
+    harness.state_mut().0.pointed = None;
+    harness.set_size(Vec2::new(720.0, 620.0));
+    harness.run_steps(4);
+    harness.render().unwrap().save(out.join("lfo-narrow.png")).unwrap();
+    let mut draw = Lfo { shape: Wave::Draw, ..Lfo::default() };
+    draw.points = draw.points_from(0.5);
+    let ctx = egui::Context::default();
+    curve::add_at(&mut draw.points, 0.3, &ctx);
+    harness.state_mut().1 = on_lfo(Some(draw));
+    harness.state_mut().0.curve.picked = Some(1);
+    harness.set_size(Vec2::new(1080.0, 620.0));
+    harness.run_steps(4);
+    harness.render().unwrap().save(out.join("lfo-draw.png")).unwrap();
+    // the value's row in an inspector, its modulation open on the preset (lfo-row.png)
+    let mut row = egui_kittest::Harness::builder().with_size(Vec2::new(300.0, 190.0)).with_step_dt(crate::ui_tests::STEP).build_ui_state(
+        |ui, param: &mut Param| {
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                crate::style::theme(ui.ctx());
+                ui.data_mut(|data| data.insert_temp(Id::unique(("param", "zoom")).with("open"), true));
+                return;
+            }
+            ui.painter().rect_filled(ui.max_rect(), 0.0, crate::style::PANEL);
+            let signals = Signals { beat: 1.25, bpm: 128.0, ..Signals::default() };
+            let meta = (0.5, engine::Reading::Plain, "");
+            crate::params::param_with(ui, "zoom", "Zoom", param, meta, &signals, 280.0, 0.0, |_| {});
+        },
+        Param { value: 0.4, modulation: Some(kick.modulation()) },
+    );
+    row.run_steps(4);
+    row.render().unwrap().save(out.join("lfo-row.png")).unwrap();
+}
+
+#[test]
+fn a_preset_s_label_says_when_it_was_edited() {
+    let shared = Shared::default();
+    let preset = &engine::lfo::built_in()[0];
+    let mut m = preset.modulation();
+    assert_eq!(window::preset_label(&m, &shared), preset.name);
+    m.amount = -m.amount + 0.1;
+    assert_eq!(window::preset_label(&m, &shared), format!("{} (edited)", preset.name));
+    assert_eq!(window::preset_label(&fresh(), &shared), "Custom");
+}

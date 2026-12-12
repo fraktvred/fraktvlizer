@@ -6,14 +6,15 @@ use super::Text;
 
 mod capture_tab;
 mod desk_tab;
+mod lfo_editor;
 mod more;
 mod output_tab;
 mod patch_tab;
 mod three_tab;
 
 /// Every table of texts; a name is looked up in all of them (`info::text`) and must be unique across them.
-pub const ALL: [&[Text]; 7] =
-    [TEXTS, output_tab::TEXTS, patch_tab::TEXTS, three_tab::TEXTS, capture_tab::TEXTS, more::TEXTS, desk_tab::TEXTS];
+pub const ALL: [&[Text]; 8] =
+    [TEXTS, output_tab::TEXTS, patch_tab::TEXTS, three_tab::TEXTS, capture_tab::TEXTS, more::TEXTS, desk_tab::TEXTS, lfo_editor::TEXTS];
 
 /// Every text of every table.
 pub fn all() -> impl Iterator<Item = &'static Text> {

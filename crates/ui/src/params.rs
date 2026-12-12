@@ -246,11 +246,17 @@ fn param_inner(
             let response = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let band = param
-                        .modulation
-                        .as_ref()
-                        .filter(|_| !mixed.value && !mixed.modulation)
-                        .map(|modulation| ((param.value, (param.value + modulation.amount).clamp(0.0, 1.0)), param.at(signals)));
+                    let band = param.modulation.as_ref().filter(|_| !mixed.value && !mixed.modulation).map(|modulation| {
+                        // a bipolar LFO moves the value either side of where it rests
+                        let bipolar = modulation.lfo.as_deref().is_some_and(|lfo| lfo.bipolar);
+                        let reach = modulation.amount;
+                        let (from, to) = if bipolar {
+                            (param.value - reach.abs(), param.value + reach.abs())
+                        } else {
+                            (param.value, param.value + reach)
+                        };
+                        ((from.clamp(0.0, 1.0), to.clamp(0.0, 1.0)), param.at(signals))
+                    });
                     let mut value = Value::new(name, &mut param.value, 0.0..=1.0).default(default).reading(reading).mixed(mixed.value);
                     if let Some((band, live)) = band {
                         value = value.modulated(band, live);
@@ -261,8 +267,20 @@ fn param_inner(
                     let response = value.show(ui, width - ROW - 4.0 - tail);
                     let shown = param.clone();
                     let response = response.hint_with(ui, || info(name, &shown, meta, percent, signals));
+                    // using a value an LFO moves makes it the LFO editor's, with Follow picked value on
+                    let on_lfo = param.modulation.as_ref().is_some_and(|m| m.source == Source::Lfo);
+                    if on_lfo && (response.drag_started() || response.clicked()) {
+                        crate::lfo_editor::used(ui.ctx(), id, name);
+                    }
                     let wave = mod_icon(ui, param.modulation.is_some() || mixed.modulation, open);
-                    if wave.clicked() {
+                    // ⌥-click opens the LFO editor on the value, putting an LFO on it first if none moves it
+                    if wave.clicked() && ui.input(|input| input.modifiers.alt) {
+                        if !on_lfo {
+                            set_source(param, Some(Source::Lfo));
+                        }
+                        crate::lfo_editor::open(ui.ctx(), id, name);
+                        open = true;
+                    } else if wave.clicked() {
                         open = !open;
                     }
                     // a right-click turns the modulation off (user, 2026-11-20); the row closes with it
@@ -275,8 +293,9 @@ fn param_inner(
                 })
                 .inner;
             if open {
-                modulation_row(ui, param, width, mixed.modulation);
+                modulation_row_at(ui, param, width, mixed.modulation, Some(LfoPlace { id, name, signals }));
             }
+            crate::lfo_editor::attach(ui, id, name, param, signals);
             response
         })
         .inner;
@@ -383,6 +402,19 @@ fn stage(ui: &mut Ui, name: &'static str, value: &mut u32, most: f32, default: f
 /// Source and amount, and for the LFO its shape and rate, two to a line. While the owners it
 /// stands for are modulated differently (`mixed`), only the source shows, as "Mixed".
 pub(crate) fn modulation_row(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool) {
+    modulation_row_at(ui, param, width, mixed, None);
+}
+
+/// Where a value row stands, for the LFO's strip, presets and editor: its row's id, its name, the signals.
+pub(crate) struct LfoPlace<'a> {
+    pub id: Id,
+    pub name: &'a str,
+    pub signals: &'a Signals,
+}
+
+/// The modulation row; with a `place`, an LFO shows its live wave, its preset and Edit LFO… (rows that have
+/// no place, as a colour's channels and the lights' drivers, keep the shape and rate pickers).
+pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, place: Option<LfoPlace>) {
     let half = (width - 4.0) / 2.0;
     let mut chose = false;
     ui.horizontal(|ui| {
@@ -419,6 +451,12 @@ pub(crate) fn modulation_row(ui: &mut Ui, param: &mut Param, width: f32, mixed: 
         // an audio band: how loud it must get before it moves the value
         Value::new("Gate", &mut modulation.gate, 0.0..=0.95).default(0.0).show(ui, half).hint(ui, "more-mod-gate");
         return;
+    }
+    if let (Source::Lfo, Some(place)) = (modulation.source, &place) {
+        return crate::lfo_editor::rows(ui, modulation, place, width);
+    }
+    if modulation.source == Source::Lfo && modulation.lfo.is_some() {
+        return crate::lfo_editor::own_wave_row(ui, modulation, half);
     }
     let random = modulation.source == Source::Random;
     ui.horizontal(|ui| {

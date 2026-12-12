@@ -42,6 +42,7 @@ mod info;
 mod jam;
 mod keys;
 mod layout;
+mod lfo_editor;
 mod lights;
 mod mapping;
 mod media;
@@ -451,6 +452,9 @@ struct App {
     templates: Vec<(String, Patch)>,
     /// Looks the user marked as good (`favourites`), from the settings folder.
     favourites: Vec<favourites::Favourite>,
+    /// The user's LFO presets (`lfo_editor::presets::FILE`), and Save as preset… or Rename… while its dialog is open.
+    lfo_presets: Vec<engine::lfo::Preset>,
+    lfo_draft: Option<lfo_editor::PresetDraft>,
     /// Jam's taste profile, learning from what is done in Jam (`jam::profile`).
     taste: jam::profile::Learner,
     /// While the taste is made again from the log on a thread (`App::read_taste`): where it
@@ -673,6 +677,8 @@ impl App {
             started_blank: Vec::new(),
             templates: Vec::new(),
             favourites: Vec::new(),
+            lfo_presets: Vec::new(),
+            lfo_draft: None,
             taste: jam::profile::Learner::new(),
             taste_remaking: None,
             favourite_folders: Default::default(),
@@ -858,6 +864,7 @@ impl App {
         self.benchmark_dialog(ui.ctx(), &mut edit.show);
         self.layout_tend();
         self.layout_dialog(ui.ctx());
+        self.lfo_tend(ui.ctx(), &mut edit.show);
         self.venue_dialog(ui.ctx(), &mut edit.setup);
         self.people_dialog(ui.ctx());
         if self.quitting {
@@ -873,7 +880,9 @@ impl App {
         }
         // a controller's fader sweep is a gesture like a drag: one undo step, not one per frame
         let controlled = ui.input(|input| input.time) - self.controlled_at < CONTROL_GESTURE;
-        let holding = ui.input(|input| input.pointer.any_down()) || ui.ctx().text_edit_focused() || controlled || self.companion.holding();
+        let holding = ui.input(|input| input.pointer.any_down()) || ui.ctx().text_edit_focused() || controlled || self.companion.holding()
+            // a drag in the LFO editor's window, which this window's pointer does not see
+            || lfo_editor::holding(ui.ctx());
         self.commit(edit, patch_was, holding);
         self.keep_mappings();
         // a question answered with Save first goes on in the next frame, which no input may bring
