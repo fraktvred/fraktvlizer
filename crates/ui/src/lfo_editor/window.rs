@@ -404,15 +404,21 @@ fn wave_pane(ui: &mut Ui, state: &mut State, m: &mut Modulation, lfo: &mut Lfo, 
         display(ui, rect, lfo, m, signals, state.pointed.as_ref());
     }
     ui.add_space(10.0);
-    // the eight shapes, each with a picture of its wave over its name
+    // the seven waves, each with a picture of it over its name; then, apart and wider, Draw, which is no wave but
+    // the curve editor in place of the picture above
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let each = (width - 4.0 * 7.0) / 8.0;
+        let each = (width - 4.0 * 8.0 - DRAW_APART - 1.0) / (7.0 + DRAW_WIDER);
         for wave in WAVES {
             let picked = lfo.shape == wave;
-            let response =
-                Button::new("").named(wave.name()).picked(picked).width(each).height(SHAPE_BUTTON).show(ui).hint(ui, "lfo-shape");
-            shape_face(ui, response.rect, wave, picked || response.hovered() || response.has_focus());
+            let draw = wave == Wave::Draw;
+            if draw {
+                let (gap, _) = ui.allocate_exact_size(Vec2::new(DRAW_APART - 4.0, SHAPE_BUTTON), egui::Sense::hover());
+                ui.painter().vline(gap.center().x - 2.0, gap.y_range().shrink(6.0), Stroke::new(1.0, LINE));
+            }
+            let (name, look, hint) = if draw { ("Draw curve", each * DRAW_WIDER, "lfo-draw") } else { (wave.name(), each, "lfo-shape") };
+            let response = Button::new("").named(name).picked(picked).width(look).height(SHAPE_BUTTON).show(ui).hint(ui, hint);
+            shape_face(ui, response.rect, wave, name, picked || response.hovered() || response.has_focus());
             if response.clicked() && lfo.shape != wave {
                 if wave == Wave::Draw && lfo.points.is_empty() {
                     // the drawn wave starts as the one it was, so switching keeps the look
@@ -466,27 +472,30 @@ fn rest_of_values(ui: &mut Ui, lfo: &mut Lfo, each: f32) {
 /// A shape button's height: its wave's picture over its name.
 const SHAPE_BUTTON: f32 = 46.0;
 
+/// Draw's button is this many shape buttons wide, and this far from the waves (a divider between).
+const DRAW_WIDER: f32 = 1.5;
+const DRAW_APART: f32 = 14.0;
+
 /// A shape button's face, over its empty `Button`: two cycles of the plain wave (as the catalogue draws its
-/// presets), its name under it. Draw shows a drawn-looking line, since its own wave is whatever was drawn.
-fn shape_face(ui: &Ui, rect: Rect, wave: Wave, lit: bool) {
+/// presets), its name under it. Draw shows a line through points, as its curve editor draws them.
+fn shape_face(ui: &Ui, rect: Rect, wave: Wave, name: &str, lit: bool) {
     let colour = if lit { FG } else { DIM };
     let painter = ui.painter_at(rect);
     let half = (rect.width() / 2.0 - 8.0).min(20.0);
     let picture =
         Rect::from_min_max(Pos2::new(rect.center().x - half, rect.top() + 7.0), Pos2::new(rect.center().x + half, rect.top() + 21.0));
-    let lfo = if wave == Wave::Draw {
-        let point = |x: f32, y: f32| engine::lfo::Point { x, y, after: engine::lfo::Segment::Smooth, ..Default::default() };
-        Lfo {
-            shape: wave,
-            points: vec![point(0.0, 0.2), point(0.3, 0.95), point(0.55, 0.35), point(0.8, 0.7), point(1.0, 0.1)],
-            ..Lfo::default()
+    if wave == Wave::Draw {
+        let at = |x: f32, y: f32| Pos2::new(picture.left() + x * picture.width(), picture.bottom() - y * picture.height());
+        let points = [at(0.0, 0.15), at(0.35, 0.9), at(0.65, 0.3), at(1.0, 0.75)];
+        painter.add(Shape::line(points.to_vec(), Stroke::new(1.4, colour)));
+        for point in points {
+            painter.rect_filled(Rect::from_center_size(point, Vec2::splat(4.0)), 0.0, colour);
         }
     } else {
-        Lfo { shape: wave, ..Lfo::default() }
-    };
-    let cycles = if wave == Wave::Draw { 1.0 } else { 2.0 };
-    paint_wave(&painter, picture, &lfo, 0.5, (0.0, cycles), Stroke::new(1.4, colour), false);
-    painter.text(Pos2::new(rect.center().x, rect.bottom() - 5.0), egui::Align2::CENTER_BOTTOM, wave.name(), body(12.0), colour);
+        let lfo = Lfo { shape: wave, ..Lfo::default() };
+        paint_wave(&painter, picture, &lfo, 0.5, (0.0, 2.0), Stroke::new(1.4, colour), false);
+    }
+    painter.text(Pos2::new(rect.center().x, rect.bottom() - 5.0), egui::Align2::CENTER_BOTTOM, name, body(12.0), colour);
 }
 
 /// The big wave: two cycles (one when slower than 30 s), the beat grid or seconds, the axis, the playhead and

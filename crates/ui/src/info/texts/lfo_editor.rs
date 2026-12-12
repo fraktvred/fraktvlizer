@@ -17,7 +17,8 @@ pub const TEXTS: &[Text] = &[
     ("lfo-preset-name", "Preset name", "Names the preset. A built-in's name can't be taken.", &[("↵", "Save")]),
     ("lfo-preset-folder", "Folder", "Picks the folder the preset is listed in.", &[]),
     // the wave and its values
-    ("lfo-shape", "Shape", "Picks the wave the LFO follows. *Draw* is a curve of your own.", &[]),
+    ("lfo-shape", "Shape", "Picks the wave the LFO follows.", &[]),
+    ("lfo-draw", "Draw curve", "Opens the curve editor in place of the wave, to draw a wave of your own.", &[]),
     ("lfo-handle", "Skew handle", "Moves the wave's peak, or Pulse's edge, along the cycle.", &[("Double-click", "Back to the middle")]),
     ("lfo-skew", "Skew", "Moves the wave's peak earlier or later in the cycle. 0 is even.", &[]),
     ("lfo-width", "Width", "Sets how much of the cycle Pulse is up.", &[]),
