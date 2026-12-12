@@ -91,6 +91,9 @@ copy one of them for a new state rather than adding a flag to the app.
   summary (rate per universe, highest levels, a watched channel's flashes a second and longest time on).
 
 - Agent against real Claude: `cargo test -p fraktvlizer claude_operates -- --ignored --nocapture` (slow, uses the user's login).
+- A show the user calls heavy, or a change that may cost frames: `cargo show-perf show.json --seconds 10` (the show as
+  saved playing; `--first` plays each layer's first clip, `--size 3840x2160` another output) names the layer and the
+  passes that cost, the worst frames against the budget, and memory growth. Compare before and after a change.
 - Speed of every generator and effect at 4K: `cargo test --release -p engine --test bench -- --ignored --nocapture`.
 - A control-window frame's profile: `cargo run --release -p fraktvlizer --features profile -- --profile out.txt`.
 

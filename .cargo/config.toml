@@ -28,3 +28,6 @@ dmx-listen = "run -q -p control --example dmx_listen --"
 # `cargo patch-check <show.json | patch.json | --templates> [--wgsl <dir>]`: every shader of each patch checked
 # by naga, problems at their nodes, without a GPU (crates/engine/examples/patch_check.rs).
 patch-check = "run -q -p engine --example patch_check --"
+# `cargo show-perf <show.json> [--seconds N] [--size WxH] [--bpm N] [--first] [--no-lowering]`: what a show costs
+# to play, by layer and pass, its worst frames against its budget, and memory (crates/engine/examples/show_perf.rs).
+show-perf = "run -q -p engine --example show_perf --"
