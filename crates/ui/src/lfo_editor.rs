@@ -278,8 +278,8 @@ pub(crate) fn strip(ui: &mut Ui, modulation: &Modulation, signals: &Signals, poi
         painter.vline(inner.center().x, inner.y_range(), Stroke::new(1.0, LINE));
     }
     let now = lfo.cycles(signals, modulation.beats);
-    // the cycle under way and the next, so the playhead runs across the first
-    let from = now.floor();
+    // whole pictures of `cycles` cycles, so the playhead runs across all of it and wraps at its end
+    let from = (now / cycles).floor() * cycles;
     paint_wave(&painter, inner, &lfo, modulation.amount, (from, cycles), Stroke::new(1.5, focus()), false);
     if let Some(preset) = pointed {
         paint_wave(&painter, inner, &preset.lfo, preset.amount, (from, cycles), Stroke::new(1.2, MUTE), true);

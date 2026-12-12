@@ -499,7 +499,7 @@ fn display(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signals: &Sig
         painter.text(Pos2::new(inner.left() - 8.0, y), egui::Align2::RIGHT_CENTER, *label, mono(TYPE_TAG), MUTE);
     }
     let now = lfo.cycles(signals, m.beats);
-    let from = now.floor();
+    let from = (now / cycles).floor() * cycles;
     paint_wave(&painter, inner, lfo, m.amount, (from, cycles), Stroke::new(2.0, focus()), false);
     if let Some(preset) = pointed {
         paint_wave(&painter, inner, &preset.lfo, preset.amount, (from, cycles), Stroke::new(1.4, MUTE), true);
