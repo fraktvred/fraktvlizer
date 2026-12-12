@@ -53,6 +53,8 @@ pub(crate) struct State {
     pub saved: Option<(Modulation, String)>,
     /// ⌘F was typed: the search field takes the focus.
     pub find: bool,
+    /// Asked to open while open: the window comes to the front at its next draw.
+    pub raise: bool,
 }
 
 impl Default for State {
@@ -70,6 +72,7 @@ impl Default for State {
             folded: Vec::new(),
             saved: None,
             find: false,
+            raise: false,
         }
     }
 }
@@ -180,6 +183,8 @@ pub(crate) fn preset_of(modulation: &Modulation, presets: &[Preset]) -> Option<(
 /// Opens the editor on the value whose row is `id` (Edit LFO…, a double-click on the wave, ⌥-click).
 pub(crate) fn open(ctx: &egui::Context, id: Id, name: &str) {
     let mut state = state(ctx);
+    // a window already made may sit behind the control window: bring it forward (a new one opens in front)
+    state.raise = state.open && state.made;
     state.open = true;
     state.target = Some(id);
     state.name = name.to_string();
