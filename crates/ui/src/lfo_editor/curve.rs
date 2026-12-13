@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::info::Hint;
-use crate::style::{CONTROL, DIM, FG, LINE_FAINT, ROW, TYPE_TAG, WELL, body, mono};
+use crate::style::{CONTROL, DIM, FG, LINE_FAINT, ROW, TYPE_TAG, WELL, body, group_label, mono};
 use crate::widgets::{Button, Value, segmented};
 use engine::lfo::{MOST_POINTS, MOST_SLOPE, Point, Segment};
 
@@ -132,19 +132,17 @@ pub(crate) fn smooth_all(points: &mut [Point]) {
     }
 }
 
-/// The fills of the picked segment, as the board's stamps.
+/// The fills of the picked segment, as the board's stamps. Line and Hold are not among them: the segment's
+/// Line / Bend / Smooth / Hold switch sets those, and a second Hold read as the Hold wave (user, 2026-12-13).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Fill {
-    Line,
     Exp,
     Log,
     SCurve,
-    Hold,
     Spike,
 }
 
-const FILLS: [(Fill, &str); 6] =
-    [(Fill::Line, "Line"), (Fill::Exp, "Exp"), (Fill::Log, "Log"), (Fill::SCurve, "S-curve"), (Fill::Hold, "Hold"), (Fill::Spike, "Spike")];
+const FILLS: [(Fill, &str); 4] = [(Fill::Exp, "Exp"), (Fill::Log, "Log"), (Fill::SCurve, "S-curve"), (Fill::Spike, "Spike")];
 
 /// Fills segment `i` (from point i to i + 1); Spike adds a point at its top, so it is refused at 16 points.
 /// Returns the point to pick after.
@@ -154,8 +152,6 @@ pub(crate) fn fill(points: &mut Vec<Point>, i: usize, fill: Fill, ctx: &egui::Co
     }
     let a = &mut points[i];
     match fill {
-        Fill::Line => a.after = Segment::Line,
-        Fill::Hold => a.after = Segment::Hold,
         Fill::Exp => (a.after, a.bend) = (Segment::Bend, 0.6),
         Fill::Log => (a.after, a.bend) = (Segment::Bend, -0.6),
         Fill::SCurve => {
@@ -540,6 +536,10 @@ fn point_panel(ui: &mut Ui, lfo: &mut Lfo, m: &Modulation, curve: &mut Curve) {
                 .show(ui, each * 2.0)
                 .hint(ui, "lfo-point-slope");
         });
+        // named, so the row reads as a tool for the picked segment and not as more waves like those under it
+        let caption = ui.add_sized(Vec2::new(each * 1.2, ROW), egui::Label::new(group_label("Shape segment")).selectable(false));
+        caption.hint(ui, "lfo-fill");
+        let each = (width - each * 3.2 - 4.0 * 6.0) / 4.0;
         for (kind, label) in FILLS {
             let response = Button::new("").named(label).width(each).show(ui).hint(ui, "lfo-fill");
             fill_face(ui, response.rect, kind, label, response.hovered() || response.has_focus());
@@ -560,7 +560,6 @@ fn fill_face(ui: &Ui, rect: Rect, fill: Fill, name: &str, lit: bool) {
     let picture = Rect::from_min_size(Pos2::new(left, rect.center().y - glyph.y / 2.0), glyph);
     let at = |x: f32, y: f32| Pos2::new(picture.left() + x * picture.width(), picture.bottom() - y * picture.height());
     let points: Vec<Pos2> = match fill {
-        Fill::Hold => vec![at(0.0, 0.0), at(0.75, 0.0), at(0.75, 1.0), at(1.0, 1.0)],
         Fill::Spike => vec![at(0.0, 0.0), at(0.5, 1.0), at(1.0, 0.0)],
         _ => (0..=16)
             .map(|s| {
@@ -568,8 +567,7 @@ fn fill_face(ui: &Ui, rect: Rect, fill: Fill, name: &str, lit: bool) {
                 let y = match fill {
                     Fill::Exp => t.powf(2.5),
                     Fill::Log => 1.0 - (1.0 - t).powf(2.5),
-                    Fill::SCurve => t * t * (3.0 - 2.0 * t),
-                    _ => t,
+                    _ => t * t * (3.0 - 2.0 * t),
                 };
                 at(t, y)
             })
