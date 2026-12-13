@@ -354,6 +354,7 @@ impl App {
         {
             float.kept.full = false;
         }
+        crate::lfo_editor::typed_here(ctx);
         // Esc cancels Learn even while a menu still counts as open: the one Map to control was picked
         // in may, and then every Esc went to closing menus first (user, 2026-12-03: 3-4 presses)
         if self.learning.is_some()

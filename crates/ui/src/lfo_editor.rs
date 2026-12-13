@@ -57,6 +57,9 @@ pub(crate) struct State {
     pub find: bool,
     /// Asked to open while open: the window comes to the front at its next draw.
     pub raise: bool,
+    /// Its window had the system's focus last pass: keys typed there reach the control window (`start.rs`),
+    /// so `typed_here` reads Esc and ⌘F there by this.
+    pub focused: bool,
     /// Save as preset's name while it is typed at the catalogue's foot.
     pub saving: Option<naming::Naming>,
     /// Rename: your preset's name and the new one, typed on its row.
@@ -79,6 +82,7 @@ impl Default for State {
             saved: None,
             find: false,
             raise: false,
+            focused: false,
             saving: None,
             renaming: None,
         }
@@ -196,6 +200,24 @@ pub(crate) fn open(ctx: &egui::Context, id: Id, name: &str) {
     state.target = Some(id);
     state.name = name.to_string();
     state.pointed = None;
+    set_state(ctx, state);
+}
+
+/// Esc and ⌘F typed with the editor's window in front: while it does not keep the keys they arrive in the
+/// control window (`start.rs`), so `App::keys` hands them here first. Esc closes the editor, ⌘F finds.
+pub(crate) fn typed_here(ctx: &egui::Context) {
+    let mut state = state(ctx);
+    if !state.open || !state.focused || keeps_keys() {
+        return;
+    }
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        // not drawn next pass, so egui closes the window, as `window::show` closes it
+        (state.open, state.made) = (false, false);
+    } else if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        state.find = true;
+    } else {
+        return;
+    }
     set_state(ctx, state);
 }
 

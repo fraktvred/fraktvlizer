@@ -43,6 +43,7 @@ pub(super) fn show(ctx: &egui::Context, param: Option<&mut Param>, signals: &Sig
         let holding = ui.input(|input| input.pointer.any_down()) || typing;
         ui.ctx().data_mut(|data| data.insert_temp(holding_id(), holding));
         set_keeps_keys(state.open && (typing || state.curve.picked.is_some()));
+        state.focused = ui.input(|input| input.viewport().focused) == Some(true);
         if ui.input(|input| input.viewport().close_requested()) {
             state.open = false;
         }
@@ -68,7 +69,8 @@ pub(crate) fn editor(ui: &mut Ui, state: &mut State, param: Option<&mut Param>, 
     if keys.1 && keys.2 {
         state.find = true;
     }
-    if keeps_keys() {
+    // a field typed in undoes its own text: only a picked point's ⌘Z is the show's
+    if keeps_keys() && !ui.ctx().text_edit_focused() {
         let undo = ui.input_mut(|input| {
             let shift = input.modifiers.shift;
             input
@@ -672,7 +674,8 @@ fn display(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signals: &Sig
     };
     if let Some(at) = handle {
         let cycle = inner.width() / cycles;
-        let centre = Pos2::new(inner.left() + at * cycle, inner.top() - 16.0);
+        // the wave is drawn shifted back by Phase (`Lfo::raw` adds it before the warp), so its handle is too
+        let centre = Pos2::new(inner.left() + (at - lfo.phase).rem_euclid(1.0) * cycle, inner.top() - 16.0);
         let hit = Rect::from_center_size(centre, Vec2::splat(16.0));
         let response = ui.interact(hit, Id::unique("lfo handle"), egui::Sense::drag()).hint(ui, "lfo-handle");
         let hot = response.hovered() || response.dragged();
@@ -680,7 +683,8 @@ fn display(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signals: &Sig
         if response.dragged()
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            let place = ((pointer.x - inner.left()) / cycle).clamp(0.0, 1.0);
+            let place = ((pointer.x - inner.left()) / cycle).clamp(0.0, 1.0) + lfo.phase.rem_euclid(1.0);
+            let place = if place > 1.0 { place - 1.0 } else { place };
             if lfo.shape == Wave::Pulse {
                 lfo.width = place.clamp(engine::lfo::WIDTH.0, engine::lfo::WIDTH.1);
             } else {
