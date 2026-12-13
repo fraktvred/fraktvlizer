@@ -237,14 +237,49 @@ impl Prefs {
 }
 
 /// Fraktvlizer in the user's Videos folder (Movies on macOS). On Windows that is the Videos
-/// known folder, wherever the user moved it (another drive, OneDrive), not the profile's own.
+/// known folder, wherever the user moved it (another drive, OneDrive), not the profile's own; on
+/// Linux and the BSDs the XDG Videos folder (`xdg_videos`), which is named in the user's language.
 pub fn default_folder() -> PathBuf {
     #[cfg(windows)]
     if let Some(videos) = windows_videos() {
         return videos.join("Fraktvlizer");
     }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(std::env::temp_dir, PathBuf::from);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(videos) = xdg_videos(&home) {
+        return videos.join("Fraktvlizer");
+    }
     home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" }).join("Fraktvlizer")
+}
+
+/// The XDG Videos folder: `XDG_VIDEOS_DIR` when set, else its line in `user-dirs.dirs` in the
+/// config folder (`XDG_CONFIG_HOME`, else ~/.config), which xdg-user-dirs writes at login.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn xdg_videos(home: &std::path::Path) -> Option<PathBuf> {
+    let set = std::env::var("XDG_VIDEOS_DIR").ok().filter(|dir| !dir.is_empty());
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).map_or_else(|| home.join(".config"), PathBuf::from);
+    let written = || std::fs::read_to_string(config.join("user-dirs.dirs")).ok();
+    let line = match set {
+        Some(dir) => format!("XDG_VIDEOS_DIR=\"{dir}\""),
+        None => written()?,
+    };
+    videos_in_user_dirs(&line, home)
+}
+
+/// `XDG_VIDEOS_DIR` read from a `user-dirs.dirs` text: a quoted path, absolute or starting
+/// `$HOME/`. None when it is missing, relative, or the home folder itself (the spec's "no
+/// such folder").
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn videos_in_user_dirs(text: &str, home: &std::path::Path) -> Option<PathBuf> {
+    let value = text.lines().map(str::trim).find_map(|line| line.strip_prefix("XDG_VIDEOS_DIR="))?;
+    let value = value.trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None if value.starts_with('/') => PathBuf::from(value),
+        None => return None,
+    };
+    let home_itself = path.components().eq(home.components());
+    (!home_itself).then_some(path)
 }
 
 /// The Videos known folder's path, None if Windows has none to give.
@@ -615,6 +650,21 @@ mod tests {
         let videos = windows_videos().expect("Windows names a Videos folder");
         assert!(videos.is_absolute(), "{videos:?}");
         assert_eq!(default_folder(), videos.join("Fraktvlizer"));
+    }
+
+    #[test]
+    fn the_xdg_videos_folder_is_read_as_xdg_user_dirs_writes_it() {
+        let home = std::path::Path::new("/home/someone");
+        let file = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_VIDEOS_DIR=\"$HOME/Videos\"\n";
+        assert_eq!(videos_in_user_dirs(file, home), Some(home.join("Videos")));
+        // In the user's language, and moved to another disk.
+        assert_eq!(videos_in_user_dirs("XDG_VIDEOS_DIR=\"$HOME/Vidéos\"", home), Some(home.join("Vidéos")));
+        assert_eq!(videos_in_user_dirs("XDG_VIDEOS_DIR=\"/mnt/media/Videos\"", home), Some(PathBuf::from("/mnt/media/Videos")));
+        // The home folder itself means there is none; relative paths are refused.
+        assert_eq!(videos_in_user_dirs("XDG_VIDEOS_DIR=\"$HOME/\"", home), None);
+        assert_eq!(videos_in_user_dirs("XDG_VIDEOS_DIR=\"$HOME\"", home), None);
+        assert_eq!(videos_in_user_dirs("XDG_VIDEOS_DIR=\"Videos\"", home), None);
+        assert_eq!(videos_in_user_dirs("XDG_MUSIC_DIR=\"$HOME/Music\"", home), None);
     }
 
     #[test]
