@@ -202,13 +202,20 @@ pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Sna
 /// An LFO's own wave is not in the Agent's schema (`Modulation::lfo`), so an answer's show never carries one:
 /// each value of `new` moved by the same source and shape as the value in the same place of `old` gets its
 /// wave back, wherever a value sits (clips, effects, colours, 3D sources, patches), matched on the JSON so no
-/// list of places can miss one. shortcut: places are matched by position, so an LFO on a value the answer
-/// moved stays where it was (dropped, unless that place's value has the same source and shape).
+/// list of places can miss one. Layers, groups and columns are lined up first as `App::replaced` does
+/// (by id), lists of things with ids (3D sources, patch nodes) by id, and a wave never crosses into another
+/// effect, generator or node (`kind`, `generator`): nearly every LFO is a Sine, so a place shifted by an
+/// added layer or clip would otherwise hand another value's wave on. shortcut: effects in a chain, and the
+/// decks not shown, are matched by place, so a wave on an effect the answer moved within its chain is dropped.
 pub(super) fn keep_lfos(new: &mut Show, old: &Show) {
-    fn carry(new: &mut serde_json::Value, old: &serde_json::Value) -> bool {
-        use serde_json::Value;
+    use serde_json::Value;
+    fn carry(new: &mut Value, old: &Value) -> bool {
         match (new, old) {
             (Value::Object(new), Value::Object(old)) => {
+                let other = |key: &str| new.contains_key(key) && new.get(key) != old.get(key);
+                if other("kind") || other("generator") {
+                    return false;
+                }
                 let mut carried = false;
                 if let Some(lfo) = old.get("lfo")
                     && !new.contains_key("lfo")
@@ -226,14 +233,50 @@ pub(super) fn keep_lfos(new: &mut Show, old: &Show) {
                 }
                 carried
             }
-            (Value::Array(new), Value::Array(old)) => new.iter_mut().zip(old).fold(false, |carried, (a, b)| carry(a, b) | carried),
+            (Value::Array(new), Value::Array(old)) => {
+                let id = |value: &Value| value.get("id").and_then(Value::as_u64).filter(|id| *id != 0);
+                if !new.is_empty() && new.iter().all(|value| id(value).is_some()) {
+                    new.iter_mut().fold(false, |carried, value| match old.iter().find(|was| id(was) == id(value)) {
+                        Some(was) => carry(value, was) | carried,
+                        None => carried,
+                    })
+                } else {
+                    new.iter_mut().zip(old).fold(false, |carried, (a, b)| carry(a, b) | carried)
+                }
+            }
             _ => false,
         }
     }
-    let (Ok(mut json), Ok(was)) = (serde_json::to_value(&*new), serde_json::to_value(old)) else { return };
-    if carry(&mut json, &was)
-        && let Ok(kept) = serde_json::from_value::<Show>(json)
-    {
+    /// `old`'s list put in `new`'s order: `at[i]` is where `new`'s item i was, Null where it is new.
+    fn lined_up(old: &Value, at: &[Option<usize>]) -> Value {
+        Value::Array(at.iter().map(|at| at.and_then(|at| old.get(at)).cloned().unwrap_or(Value::Null)).collect())
+    }
+    let (Ok(mut json), Ok(mut was)) = (serde_json::to_value(&*new), serde_json::to_value(old)) else { return };
+    let ids = |of: &Show| of.column_ids.clone();
+    let (new_ids, old_ids) = (ids(new), ids(old));
+    let mut columns: Vec<Option<usize>> = new_ids.iter().map(|id| old_ids.iter().position(|was| was == id)).collect();
+    // an answer that dropped every column id got fresh ones from `mend`: its columns are where they were
+    if columns.iter().all(Option::is_none) && new_ids.len() == old_ids.len() {
+        columns = (0..new_ids.len()).map(Some).collect();
+    }
+    let (Value::Object(fields), Value::Object(was_fields)) = (&mut json, &mut was) else { return };
+    let mut carried = false;
+    // layers and groups found by name keep no id in common: they are carried by their lined-up places
+    for (key, at) in [("layers", new.match_layers(old)), ("groups", new.match_groups(old))] {
+        let (Some(Value::Array(list)), Some(was_list)) = (fields.get_mut(key), was_fields.remove(key)) else { continue };
+        for (item, mut was) in list.iter_mut().zip(lined_up(&was_list, &at).as_array().into_iter().flatten().cloned()) {
+            if let Some(clips) = was.get_mut("clips") {
+                *clips = lined_up(clips, &columns);
+            }
+            carried |= carry(item, &was);
+        }
+    }
+    for (key, value) in fields.iter_mut().filter(|(key, _)| !matches!(key.as_str(), "layers" | "groups")) {
+        if let Some(was) = was_fields.get(key) {
+            carried |= carry(value, was);
+        }
+    }
+    if carried && let Ok(kept) = serde_json::from_value::<Show>(json) {
         // what plays is no show data, so the JSON lost it: it comes back from the answer as it was
         let kept = kept.with_live_from(new);
         *new = kept;

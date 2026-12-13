@@ -74,6 +74,32 @@ fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
     assert_eq!(clip.params[1].modulation.as_ref().unwrap().lfo, None);
 }
 
+/// A layer the Agent puts in below shifts every later layer's place: a wave stays with its own layer, and the
+/// new layer's Sine LFO in the same place does not take it.
+#[test]
+fn an_lfo_wave_stays_with_its_layer_when_the_agent_adds_one() {
+    let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
+    show.mend();
+    let kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap().modulation();
+    let (layer, column) = show
+        .layers
+        .iter()
+        .enumerate()
+        .find_map(|(l, layer)| layer.clips.iter().position(|c| c.as_ref().is_some_and(|c| !c.params.is_empty())).map(|c| (l, c)))
+        .unwrap();
+    show.layers[layer].clips[column].as_mut().unwrap().params[0].modulation = Some(kick.clone());
+    let mut answer = show.clone();
+    answer.layers[layer].clips[column].as_mut().unwrap().params[0].modulation.as_mut().unwrap().lfo = None;
+    let mut added = answer.layers[layer].clone();
+    (added.id, added.name) = (0, "Added".into());
+    answer.layers.insert(0, added);
+    let reply = format!("{{\"show\": {}}}", serde_json::to_string(&answer).unwrap());
+    apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
+    let wave = |layer: usize| show.layers[layer].clips[column].as_ref().unwrap().params[0].modulation.as_ref().unwrap().lfo.clone();
+    assert_eq!(wave(0), None, "the added layer's Sine took another layer's wave");
+    assert_eq!(wave(layer + 1), kick.lfo, "the wave left its layer");
+}
+
 /// A display's name is kept by a new setup from the Agent while the screen stays on its display, and
 /// dropped when the Agent moves it (an old name would pull it back).
 #[test]
