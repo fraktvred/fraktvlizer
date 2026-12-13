@@ -62,11 +62,17 @@ fn flip_reverse_and_smooth_all_keep_a_valid_curve() {
 fn a_spike_adds_its_top_and_a_full_curve_refuses_it() {
     let ctx = egui::Context::default();
     let mut points = line();
-    assert_eq!(fill(&mut points, 0, Fill::Spike, &ctx), 1);
+    assert_eq!(fill(&mut points, 0, Fill::Peak, &ctx), 1);
     assert_eq!(points.len(), 3);
     assert_eq!(points[1].y, 1.0);
     assert_eq!(fill(&mut points, 0, Fill::Exp, &ctx), 0);
     assert_eq!((points[0].after, points[0].bend), (Segment::Bend, 0.6));
+    // Exp keeps a bend already its way; Log turns it round
+    points[0].bend = 0.3;
+    fill(&mut points, 0, Fill::Exp, &ctx);
+    assert_eq!(points[0].bend, 0.3);
+    fill(&mut points, 0, Fill::Log, &ctx);
+    assert_eq!(points[0].bend, -0.6);
 }
 
 /// The editor's inside, as its window draws it, on one value: its state and the value in the harness's state.
@@ -264,6 +270,11 @@ fn render_the_lfo_editor() {
     harness.set_size(Vec2::new(1080.0, 620.0));
     harness.run_steps(4);
     harness.render().unwrap().save(out.join("lfo-draw.png")).unwrap();
+    // the segment row with the least room (lfo-draw-narrow.png)
+    harness.set_size(Vec2::new(720.0, 620.0));
+    harness.run_steps(4);
+    harness.render().unwrap().save(out.join("lfo-draw-narrow.png")).unwrap();
+    harness.set_size(Vec2::new(1080.0, 620.0));
     // Save as preset's name typed at the catalogue's foot, one of the built-ins' (lfo-save.png)
     harness.state_mut().1 = Param { value: 0.4, modulation: Some(kick.modulation()) };
     harness.state_mut().0.saving = Some(naming::Naming::new("Kick pump"));

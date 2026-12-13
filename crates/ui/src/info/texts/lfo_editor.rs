@@ -59,5 +59,6 @@ pub const TEXTS: &[Text] = &[
     ("lfo-point-bend", "Bend", "Bends the line after the point. 0 is straight.", &[]),
     ("lfo-point-slope", "Slope", "Tilts the curve through the point.", &[]),
     ("lfo-delete-point", "Delete point", "Deletes the picked point. The ends stay.", &[("⌫", "Delete")]),
-    ("lfo-fill", "Shape segment", "Reshapes the line after the picked point.", &[]),
+    ("lfo-segment", "Segment", "Sets the shape of the line after the picked point.", &[]),
+    ("lfo-add-peak", "Add peak", "Adds a point at full height halfway along the line after the picked point.", &[]),
 ];

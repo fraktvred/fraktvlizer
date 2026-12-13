@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::info::Hint;
-use crate::style::{CONTROL, DIM, FG, LINE_FAINT, ROW, TYPE_TAG, WELL, body, group_label, mono};
+use crate::style::{CONTROL, DIM, FG, LINE_FAINT, ROW, TYPE_GROUP, TYPE_TAG, WELL, body, medium, mono};
 use crate::widgets::{Button, Value, segmented};
 use engine::lfo::{MOST_POINTS, MOST_SLOPE, Point, Segment};
 
@@ -132,33 +132,51 @@ pub(crate) fn smooth_all(points: &mut [Point]) {
     }
 }
 
-/// The fills of the picked segment, as the board's stamps. Line and Hold are not among them: the segment's
-/// Line / Bend / Smooth / Hold switch sets those, and a second Hold read as the Hold wave (user, 2026-12-13).
+/// The shapes of the picked segment: one row that both shows its kind and sets it (user, 2026-12-13: the kind
+/// switch and a row of stamps beside it said Bend and Hold twice). Exp and Log are a Bend either way; Peak is
+/// no shape but adds a point, so it sits apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Fill {
+    Line,
     Exp,
     Log,
-    SCurve,
-    Spike,
+    Smooth,
+    Hold,
+    Peak,
 }
 
-const FILLS: [(Fill, &str); 4] = [(Fill::Exp, "Exp"), (Fill::Log, "Log"), (Fill::SCurve, "S-curve"), (Fill::Spike, "Spike")];
+const SHAPES: [(Fill, &str); 5] =
+    [(Fill::Line, "Line"), (Fill::Exp, "Exp"), (Fill::Log, "Log"), (Fill::Smooth, "Smooth"), (Fill::Hold, "Hold")];
 
-/// Fills segment `i` (from point i to i + 1); Spike adds a point at its top, so it is refused at 16 points.
+/// The shape a segment shows as: a Bend by which way it bends.
+fn shape_of(p: &Point) -> Fill {
+    match p.after {
+        Segment::Line => Fill::Line,
+        Segment::Bend if p.bend < 0.0 => Fill::Log,
+        Segment::Bend => Fill::Exp,
+        Segment::Smooth => Fill::Smooth,
+        Segment::Hold => Fill::Hold,
+    }
+}
+
+/// Fills segment `i` (from point i to i + 1); Peak adds a point at its top, so it is refused at 16 points.
+/// Exp and Log keep a bend already their way; Smooth starts as an S with both ends flat.
 /// Returns the point to pick after.
 pub(crate) fn fill(points: &mut Vec<Point>, i: usize, fill: Fill, ctx: &egui::Context) -> usize {
-    if i + 1 >= points.len() {
+    if i + 1 >= points.len() || (fill != Fill::Peak && shape_of(&points[i]) == fill) {
         return i;
     }
     let a = &mut points[i];
     match fill {
-        Fill::Exp => (a.after, a.bend) = (Segment::Bend, 0.6),
-        Fill::Log => (a.after, a.bend) = (Segment::Bend, -0.6),
-        Fill::SCurve => {
+        Fill::Line => a.after = Segment::Line,
+        Fill::Hold => a.after = Segment::Hold,
+        Fill::Exp => (a.after, a.bend) = (Segment::Bend, if a.bend > 0.0 { a.bend } else { 0.6 }),
+        Fill::Log => (a.after, a.bend) = (Segment::Bend, if a.bend < 0.0 { a.bend } else { -0.6 }),
+        Fill::Smooth => {
             (a.after, a.slope) = (Segment::Smooth, 0.0);
             points[i + 1].slope = 0.0;
         }
-        Fill::Spike => {
+        Fill::Peak => {
             if points.len() >= MOST_POINTS {
                 ask(ctx, Ask::Refuse(REFUSED.into()));
                 return i;
@@ -467,8 +485,8 @@ fn tools(ui: &mut Ui, lfo: &mut Lfo, curve: &mut Curve) {
     });
 }
 
-/// The picked point: Position (beats), Value, the segment after it, Bend, Slope, Delete point; then the fills
-/// of its segment.
+/// The picked point in two captioned rows: Point (position in beats, Value, Delete point), then Segment (the
+/// shape of the line after it, the one value that shape uses, Add peak).
 fn point_panel(ui: &mut Ui, lfo: &mut Lfo, m: &Modulation, curve: &mut Curve) {
     let n = lfo.points.len();
     let Some(i) = curve.picked.filter(|i| *i < n) else {
@@ -488,91 +506,107 @@ fn point_panel(ui: &mut Ui, lfo: &mut Lfo, m: &Modulation, curve: &mut Curve) {
     let ends = i == 0 || i + 1 == n;
     let segment_at = if i + 1 == n { i - 1 } else { i };
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+    // each row's subject on its left, so the point's values and its segment's shape don't read as one strip
+    let caption = |ui: &mut Ui, words: &str| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(CAPTION, ROW), egui::Sense::hover());
+        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, words, medium(TYPE_GROUP), DIM);
+    };
+    // a shape button is the unit; the value box is two, Add peak one and a half
+    let each = (width - CAPTION - 4.0 * 7.0) / 8.5;
     ui.horizontal(|ui| {
-        let each = (width - 4.0 * 5.0 - 90.0) / 5.0;
+        caption(ui, "Point");
         let p = lfo.points[i];
         let mut position = p.x * cycle_beats;
         ui.add_enabled_ui(!ends, |ui| {
             Value::new(if lfo.hz().is_some() { "Seconds" } else { "Beats" }, &mut position, 0.0..=cycle_beats)
                 .decimals(2)
-                .show(ui, each)
+                .show(ui, each * 2.0)
                 .hint(ui, "lfo-point-position");
         });
         let mut value = p.y;
-        Value::new("Value", &mut value, 0.0..=1.0).show(ui, each).hint(ui, "lfo-point-value");
+        Value::new("Value", &mut value, 0.0..=1.0).show(ui, each * 2.0).hint(ui, "lfo-point-value");
         if position != p.x * cycle_beats || value != p.y {
             move_point(&mut lfo.points, i, position / cycle_beats, value, curve.join);
         }
-        let kinds = [Segment::Line, Segment::Bend, Segment::Smooth, Segment::Hold];
-        let at = kinds.iter().position(|k| *k == lfo.points[segment_at].after).unwrap_or(0);
-        if let Some(pick) = segmented(ui, &["Line", "Bend", "Smooth", "Hold"], at, Some(each * 2.0)) {
-            lfo.points[segment_at].after = kinds[pick];
-            if kinds[pick] == Segment::Bend && lfo.points[segment_at].bend == 0.0 {
-                lfo.points[segment_at].bend = 0.5;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if Button::new("Delete point").danger().width(each * 1.5).enabled(!ends).show(ui).hint(ui, "lfo-delete-point").clicked() {
+                lfo.points.remove(i);
+                curve.picked = Some(i - 1);
             }
-        }
-        ui.add_enabled_ui(lfo.points[segment_at].after == Segment::Bend, |ui| {
-            Value::new("Bend", &mut lfo.points[segment_at].bend, -1.0..=1.0)
-                .default(0.0)
-                .signed()
-                .show(ui, each)
-                .hint(ui, "lfo-point-bend");
         });
-        if Button::new("Delete point").danger().width(86.0).enabled(!ends).show(ui).hint(ui, "lfo-delete-point").clicked() {
-            lfo.points.remove(i);
-            curve.picked = Some(i - 1);
-        }
     });
     if curve.picked != Some(i) || lfo.points.len() != n {
         return;
     }
     ui.horizontal(|ui| {
+        caption(ui, "Segment");
+        let shown = shape_of(&lfo.points[segment_at]);
+        for (kind, label) in SHAPES {
+            let picked = kind == shown;
+            let response = Button::new("").named(label).picked(picked).width(each).show(ui).hint(ui, "lfo-segment");
+            fill_face(ui, response.rect, kind, label, picked || response.hovered() || response.has_focus());
+            if response.clicked() {
+                curve.picked = Some(fill(&mut lfo.points, segment_at, kind, ui.ctx()));
+            }
+        }
+        // only the value the shape uses; Slope is the point's own, so it shows beside a Smooth segment either side
         let smooth = lfo.points[i].after == Segment::Smooth || (i > 0 && lfo.points[i - 1].after == Segment::Smooth);
-        let each = (width - 4.0 * 7.0) / 8.0;
-        ui.add_enabled_ui(smooth, |ui| {
+        if lfo.points[segment_at].after == Segment::Bend {
+            Value::new("Bend", &mut lfo.points[segment_at].bend, -1.0..=1.0)
+                .default(0.0)
+                .signed()
+                .show(ui, each * 2.0)
+                .hint(ui, "lfo-point-bend");
+        } else if smooth {
             Value::new("Slope", &mut lfo.points[i].slope, -MOST_SLOPE..=MOST_SLOPE)
                 .default(0.0)
                 .signed()
                 .show(ui, each * 2.0)
                 .hint(ui, "lfo-point-slope");
-        });
-        // named, so the row reads as a tool for the picked segment and not as more waves like those under it
-        let caption = ui.add_sized(Vec2::new(each * 1.2, ROW), egui::Label::new(group_label("Shape segment")).selectable(false));
-        caption.hint(ui, "lfo-fill");
-        let each = (width - each * 3.2 - 4.0 * 6.0) / 4.0;
-        for (kind, label) in FILLS {
-            let response = Button::new("").named(label).width(each).show(ui).hint(ui, "lfo-fill");
-            fill_face(ui, response.rect, kind, label, response.hovered() || response.has_focus());
-            if response.clicked() {
-                curve.picked = Some(fill(&mut lfo.points, segment_at, kind, ui.ctx()));
-            }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let response = Button::new("").named("Add peak").quiet().width(each * 1.5).show(ui).hint(ui, "lfo-add-peak");
+            fill_face(ui, response.rect, Fill::Peak, "Add peak", response.hovered() || response.has_focus());
+            if response.clicked() {
+                curve.picked = Some(fill(&mut lfo.points, segment_at, Fill::Peak, ui.ctx()));
+            }
+        });
     });
 }
 
-/// A fill button's face: a small picture of the segment it lays down, then its name, as the wave buttons have.
+/// The width of a panel row's caption ("Point", "Segment").
+const CAPTION: f32 = 64.0;
+
+/// A shape button's face: a small picture of the segment it lays down, then its name, as the wave buttons have.
 fn fill_face(ui: &Ui, rect: Rect, fill: Fill, name: &str, lit: bool) {
     let colour = if lit { FG } else { DIM };
     let painter = ui.painter_at(rect);
     let galley = painter.layout_no_wrap(name.to_string(), body(12.0), colour);
     let (glyph, gap) = (Vec2::new(18.0, 10.0), 6.0);
-    let left = rect.center().x - (glyph.x + gap + galley.size().x) / 2.0;
+    // too narrow for its name (a narrow window): the picture alone, its name still in the Info View
+    let named = glyph.x + gap + galley.size().x + 12.0 <= rect.width();
+    let left = rect.center().x - if named { glyph.x + gap + galley.size().x } else { glyph.x } / 2.0;
     let picture = Rect::from_min_size(Pos2::new(left, rect.center().y - glyph.y / 2.0), glyph);
     let at = |x: f32, y: f32| Pos2::new(picture.left() + x * picture.width(), picture.bottom() - y * picture.height());
     let points: Vec<Pos2> = match fill {
-        Fill::Spike => vec![at(0.0, 0.0), at(0.5, 1.0), at(1.0, 0.0)],
+        Fill::Peak => vec![at(0.0, 0.0), at(0.5, 1.0), at(1.0, 0.0)],
+        Fill::Hold => vec![at(0.0, 0.0), at(0.75, 0.0), at(0.75, 1.0), at(1.0, 1.0)],
         _ => (0..=16)
             .map(|s| {
                 let t = s as f32 / 16.0;
                 let y = match fill {
                     Fill::Exp => t.powf(2.5),
                     Fill::Log => 1.0 - (1.0 - t).powf(2.5),
-                    _ => t * t * (3.0 - 2.0 * t),
+                    Fill::Smooth => t * t * (3.0 - 2.0 * t),
+                    _ => t,
                 };
                 at(t, y)
             })
             .collect(),
     };
     painter.add(Shape::line(points, Stroke::new(1.4, colour)));
+    if !named {
+        return;
+    }
     painter.galley(Pos2::new(picture.right() + gap, rect.center().y - galley.size().y / 2.0), galley, colour);
 }
