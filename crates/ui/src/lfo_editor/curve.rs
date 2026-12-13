@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::info::Hint;
-use crate::style::{CONTROL, FG, LINE_FAINT, ROW, TYPE_TAG, WELL, mono};
+use crate::style::{CONTROL, DIM, FG, LINE_FAINT, ROW, TYPE_TAG, WELL, body, mono};
 use crate::widgets::{Button, Value, segmented};
 use engine::lfo::{MOST_POINTS, MOST_SLOPE, Point, Segment};
 
@@ -541,9 +541,40 @@ fn point_panel(ui: &mut Ui, lfo: &mut Lfo, m: &Modulation, curve: &mut Curve) {
                 .hint(ui, "lfo-point-slope");
         });
         for (kind, label) in FILLS {
-            if Button::new(label).quiet().width(each).show(ui).hint(ui, "lfo-fill").clicked() {
+            let response = Button::new("").named(label).width(each).show(ui).hint(ui, "lfo-fill");
+            fill_face(ui, response.rect, kind, label, response.hovered() || response.has_focus());
+            if response.clicked() {
                 curve.picked = Some(fill(&mut lfo.points, segment_at, kind, ui.ctx()));
             }
         }
     });
+}
+
+/// A fill button's face: a small picture of the segment it lays down, then its name, as the wave buttons have.
+fn fill_face(ui: &Ui, rect: Rect, fill: Fill, name: &str, lit: bool) {
+    let colour = if lit { FG } else { DIM };
+    let painter = ui.painter_at(rect);
+    let galley = painter.layout_no_wrap(name.to_string(), body(12.0), colour);
+    let (glyph, gap) = (Vec2::new(18.0, 10.0), 6.0);
+    let left = rect.center().x - (glyph.x + gap + galley.size().x) / 2.0;
+    let picture = Rect::from_min_size(Pos2::new(left, rect.center().y - glyph.y / 2.0), glyph);
+    let at = |x: f32, y: f32| Pos2::new(picture.left() + x * picture.width(), picture.bottom() - y * picture.height());
+    let points: Vec<Pos2> = match fill {
+        Fill::Hold => vec![at(0.0, 0.0), at(0.75, 0.0), at(0.75, 1.0), at(1.0, 1.0)],
+        Fill::Spike => vec![at(0.0, 0.0), at(0.5, 1.0), at(1.0, 0.0)],
+        _ => (0..=16)
+            .map(|s| {
+                let t = s as f32 / 16.0;
+                let y = match fill {
+                    Fill::Exp => t.powf(2.5),
+                    Fill::Log => 1.0 - (1.0 - t).powf(2.5),
+                    Fill::SCurve => t * t * (3.0 - 2.0 * t),
+                    _ => t,
+                };
+                at(t, y)
+            })
+            .collect(),
+    };
+    painter.add(Shape::line(points, Stroke::new(1.4, colour)));
+    painter.galley(Pos2::new(picture.right() + gap, rect.center().y - galley.size().y / 2.0), galley, colour);
 }
