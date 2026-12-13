@@ -103,6 +103,7 @@ impl App {
 
     /// Forget the conversation: an answer still due is dropped, one not kept is discarded.
     fn new_chat(&mut self) {
+        self.agent.stop.stop();
         let Agent { open, draft, sent, message, messages, node_answer, node_answers, .. } = std::mem::take(&mut self.agent);
         // `sent` carries on, so a dropped request's late messages never match a new one
         self.agent = Agent { open, draft, sent, message, messages, node_answer, node_answers, focus: true, ..Agent::default() };
@@ -131,23 +132,46 @@ impl App {
             return;
         }
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
-        let (state, bpm) = (proposal.state.clone(), proposal.state.bpm);
+        let state = proposal.state.clone();
         let request = request(&state, &self.agent.log, &format!("LOOK CHECK of your answer \"{said}\". {LOOK_CHECK}"));
+        let pictures = move || render_looks(&device, &queue, &state.show, state.bpm, &columns);
+        self.agent.checking = self.send(context, "agent look check", "Looking at the result", request, pictures).is_ok();
+    }
+
+    /// Runs `request` on a thread named `name`, `pictures` made on that thread: the answer comes back as this
+    /// request's number (`agent_answers`), and Stop kills the run.
+    fn send(
+        &mut self,
+        context: &egui::Context,
+        name: &str,
+        status: &str,
+        request: String,
+        pictures: impl FnOnce() -> Vec<(String, Vec<u8>)> + Send + 'static,
+    ) -> std::io::Result<()> {
         self.agent.sent += 1;
-        (self.agent.waiting, self.agent.checking) = (Some(self.agent.sent), true);
-        self.agent.progress = Progress { started: Some(Instant::now()), status: "Looking at the result".into() };
-        let (number, message, context, model) = (self.agent.sent, self.agent.message.clone(), context.clone(), self.prefs.model.clone());
+        self.agent.waiting = Some(self.agent.sent);
+        self.agent.progress = Progress { started: Some(Instant::now()), status: status.into() };
+        self.agent.stop = Stop::default();
+        let (number, message, context, model, stop) =
+            (self.agent.sent, self.agent.message.clone(), context.clone(), self.prefs.model.clone(), self.agent.stop.clone());
         let report: Report = Arc::new(move |sent| {
             let _ = message.send((number, sent));
-            context.request_repaint();
+            context.request_repaint(); // the window may be idle: wake it to show it
         });
-        let started = std::thread::Builder::new().name("agent look check".into()).spawn(move || {
-            let pictures = render_looks(&device, &queue, &state.show, bpm, &columns);
-            report(Message::Done(ask(&request, &pictures, &model, report.clone())));
+        let started = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let pictures = pictures();
+            report(Message::Done(ask(&request, &pictures, &model, report.clone(), &stop)));
         });
         if started.is_err() {
-            (self.agent.waiting, self.agent.checking) = (None, false);
+            self.agent.waiting = None;
         }
+        started.map(drop)
+    }
+
+    /// Lets go of the awaited request: its program is killed and a late answer dropped.
+    fn stop_request(&mut self) {
+        self.agent.stop.stop();
+        (self.agent.waiting, self.agent.checking) = (None, false);
     }
 
     /// Start copying the program monitor's picture off the GPU (`read_png`); None when there is no picture.
@@ -171,24 +195,13 @@ impl App {
             self.agent.base = Some(state.clone());
         }
         let request = request(&state, &self.agent.log, &asked);
-        self.agent.log.push((true, asked.clone()));
-        self.agent.sent += 1;
-        self.agent.waiting = Some(self.agent.sent);
-        self.agent.progress = Progress { started: Some(Instant::now()), status: "Starting Claude Code".into() };
+        self.agent.log.push((true, asked));
         (self.agent.undo, self.agent.suggestions, self.agent.checking) = (None, Vec::new(), false);
         let picture = if self.prefs.send_picture { self.program_picture() } else { None };
-        let (number, message, context, model) = (self.agent.sent, self.agent.message.clone(), context.clone(), self.prefs.model.clone());
-        let report: Report = Arc::new(move |sent| {
-            let _ = message.send((number, sent));
-            context.request_repaint(); // the window may be idle: wake it to show it
-        });
-        let started = std::thread::Builder::new().name("agent".into()).spawn(move || {
-            let pictures: Vec<_> =
-                picture.and_then(|read| read()).map(|png| ("The program output at this moment:".to_string(), png)).into_iter().collect();
-            report(Message::Done(ask(&request, &pictures, &model, report.clone())));
-        });
-        if let Err(error) = started {
-            self.agent.waiting = None;
+        let pictures = move || {
+            picture.and_then(|read| read()).map(|png| ("The program output at this moment:".to_string(), png)).into_iter().collect()
+        };
+        if let Err(error) = self.send(context, "agent", "Starting Claude Code", request, pictures) {
             self.agent.log.push((false, format!("Could not start the request: {error}")));
         }
     }
@@ -281,9 +294,8 @@ impl App {
                 field.request_focus();
             }
             if self.agent.waiting.is_some() {
-                // the program keeps running to its end; its answer is dropped
                 if Button::new("Stop").width(60.0).show(ui).clicked() {
-                    self.agent.waiting = None;
+                    self.stop_request();
                 }
             } else if let Some(text) = chosen {
                 self.agent.draft = text;
@@ -344,8 +356,8 @@ impl App {
         } else if self.agent.undo.is_some() {
             undo = Button::new("Undo").quiet().show(ui).hint(ui, "more-agent-undo").clicked();
         }
-        if (keep || discard) && std::mem::take(&mut self.agent.checking) {
-            self.agent.waiting = None;
+        if (keep || discard) && self.agent.checking {
+            self.stop_request();
         }
         if keep {
             self.keep_proposal(show, setup);

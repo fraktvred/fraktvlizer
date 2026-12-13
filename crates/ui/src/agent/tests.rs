@@ -290,6 +290,13 @@ fn the_schema_holds_the_reply_to_what_the_app_reads() {
 #[ignore = "calls Claude through the `claude` program"]
 fn claude_operates_the_demo_show() {
     let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
+    show.mend();
+    // a deck not shown goes out without its clips: every answer must leave it as it was
+    let late: Vec<Vec<Option<Clip>>> = show.layers.iter().map(|layer| layer.clips.clone()).collect();
+    show.decks = vec![
+        engine::Deck { name: "Early".into(), clips: Vec::new(), autopilot: Vec::new() },
+        engine::Deck { name: "Late".into(), clips: late.clone(), autopilot: Vec::new() },
+    ];
     let mut log = Vec::new();
     for asked in [
         "set the tempo to 140, play column 2 on every layer and put a kaleido on the top layer that turns once every 8 beats",
@@ -304,7 +311,7 @@ fn claude_operates_the_demo_show() {
                 eprintln!("  … {status}");
             }
         });
-        let reply = ask(&request(&state, &log, asked), &[], "sonnet", report).unwrap();
+        let reply = ask(&request(&state, &log, asked), &[], "sonnet", report, &Stop::default()).unwrap();
         assert!(!reply.suggestions.is_empty(), "suggestions come with every answer");
         let line = apply(reply, &mut show, &mut setup, &mut mappings, &mut tempo);
         eprintln!("> {asked}\n{line}\n");
@@ -320,6 +327,7 @@ fn claude_operates_the_demo_show() {
     let own: Vec<&Mapping> = mappings.iter().filter(|m| m.builtin.is_none()).collect();
     assert_eq!((own.len(), setup.screens.len()), (1, 2));
     assert_eq!(own[0], &Mapping::new(Some(Input::Key("Space".into())), Target::Blackout));
+    assert_eq!((show.deck, &show.decks[1].clips), (0, &late), "the deck not shown is as it was");
     eprintln!("{}", serde_json::to_string(&setup).unwrap());
 }
 
@@ -353,7 +361,7 @@ fn claude_checks_its_looks() {
             eprintln!("  … {status}");
         }
     });
-    let reply = ask(&request(&before, &[], asked), &[], "sonnet", report.clone()).unwrap();
+    let reply = ask(&request(&before, &[], asked), &[], "sonnet", report.clone(), &Stop::default()).unwrap();
     eprintln!("> {asked}\n{}\n  suggestions: {:?}", reply.say, reply.suggestions);
     let (made, said) = before.with(std::slice::from_ref(&reply));
     let columns = changed_columns(&before.show, &made.show);
@@ -370,8 +378,68 @@ fn claude_checks_its_looks() {
     save(&looks, "first");
     let log = [(true, asked.to_string()), (false, said.clone())];
     let check = format!("LOOK CHECK of your answer \"{said}\". {LOOK_CHECK}");
-    let checked = ask(&request(&made, &log, &check), &looks, "sonnet", report).unwrap();
+    let checked = ask(&request(&made, &log, &check), &looks, "sonnet", report, &Stop::default()).unwrap();
     eprintln!("> look check\n{}\n  changed: {}\n  suggestions: {:?}", checked.say, !checked.changes_nothing(), checked.suggestions);
     let (fixed, _) = made.with(&[checked]);
     save(&render_looks(&gpu.device, &gpu.queue, &fixed.show, fixed.bpm, &columns), "checked");
+}
+
+/// The decks not shown go out without their clips and come back with them, on their own layers when the answer
+/// adds one below.
+#[test]
+fn the_decks_not_shown_are_kept_out_of_the_request_and_kept() {
+    let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
+    show.mend();
+    let mut late: Vec<Vec<Option<Clip>>> = show.layers.iter().map(|layer| layer.clips.clone()).collect();
+    for clip in late.iter_mut().flatten().flatten() {
+        clip.name = Some("Late clip".into());
+    }
+    show.decks = vec![
+        engine::Deck { name: "Early".into(), clips: Vec::new(), autopilot: Vec::new() },
+        engine::Deck { name: "Late".into(), clips: late.clone(), autopilot: Vec::new() },
+    ];
+    let sent = request(&Snapshot { show: show.clone(), setup: setup.clone(), mappings: Vec::new(), bpm: 120.0 }, &[], "add a layer");
+    assert!(!sent.contains("Late clip"), "a deck not shown went out with its clips");
+    let state: serde_json::Value = serde_json::from_str(sent.lines().nth(1).unwrap()).unwrap();
+    let mut answer: Show = serde_json::from_value(state["show"].clone()).unwrap();
+    let mut added = engine::Layer::new("Added", answer.layers[0].clips.len());
+    added.id = 0;
+    answer.layers.insert(0, added);
+    let reply = format!("{{\"show\": {}}}", serde_json::to_string(&answer).unwrap());
+    apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
+    assert_eq!(show.decks[1].clips[1..], late[..], "the deck's clips came back on their own layers");
+    assert!(show.decks[1].clips[0].iter().all(Option::is_none), "the added layer has nothing in the other deck");
+}
+
+/// What one request sends, part by part: `cargo test -p fraktvlizer what_a_request_sends -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints sizes"]
+fn what_a_request_sends() {
+    let schema = schema();
+    let state = Snapshot { show: Show::demo(), setup: Setup::default(), mappings: Vec::new(), bpm: 132.0 };
+    let request = request(&state, &[], "make it darker");
+    let (brief, bare) = (brief(), bare(&schema));
+    eprintln!(
+        "brief {}, full schema {}, bare schema {} ({} quoted), demo request {}",
+        brief.len(),
+        schema.len(),
+        bare.len(),
+        quoted_len(&bare),
+        request.len()
+    );
+    // the tables' lines: their parameters and defaults, and their look texts
+    let table = |name: &str, rows: Vec<(&[(&str, f32)], &str)>| {
+        let params: usize =
+            rows.iter().flat_map(|(params, _)| params.iter()).map(|(name, default)| format!("{name} {default}, ").len()).sum();
+        let looks: usize = rows.iter().map(|(_, look)| look.len()).sum();
+        eprintln!("  {name}: {} rows, parameters {params}, looks {looks}", rows.len());
+    };
+    table("generators", GENERATORS.iter().map(|def| (def.params, def.look)).collect());
+    table("effects", EFFECTS.iter().map(|def| (def.params, def.look)).collect());
+    table("3D presets", engine::presets().map(|def| (def.params, def.look)).collect());
+    let value: serde_json::Value = serde_json::from_str(&schema).unwrap();
+    let mut definitions: Vec<(String, usize)> =
+        value["definitions"].as_object().unwrap().iter().map(|(name, def)| (name.clone(), def.to_string().len())).collect();
+    definitions.sort_by_key(|(_, len)| std::cmp::Reverse(*len));
+    eprintln!("  biggest schema definitions {:?}", &definitions[..8]);
 }

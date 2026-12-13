@@ -170,6 +170,8 @@ pub struct Agent {
     /// Number of the request an answer is awaited for. "Stop" clears it, and messages for any
     /// other number are dropped.
     pub(crate) waiting: Option<u32>,
+    /// Kills the awaited request's program (Stop, New chat, Keep or Discard during a look check).
+    pub(crate) stop: Stop,
     pub(crate) sent: u32,
     /// Set when the pane opens, so the field takes the keys at once.
     pub(crate) focus: bool,
@@ -207,6 +209,7 @@ impl Default for Agent {
             draft: String::new(),
             log: Vec::new(),
             waiting: None,
+            stop: Stop::default(),
             sent: 0,
             focus: false,
             progress: Progress::default(),

@@ -57,10 +57,32 @@ pub fn node_ideas(code: &str) -> Result<Vec<String>, String> {
 
 /// Run the Claude Code program on one request and wait for its reply, telling `report` how it goes.
 /// `model` is File › Settings… › Model (`files::Settings::model`); `pictures` PNGs, each after a line saying what it is.
-pub(super) fn ask(request: &str, pictures: &[(String, Vec<u8>)], model: &str, report: Report) -> Result<Reply, String> {
+pub(super) fn ask(request: &str, pictures: &[(String, Vec<u8>)], model: &str, report: Report, stop: &Stop) -> Result<Reply, String> {
     let schema = schema();
     let system = format!("{}\n\nTHE ANSWER'S JSON SCHEMA, with what each field means\n{schema}", brief());
-    run(&system, &bare(&schema), request, pictures, model, Some(report))
+    run(&system, &bare(&schema), request, pictures, model, Some((report, stop)))
+}
+
+/// Stop in the pane: kills the request's program, or keeps it from starting when it has not yet. A dropped
+/// answer alone left Claude Code running to its end on the person's account.
+#[derive(Clone, Default)]
+pub(crate) struct Stop(Arc<std::sync::Mutex<(bool, Option<engine::program::Killer>)>>);
+
+impl Stop {
+    pub(crate) fn stop(&self) {
+        let mut stop = engine::lock(&self.0);
+        stop.0 = true;
+        if let Some(killer) = &stop.1 {
+            killer.kill();
+        }
+    }
+
+    /// Hands over the started program's killer; false when Stop came first.
+    fn started(&self, killer: engine::program::Killer) -> bool {
+        let mut stop = engine::lock(&self.0);
+        stop.1 = Some(killer);
+        !stop.0
+    }
 }
 
 /// Ask for a new version of one shader node's code.
@@ -82,7 +104,7 @@ fn run<T: serde::de::DeserializeOwned>(
     request: &str,
     pictures: &[(String, Vec<u8>)],
     model: &str,
-    report: Option<Report>,
+    report: Option<(Report, &Stop)>,
 ) -> Result<T, String> {
     // No tools: the agent can only answer. Safe mode keeps the person's own Claude Code setup
     // (CLAUDE.md, hooks, plugins) out of it, and nothing is saved to their session history. The
@@ -105,6 +127,12 @@ fn run<T: serde::de::DeserializeOwned>(
     // its output is read; the whole text is the message. Dropped on any return, it is killed and reaped
     let mut child = engine::program::Child::spawn(Program::Claude, &mut command, engine::program::Keep::All, "agent stderr")
         .map_err(|not| not.say("Could not start Claude Code"))?;
+    if let Some((_, stop)) = &report
+        && !stop.started(child.killer())
+    {
+        return Err("Stopped.".into());
+    }
+    let report = report.map(|(report, _)| report);
     // dropped at the end of the statement, which closes the pipe and lets the program start
     let written = child.take_stdin().expect("piped").write_all(input(request, pictures).as_bytes());
     if let Err(e) = written {

@@ -6,8 +6,14 @@ use super::*;
 /// What one run of the program reads: the state, the last lines of the chat, and what is asked now.
 pub(super) fn request(state: &Snapshot, log: &[(bool, String)], asked: &str) -> String {
     let (show, setup) = (&state.show, &state.setup);
+    // the decks not shown go without their clips (`keep_decks` puts them back): in a real show they were
+    // 61k of its 65k characters (2026-12-13), read with every request and written out again in every answer
+    let mut shown = show.clone();
+    for deck in &mut shown.decks {
+        deck.clips.clear();
+    }
     let state = State {
-        show,
+        show: &shown,
         playing: show.layers.iter().map(|layer| layer.playing).collect(),
         blackout: show.master.blackout,
         bpm: state.bpm,
@@ -199,6 +205,21 @@ pub(super) fn merge(base: &Snapshot, theirs: &Snapshot, ours: &Snapshot) -> (Sna
     (merged, lost)
 }
 
+/// The decks not shown were sent without their clips (`request`), so an answer carries none: each gets its clips
+/// back by name, per layer as `match_layers` lines the layers up, so a layer the answer added or moved keeps
+/// its row. The shown deck stays the one shown, since switching moves clips the Agent never had.
+pub(super) fn keep_decks(new: &mut Show, old: &Show) {
+    new.deck = old.deck;
+    if new.decks.is_empty() {
+        new.decks = old.decks.clone();
+    }
+    let layers = new.match_layers(old);
+    for (index, deck) in new.decks.iter_mut().enumerate() {
+        let Some(was) = old.decks.iter().find(|was| was.name == deck.name).filter(|_| index != old.deck) else { continue };
+        deck.clips = layers.iter().map(|at| at.and_then(|at| was.clips.get(at).cloned()).unwrap_or_default()).collect();
+    }
+}
+
 /// An LFO's own wave is not in the Agent's schema (`Modulation::lfo`), so an answer's show never carries one:
 /// each value of `new` moved by the same source and shape as the value in the same place of `old` gets its
 /// wave back, wherever a value sits (clips, effects, colours, 3D sources, patches), matched on the JSON so no
@@ -291,6 +312,7 @@ pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Ve
         if !(1..=MAX_SIDE).contains(&new.width) || !(1..=MAX_SIDE).contains(&new.height) {
             lines.push(format!("Kept the show as it was: a composition of {}×{} is not possible.", new.width, new.height));
         } else {
+            keep_decks(&mut new, show);
             // neither is in a show's JSON: what plays keeps playing unless the reply says otherwise
             new.mend(); // a deck that does not exist
             let mut new = new.with_live_from(show);
