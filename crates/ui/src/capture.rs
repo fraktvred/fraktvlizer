@@ -236,10 +236,35 @@ impl Prefs {
     }
 }
 
-/// Videos/Fraktvlizer in the home folder (Movies on macOS).
+/// Fraktvlizer in the user's Videos folder (Movies on macOS). On Windows that is the Videos
+/// known folder, wherever the user moved it (another drive, OneDrive), not the profile's own.
 pub fn default_folder() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(videos) = windows_videos() {
+        return videos.join("Fraktvlizer");
+    }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(std::env::temp_dir, PathBuf::from);
     home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" }).join("Fraktvlizer")
+}
+
+/// The Videos known folder's path, None if Windows has none to give.
+#[cfg(windows)]
+fn windows_videos() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
+    let mut path: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the call writes a string Windows allocated into `path` (also on failure, maybe
+    // null), which is read up to its nul and then freed with CoTaskMemFree, as its docs ask.
+    unsafe {
+        let result = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut path);
+        let found = (result >= 0 && !path.is_null()).then(|| {
+            let length = (0..).take_while(|&i| *path.add(i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, length)))
+        });
+        CoTaskMemFree(path.cast());
+        found.filter(|videos| !videos.as_os_str().is_empty())
+    }
 }
 
 /// A ratio in its smallest numbers: "9:16".
@@ -581,6 +606,15 @@ mod tests {
         assert_eq!(ratio((2560, 1080)), "21:9");
         assert_eq!(ratio((2000, 1001)), "2.00:1");
         assert_eq!(ratio((1920, 1080)), "16:9");
+    }
+
+    /// Windows gives the Videos folder where the user put it: a whole path, wherever it lies.
+    #[cfg(windows)]
+    #[test]
+    fn the_default_folder_is_in_windows_own_videos_folder() {
+        let videos = windows_videos().expect("Windows names a Videos folder");
+        assert!(videos.is_absolute(), "{videos:?}");
+        assert_eq!(default_folder(), videos.join("Fraktvlizer"));
     }
 
     #[test]

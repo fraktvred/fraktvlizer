@@ -39,6 +39,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_TextServices",
     "Win32_Foundation",
     "Win32_System_SystemInformation",
+    # the Videos folder where the user moved it (`capture::default_folder`)
+    "Win32_UI_Shell",
+    "Win32_System_Com",
 ] }
 
 # the local time of day for a text's {time} and {left} (`local_clock`)
