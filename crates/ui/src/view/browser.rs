@@ -221,6 +221,7 @@ impl App {
         let list = ui.available_rect_before_wrap();
         let mut add_files = false;
         let mut forget = None;
+        let mut make_loop: Option<std::path::PathBuf> = None;
         egui::ScrollArea::vertical().id_salt("browser").show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if searching && count == 0 {
@@ -365,6 +366,12 @@ impl App {
                             let path = media.path.clone();
                             let added = show.media.contains(&media.path);
                             response.context_menu(|ui| {
+                                if !media.missing && !engine::is_still(&media.path) {
+                                    let body = "Saves the longest clean loop of this video beside it, in Capture's format.";
+                                    if menu::item(ui, "Make a loop", "", body) {
+                                        make_loop = Some(std::path::PathBuf::from(&media.path));
+                                    }
+                                }
                                 let body = "Takes the file off this list; the file itself stays on the disk.";
                                 if added && media.users.is_empty() {
                                     if menu::danger(ui, "Remove from Media", "", body) {
@@ -414,6 +421,9 @@ impl App {
             let galley = ui.painter().layout_no_wrap("Drop to add to Media".into(), body(12.0), FG);
             ui.painter().rect_filled(Rect::from_center_size(at, galley.size() + Vec2::new(20.0, 10.0)), 0.0, GROUND);
             ui.painter().galley(at - galley.size() / 2.0, galley, FG);
+        }
+        if let Some(video) = make_loop {
+            self.make_loop(video);
         }
         if let Some(path) = forget {
             show.media.retain(|kept| *kept != path);

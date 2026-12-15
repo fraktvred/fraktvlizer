@@ -80,6 +80,25 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("cap-gif-size", "GIF size", "Sets the GIF's pixels and frame rate. Medium is about twice Small's file, Large three times.", &[]),
+    (
+        "cap-loop",
+        "Loop",
+        "Cuts *Next* and *Last* where the picture comes back round, so the file loops. No sound; a GIF is made of the loop.\n\
+         - *Also as loop* beside the video\n- *Loop only* in place of the video",
+        &[],
+    ),
+    (
+        "cap-loop-smooth",
+        "Smooth the seam",
+        "Blends a loop's last 0.1 s into the frames before its start, where the seam is not already clean.",
+        &[],
+    ),
+    (
+        "cap-loop-file",
+        "Make a loop of a video",
+        "Finds the longest clean loop in a video file and saves it beside the file, in *Format* at *Quality*.",
+        &[],
+    ),
     ("cap-folder", "Folder", "Picks where every take and still goes. Files are named by the show, the date and the time.", &[]),
     ("cap-show-folder", "Show folder", "Opens the takes' folder in the file browser.", &[]),
 ];

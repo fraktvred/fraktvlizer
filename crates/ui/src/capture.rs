@@ -20,8 +20,10 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
+mod looping;
 mod record;
 mod workspace;
+pub use looping::Looping;
 pub use record::{Format, LONGEST, Recorder};
 
 /// A frame the list offers: its name, what it is for, the file's size.
@@ -128,6 +130,12 @@ pub struct Prefs {
     pub gif_only: bool,
     /// An index of `GIF_SIZES`.
     pub gif_size: usize,
+    /// Next and Last also make a loop of what they saved (`looping.rs`).
+    pub looped: bool,
+    /// The loop replaces the video instead of going beside it.
+    pub loop_only: bool,
+    /// A loop whose seam is not clean has its last frames blended into those before its start.
+    pub loop_smooth: bool,
     /// Where files go; None = `default_folder`.
     pub folder: Option<PathBuf>,
 }
@@ -150,6 +158,9 @@ impl Default for Prefs {
             gif: false,
             gif_only: false,
             gif_size: 0,
+            looped: false,
+            loop_only: false,
+            loop_smooth: true,
             folder: None,
         }
     }
@@ -196,6 +207,31 @@ impl Prefs {
 
     pub fn set_gif_choice(&mut self, choice: usize) {
         (self.gif, self.gif_only) = (choice > 0, choice == 2);
+    }
+
+    /// The loop picker's choice: 0 Off, 1 Also as loop, 2 Loop only.
+    pub fn loop_choice(&self) -> usize {
+        match (self.looped, self.loop_only) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        }
+    }
+
+    pub fn set_loop_choice(&mut self, choice: usize) {
+        (self.looped, self.loop_only) = (choice > 0, choice == 2);
+    }
+
+    /// A loop as Capture writes one, in `format`: at this quality when it is the format picked, else
+    /// its second best (Last always saves H.264, whatever Format says).
+    fn looping_in(&self, format: Format) -> Looping {
+        let quality = if format == self.format { self.quality } else { 1 };
+        Looping { format, quality, smooth: self.loop_smooth, only: self.loop_only }
+    }
+
+    /// The loop a timed take or Last makes, in `format`; None with loops off.
+    pub fn loop_made(&self, format: Format) -> Option<Looping> {
+        self.looped.then(|| self.looping_in(format))
     }
 
     /// With the Composition frame, the file takes the (turned) composition's shape at the
@@ -448,12 +484,15 @@ impl App {
             });
         }
         self.capture_window(ctx);
-        let said = std::mem::take(&mut engine::lock(&self.capture.recorder.state).said);
-        // a saved take or still leads to the folder it is in
+        let (said, looped) = {
+            let mut state = engine::lock(&self.capture.recorder.state);
+            (std::mem::take(&mut state.said), std::mem::take(&mut state.looped))
+        };
+        // a saved take or still leads to the folder it is in, a loop of any file to that file's
         let folder = self.prefs.capture.folder();
-        for message in said {
+        for (message, folder) in said.into_iter().map(|said| (said, folder.clone())).chain(looped) {
             match message {
-                Ok(said) => self.say_opening(Ok(said), crate::messages::Open::Folder(folder.clone())),
+                Ok(said) => self.say_opening(Ok(said), crate::messages::Open::Folder(folder)),
                 failed => self.say(failed),
             }
         }
@@ -554,7 +593,36 @@ impl App {
             limit,
             timed: seconds.is_some(),
             gif: prefs.gif_made().filter(|_| seconds.is_some_and(|seconds| seconds <= GIF_LONGEST)),
+            looping: prefs.loop_made(prefs.format).filter(|_| seconds.is_some()),
         });
+    }
+
+    /// Make a loop of any video file, beside it, in Capture's format (Make a loop), on a thread of
+    /// its own. The file itself is never replaced, whatever Loop only says.
+    pub fn make_loop(&mut self, video: PathBuf) {
+        let prefs = &self.prefs.capture;
+        let looping = Looping { only: false, ..prefs.looping_in(prefs.format) };
+        if !looping.format.writable() {
+            return self.say(Err(looping.format.cannot_write()));
+        }
+        let name = video.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let state = self.capture.recorder.state.clone();
+        // counted as finishing: quitting waits for it, and the frame redraws to hear its end
+        engine::lock(&state).finishing += 1;
+        let spawned = std::thread::Builder::new().name("loop".into()).spawn(move || {
+            let said = looping::of_file(&video, looping);
+            let folder = video.parent().map(PathBuf::from).unwrap_or_default();
+            let mut state = engine::lock(&state);
+            state.finishing -= 1;
+            state.looped.push((said, folder));
+        });
+        match spawned {
+            Ok(_) => self.say(Ok(format!("Looking for a loop in {name}. It takes a few seconds."))),
+            Err(e) => {
+                engine::lock(&self.capture.recorder.state).finishing -= 1;
+                self.say(Err(format!("No loop of {name}: {e}")));
+            }
+        }
     }
 
     /// Asked to quit while the recorder is busy: end the take, and keep saying why the app is
@@ -578,7 +646,8 @@ impl App {
         }
         let sound = if self.prefs.capture.sound { self.levels.tap() } else { None };
         let path = self.capture_path("mp4", &format!("_last{seconds}s"));
-        self.capture.recorder.save_last(seconds, path, sound, self.prefs.capture.gif_made().filter(|_| seconds <= GIF_LONGEST));
+        let gif = self.prefs.capture.gif_made().filter(|_| seconds <= GIF_LONGEST);
+        self.capture.recorder.save_last(seconds, path, sound, gif, self.prefs.capture.loop_made(Format::H264));
     }
 
     /// Ask the render thread for a still of the next composition.

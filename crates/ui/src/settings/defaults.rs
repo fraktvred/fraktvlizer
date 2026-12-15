@@ -67,6 +67,10 @@ const DEFAULTS: &[(Category, &str, Reset)] = &[
     (Category::Capture, "set-cap-buffer", |to, from| to.capture.buffer = from.capture.buffer),
     (Category::Capture, "set-cap-gif", |to, from| (to.capture.gif, to.capture.gif_only) = (from.capture.gif, from.capture.gif_only)),
     (Category::Capture, "set-cap-gif-size", |to, from| to.capture.gif_size = from.capture.gif_size),
+    (Category::Capture, "set-cap-loop", |to, from| {
+        (to.capture.looped, to.capture.loop_only) = (from.capture.looped, from.capture.loop_only)
+    }),
+    (Category::Capture, "set-cap-loop-smooth", |to, from| to.capture.loop_smooth = from.capture.loop_smooth),
     (Category::Capture, "set-cap-stills", |to, from| to.capture.stills_whole = from.capture.stills_whole),
     (Category::Capture, "set-cap-still-scale", |to, from| to.capture.still_scale = from.capture.still_scale),
     (Category::Agent, "set-model", |to, from| to.model = from.model.clone()),

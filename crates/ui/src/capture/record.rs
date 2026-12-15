@@ -4,11 +4,12 @@
 //! picture comes, and both are put together when the take ends. The replay buffer is a second
 //! ffmpeg that cuts H.264 into one-second pieces in a temporary folder, the last `KEPT` seconds
 //! kept; Last 15 / 30 / 60 s joins the newest pieces without encoding them again. Next and Last can
-//! also make a small GIF from the saved file, for posting in a chat.
+//! also make a loop of the saved file (`looping.rs`) and a small GIF, for posting in a chat.
 //!
 //! Frames are written by the clock, not one per frame grabbed: each grab is written as often as
 //! the file's frame rate has frames since the one before, so a take at 60 fps from a show at 50
 //! stays in time with its sound, and a grab dropped on a busy GPU repeats the one before.
+use super::looping::{self, Looping};
 use engine::program::{self, Program};
 use serde::{Deserialize, Serialize};
 use std::io::{Seek, SeekFrom, Write};
@@ -129,6 +130,8 @@ pub struct Take {
     pub timed: bool,
     /// A GIF to share is made beside the file once it is saved.
     pub gif: Option<Gif>,
+    /// A loop of it is made beside the file once it is saved (before the GIF, which is then made of the loop).
+    pub looping: Option<Looping>,
 }
 
 /// The GIF a take or Last makes: its longest side and frame rate (`capture::GIF_SIZES`), and
@@ -167,19 +170,59 @@ fn make_gif(video: &Path, Gif { side, fps, .. }: Gif) -> Result<PathBuf, String>
     Ok(gif)
 }
 
-/// What the status bar says of a saved file, with its GIF made if asked. A GIF only takes the
-/// video's place once the GIF is made: a failed GIF keeps the video, so the moment isn't lost.
-/// `said` words the message for the file kept.
-fn with_gif(saved: Result<(), String>, path: &Path, gif: Option<Gif>, said: impl Fn(&str) -> String) -> Result<String, String> {
+/// What the status bar says of a saved file, with its loop and GIF made if asked; the GIF is made
+/// of the loop when there is one, since a GIF plays round and round. Loop only and GIF only take
+/// the place of what they were made from only once made: a failed one keeps the video, so the
+/// moment isn't lost. `said` words the message for the first file kept.
+fn with_extras(
+    saved: Result<(), String>,
+    path: &Path,
+    gif: Option<Gif>,
+    looping: Option<Looping>,
+    said: impl Fn(&str) -> String,
+) -> Result<String, String> {
     saved?;
-    let Some(gif) = gif else {
-        return Ok(said(&name(path)));
-    };
-    let made = make_gif(path, gif).map_err(|e| format!("{}, but no GIF: {e}", said(&name(path))))?;
-    if gif.only && std::fs::remove_file(path).is_ok() {
-        return Ok(said(&name(&made)));
+    let mut videos = vec![path.to_path_buf()];
+    let (mut notes, mut problems) = (Vec::new(), Vec::new());
+    if let Some(looping) = looping {
+        match looping::make(path, looping) {
+            Ok(Some((made, found))) => {
+                if looping.only && std::fs::remove_file(path).is_ok() {
+                    videos.clear();
+                }
+                videos.push(made);
+                notes.push(looping::said(&found));
+            }
+            Ok(None) => notes.push("no clean loop in it".to_string()),
+            Err(e) => problems.push(format!("no loop: {e}")),
+        }
     }
-    Ok(format!("{} and {}", said(&name(path)), name(&made)))
+    let mut gifs = Vec::new();
+    if let Some(gif) = gif
+        && let Some(from) = videos.last()
+    {
+        match make_gif(from, gif) {
+            Ok(made) => {
+                if gif.only {
+                    videos.retain(|video| std::fs::remove_file(video).is_err());
+                }
+                gifs.push(made);
+            }
+            Err(e) => problems.push(format!("no GIF: {e}")),
+        }
+    }
+    let names: Vec<String> = videos.iter().chain(&gifs).map(|file| name(file)).collect();
+    let mut text = said(names.first().map_or("nothing", String::as_str));
+    if let Some((last, between)) = names.split_last().filter(|(_, between)| !between.is_empty()) {
+        for other in &between[1..] {
+            text += &format!(", {other}");
+        }
+        text += &format!(" and {last}");
+    }
+    for note in notes {
+        text += &format!("; {note}");
+    }
+    if problems.is_empty() { Ok(text) } else { Err(format!("{text}, but {}", problems.join(" and "))) }
 }
 
 /// The longest a take runs: a forgotten one cannot fill the disk.
@@ -201,6 +244,7 @@ enum Command {
         path: PathBuf,
         sound: Option<Arc<control::Tap>>,
         gif: Option<Gif>,
+        looping: Option<Looping>,
     },
     /// End the take and the replay buffer, then answer: every command before it is handled.
     Flush(Sender<()>),
@@ -217,6 +261,8 @@ pub struct State {
     pub finishing: usize,
     /// Messages for the status bar, oldest first; the UI takes them.
     pub said: Vec<Result<String, String>>,
+    /// Make a loop's messages, with the folder of the file it was made of, which a click opens.
+    pub looped: Vec<(Result<String, String>, PathBuf)>,
 }
 
 /// The UI's handle on the recorder thread.
@@ -284,8 +330,8 @@ impl Recorder {
         let _ = self.commands.send(Command::Buffer(fps));
     }
 
-    pub fn save_last(&self, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<Gif>) {
-        let _ = self.commands.send(Command::SaveLast { seconds, path, sound, gif });
+    pub fn save_last(&self, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<Gif>, looping: Option<Looping>) {
+        let _ = self.commands.send(Command::SaveLast { seconds, path, sound, gif, looping });
     }
 
     pub fn recording(&self) -> bool {
@@ -447,7 +493,7 @@ fn encoder(size: (u32, u32), fps: u32, args: &[String]) -> Result<Encoder, Strin
 }
 
 /// ffmpeg's error lines kept for the message, which is its last (`last_line`).
-const ERRORS_KEPT: program::Keep = program::Keep::Last(8);
+pub(super) const ERRORS_KEPT: program::Keep = program::Keep::Last(8);
 
 impl Encoder {
     /// Close its input and wait for it to finish the file; what it said if it failed.
@@ -468,7 +514,7 @@ impl Encoder {
 }
 
 /// What ffmpeg said last, for the status bar.
-fn last_line(text: &str) -> String {
+pub(super) fn last_line(text: &str) -> String {
     let line = text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it stopped without saying why");
     format!("ffmpeg: {}", line.trim())
 }
@@ -602,9 +648,9 @@ fn run(commands: Receiver<Command>, grabs: Receiver<output::Grab>, state: Arc<Mu
                     }
                 }
                 Ok(Command::Buffer(None)) => stop_buffer(buffer.take()),
-                Ok(Command::SaveLast { seconds, path, sound, gif }) => match &buffer {
+                Ok(Command::SaveLast { seconds, path, sound, gif, looping }) => match &buffer {
                     Some(kept) if kept.start.is_some() && kept.written >= kept.fps as u64 => {
-                        save_last(kept, seconds, path, sound, gif, &state)
+                        save_last(kept, seconds, path, sound, (gif, looping), &state)
                     }
                     _ => say(Err("The replay buffer has nothing yet: it keeps what plays from when it is on".into())),
                 },
@@ -713,7 +759,7 @@ fn finish(mut take: Option<Running>, state: &Arc<Mutex<State>>) {
             }
             _ => std::fs::rename(&picture, &take.path).map_err(|e| format!("Could not name {}: {e}", take.path.display())),
         });
-        let said = with_gif(result, &take.path, take.gif, |file| format!("Saved {file}, {length}"));
+        let said = with_extras(result, &take.path, take.gif, take.looping, |file| format!("Saved {file}, {length}"));
         let said = match said {
             Ok(said) if !frozen.is_zero() => {
                 // with the trail: the render thread's notes say why its grabs were dropped
@@ -804,7 +850,14 @@ impl Buffer {
 
 /// Save the last `seconds` of the buffer to `path`, on a thread: it waits for ffmpeg to close the
 /// newest whole second, joins the pieces without encoding them again and puts the sound in.
-fn save_last(buffer: &Buffer, seconds: u32, path: PathBuf, sound: Option<Arc<control::Tap>>, gif: Option<Gif>, state: &Arc<Mutex<State>>) {
+fn save_last(
+    buffer: &Buffer,
+    seconds: u32,
+    path: PathBuf,
+    sound: Option<Arc<control::Tap>>,
+    (gif, looping): (Option<Gif>, Option<Looping>),
+    state: &Arc<Mutex<State>>,
+) {
     let (Some(start), folder, fps) = (buffer.start, buffer.folder.clone(), buffer.fps.max(1) as u64) else { return };
     // the pieces up to the newest whole second, the oldest the buffer still has
     let end = buffer.written / fps;
@@ -826,7 +879,7 @@ fn save_last(buffer: &Buffer, seconds: u32, path: PathBuf, sound: Option<Arc<con
             save_pieces(&pieces, &path, sound.map(|tap| (tap, from, to)))
         };
         let length = clock(pieces.len() as f64);
-        let said = with_gif(result, &path, gif, |file| format!("Saved the last {length} as {file}"));
+        let said = with_extras(result, &path, gif, looping, |file| format!("Saved the last {length} as {file}"));
         let mut state = engine::lock(&state);
         state.finishing -= 1;
         state.said.push(said);
@@ -882,7 +935,7 @@ fn join(picture: &Path, sound: &Path, format: Format, path: &Path) -> Result<(),
 }
 
 /// Run ffmpeg's `command` to its end; what it said last when it failed.
-fn run_to_end(command: &mut std::process::Command) -> Result<(), String> {
+pub(super) fn run_to_end(command: &mut std::process::Command) -> Result<(), String> {
     command.stdin(Stdio::null()).stdout(Stdio::null());
     let child =
         program::Child::spawn(Program::Ffmpeg, command, ERRORS_KEPT, "ffmpeg errors").map_err(|not| not.say("ffmpeg did not start"))?;
@@ -896,7 +949,7 @@ pub fn clock(seconds: f64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-fn name(path: &Path) -> String {
+pub(super) fn name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
@@ -1018,7 +1071,17 @@ mod tests {
     fn a_take_stays_recording_once_the_recorder_has_it() {
         let recorder = Recorder::default();
         let path = std::env::temp_dir().join(format!("fraktvlizer-recording-{}.mp4", std::process::id()));
-        recorder.start(Take { path, fps: 30, format: Format::H264, quality: 0, sound: None, limit: LONGEST, timed: true, gif: None });
+        recorder.start(Take {
+            path,
+            fps: 30,
+            format: Format::H264,
+            quality: 0,
+            sound: None,
+            limit: LONGEST,
+            timed: true,
+            gif: None,
+            looping: None,
+        });
         // polled, not slept: the recorder thread asks ffmpeg for its encoders first, which took over 300 ms while
         // the whole suite ran (2026-11-24)
         assert!(soon(|| recorder.recording()), "the take never started");
@@ -1073,6 +1136,7 @@ mod tests {
                 limit: LONGEST,
                 timed: false,
                 gif: None,
+                looping: None,
             });
             // the start must be in before the frames
             std::thread::sleep(Duration::from_millis(250));
@@ -1104,6 +1168,7 @@ mod tests {
             limit: Duration::from_secs(2),
             timed: true,
             gif: None,
+            looping: None,
         });
         std::thread::sleep(Duration::from_millis(250));
         let now = Instant::now();
@@ -1120,7 +1185,7 @@ mod tests {
         }
         std::thread::sleep(Duration::from_millis(500));
         let last = folder.join("last.mp4");
-        recorder.save_last(2, last.clone(), Some(tap.clone()), Some(Gif { side: 480, fps: 15, only: true }));
+        recorder.save_last(2, last.clone(), Some(tap.clone()), Some(Gif { side: 480, fps: 15, only: true }), None);
         let said = said_when_done(&recorder);
         assert!(said.iter().all(Result::is_ok), "{said:?}");
         assert!(!last.is_file(), "GIF only leaves no video");

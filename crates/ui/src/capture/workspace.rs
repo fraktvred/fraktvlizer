@@ -510,6 +510,17 @@ impl App {
             )
             .hint(ui, "cap-gif-size");
             prefs.gif_size = size;
+            let before = ui.cursor().min;
+            if let Some(picked) =
+                crate::widgets::labelled_segmented(ui, "Loop", &["Off", "Also as loop", "Loop only"], prefs.loop_choice(), width)
+            {
+                prefs.set_loop_choice(picked);
+            }
+            info_over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), "cap-loop");
+            let smooth = Button::new("Smooth the seam").toggle(prefs.loop_smooth).enabled(prefs.looped).width(width).show(ui);
+            if smooth.hint(ui, "cap-loop-smooth").clicked() {
+                prefs.loop_smooth = !prefs.loop_smooth;
+            }
         });
 
         strip(ui, "Replay buffer", if prefs.buffer { "last 60 s" } else { "off" });
@@ -547,6 +558,7 @@ impl App {
         let default = self.prefs.capture.folder.is_none();
         let mut chosen = None;
         let mut reveal = false;
+        let mut loop_of = None;
         rows(ui, &mut |ui| {
             let width = ui.available_width();
             ui.horizontal(|ui| {
@@ -570,7 +582,13 @@ impl App {
                     reveal = true;
                 }
             });
+            if Button::new("Make a loop of a video…").width(width).show(ui).hint(ui, "cap-loop-file").clicked() {
+                loop_of = rfd::FileDialog::new().add_filter("Video", &crate::clips::VIDEO_EXTENSIONS).set_directory(&folder).pick_file();
+            }
         });
+        if let Some(video) = loop_of {
+            self.make_loop(video);
+        }
         if let Some(folder) = chosen {
             self.prefs.capture.folder = folder;
         }

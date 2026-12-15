@@ -1095,6 +1095,18 @@ pub const TEXTS: &[Text] = &[
     ("set-cap-gif", "GIF", "*Next* and *Last 15 s / 30 s* save a GIF beside the video, or in its place with *GIF only*. No sound.", &[]),
     ("set-cap-gif-size", "GIF size", "Sets the GIF's size. *Small* is 480 px at 15 fps, *Medium* 640 px at 20, *Large* 720 px at 25.", &[]),
     (
+        "set-cap-loop",
+        "Loop",
+        "*Next* and *Last* also save the longest stretch whose end runs into its start, or only that with *Loop only*. No sound.",
+        &[],
+    ),
+    (
+        "set-cap-loop-smooth",
+        "Loop seam",
+        "Blends a loop's last 0.1 s into the frames before its start where the seam is not already clean.",
+        &[],
+    ),
+    (
         "set-cap-stills",
         "Stills",
         "*Through frame* saves what the frame shows, at the video's size. *Composition* saves the whole picture at its own size.",

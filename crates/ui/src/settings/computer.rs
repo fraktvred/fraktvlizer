@@ -779,6 +779,12 @@ pub(super) fn capture_settings(ui: &mut Ui, rows: &mut Rows, prefs: &mut crate::
         let sizes: Vec<(usize, &str)> = crate::capture::GIF_SIZES.iter().map(|(name, ..)| *name).enumerate().collect();
         choose(ui, &sizes, &mut prefs.gif_size);
     });
+    rows.row(ui, "Loop", "set-cap-loop", |ui| {
+        let mut choice = prefs.loop_choice();
+        choose(ui, &[(0, "Off"), (1, "Also as loop"), (2, "Loop only")], &mut choice);
+        prefs.set_loop_choice(choice);
+    });
+    rows.row(ui, "Loop seam", "set-cap-loop-smooth", |ui| pick(ui, &["Off", "Smooth the seam"], &mut prefs.loop_smooth));
     rows.heading(ui, "Stills and files");
     rows.row(ui, "Stills", "set-cap-stills", |ui| pick(ui, &["Through frame", "Composition"], &mut prefs.stills_whole));
     rows.row(ui, "Still size", "set-cap-still-scale", |ui| choose(ui, &crate::capture::STILL_SCALES, &mut prefs.still_scale));
