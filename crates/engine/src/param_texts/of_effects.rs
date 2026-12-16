@@ -800,4 +800,17 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How much higher the plates jump on the beat; 0 none.",
         ],
     ),
+    (
+        "Pixel matrix",
+        &[
+            "How many squares down, 8 to 120.",
+            "Brightness steps, 2 to 12; fewer merge squares into blocks.",
+            "How far the copies fall; 0 the flat grid alone.",
+            "How often a new copy starts falling, on the beat.",
+            "Sharp copies at 0, a long smear behind each at 1.",
+            "Where across the copies fall to.",
+            "Where down the copies fall to.",
+            "0 the picture's own colours; above, a tint.",
+        ],
+    ),
 ];

@@ -538,4 +538,17 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
     ("Hall", &[("Width", 1.233), ("Pace", 0.111), ("Sway", 0.114), ("Fog", 0.284), ("Kick", 0.129)]),
     ("Lattice", &[("Zoom", 0.392), ("Thick", 0.085), ("Pace", 0.114), ("Tile", 1.000), ("Body", 0.031), ("Kick", 0.038)]),
     ("Terraces", &[("Steps", 0.400), ("Height", 0.188), ("Tilt", 0.346), ("Sway", 0.164), ("Kick", 0.019)]),
+    (
+        "Pixel matrix",
+        &[
+            ("Cells", 0.343),
+            ("Levels", 0.186),
+            ("Depth", 0.226),
+            ("Fall", 0.000),
+            ("Blur", 0.079),
+            ("Centre X", 0.150),
+            ("Centre Y", 0.063),
+            ("Colour", 0.000),
+        ],
+    ),
 ];

@@ -303,6 +303,7 @@ impl Vibe {
                 "Iris",
                 "Delay",
                 "Pin screen",
+                "Pixel matrix",
                 "Rollers",
                 "Pleats",
                 "Hall",

@@ -37,7 +37,9 @@ pub(crate) fn job(effect: &str) -> Job {
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
         "Threshold" | "Pixelate" | "LED screen" | "Halftone" | "CRT" | "Venetian" | "ASCII" | "Dither" | "Film grain" | "Oil paint"
-        | "Edges" | "Dilate" | "Scanlines" | "Ridgelines" | "Ring scan" | "FM" | "Blur" | "Tilt-shift" | "Pin screen" => Job::Texture,
+        | "Edges" | "Dilate" | "Scanlines" | "Ridgelines" | "Ring scan" | "FM" | "Blur" | "Tilt-shift" | "Pin screen" | "Pixel matrix" => {
+            Job::Texture
+        }
         "Bloom" | "Star flare" | "Neon" | "God rays" => Job::Glow,
         "RGB split"
         | "Slice glitch"

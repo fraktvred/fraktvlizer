@@ -236,6 +236,12 @@ impl EffectDef {
             ("Inverted tiles", 4) => {
                 Steps::names(&["Every 4 beats", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
             }
+            // 8 + floor(p * 112) cells, 2 + floor(p * 10) levels; floor(p * 4.99): still, then exp2(k - 2) copies a beat
+            ("Pixel matrix", 0) => Steps::floor(112.0, 8.0, 1.0),
+            ("Pixel matrix", 1) => Steps::floor(10.0, 2.0, 1.0),
+            ("Pixel matrix", 3) => {
+                Steps::names(&["Still", "Every 2 beats", "Every beat", "Every half beat", "Every quarter beat"]).floored(4.99)
+            }
             // 24 + floor(p * 96) pins across
             ("Pin screen", 0) => Steps::floor(96.0, 24.0, 1.0),
             // 4 + floor(p * 36) bars across
@@ -1528,6 +1534,32 @@ pub const EFFECTS: &[EffectDef] = &[
                 plates jump on the beat (0 none).",
         about: "The picture as a stack of plates, brighter parts standing higher. *Tilt* looks along them.",
         wgsl: include_str!("effects/terraces.wgsl"),
+    },
+    // Pixel matrix: from the user's reference video (2026-12-16), version A of the "Pixel Matrix" design canvas
+    EffectDef {
+        name: "Pixel matrix",
+        params: &[
+            ("Cells", 0.25),
+            ("Levels", 0.35),
+            ("Depth", 0.6),
+            ("Fall", 0.5),
+            ("Blur", 0.8),
+            ("Centre X", 0.5),
+            ("Centre Y", 0.5),
+            ("Colour", 0.0),
+        ],
+        look: "Replaces the picture with glowing square outlines on black: a grid of squares, its brightness cut into \
+                steps, a line drawn only where the next square is on another step, so alike squares merge into blocks \
+                and shapes get stepped outlines, as bright as the picture there. Behind that flat top grid, copies of \
+                those outlines keep falling into depth toward a centre, shrinking and fading to black, each with a \
+                smear behind it. Dark parts show only a faint grid. Cells 8 (0) to 120 squares down; Levels 2 (0) to \
+                12 brightness steps, fewer merging more; Depth how far the copies fall (0 the flat grid alone); Fall \
+                still (0), a new copy every 2 beats, every beat (0.5), every half beat or quarter beat (1); Blur sharp \
+                copies (0) to a long smear; Centre X, Centre Y where they fall to; Colour 0 the picture's own colours \
+                (white on grey), above a tint. Heavy on the GPU.",
+        about: "Stepped square outlines whose copies keep falling into depth. *Fall* ties them to the beat. Heavy on the \
+                GPU.",
+        wgsl: include_str!("effects/pixel_matrix.wgsl"),
     },
 ];
 

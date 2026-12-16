@@ -221,6 +221,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Neon",
             "Oil paint",
             "Pin screen",
+            "Pixel matrix",
             "Pixel sort",
             "Pixelate",
             "RGB split",
