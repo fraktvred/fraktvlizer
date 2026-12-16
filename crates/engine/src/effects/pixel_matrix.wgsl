@@ -44,7 +44,6 @@ fn fx(uv: vec2f) -> vec3f {
     var front = vec3f(0.0);
     var front_line = 0.0;
     var trail = vec3f(0.0);
-    // No `continue` and no branch before the reads: `src` samples, which needs uniform control flow
     for (var i = 0; i < 48; i++) {
         let fi = f32(i);
         // step 0 is the flat top grid; the trail's steps shrink toward the centre as they sink
@@ -53,32 +52,38 @@ fn fx(uv: vec2f) -> vec3f {
         let q = ctr + (p - ctr) * g;
         let c = (floor(q / cs) + 0.5) * cs;
         let dir = sign(q - c + vec2f(1e-6));
+        // `src` samples, so it may not sit in a branch: the reads stay, only what follows them is skipped
         let here = src(pmatrix_uv(c));
-        let l = pmatrix_luma(here);
-        let lx = pmatrix_luma(src(pmatrix_uv(c + vec2f(dir.x * cs, 0.0))));
-        let ly = pmatrix_luma(src(pmatrix_uv(c + vec2f(0.0, dir.y * cs))));
-        let lq = floor(l * levels);
-        let step_x = select(0.0, 1.0, floor(lx * levels) != lq);
-        let step_y = select(0.0, 1.0, floor(ly * levels) != lq);
+        let beside_x = src(pmatrix_uv(c + vec2f(dir.x * cs, 0.0)));
+        let beside_y = src(pmatrix_uv(c + vec2f(0.0, dir.y * cs)));
         let e = abs(q - c);
         let w = px * g * 1.4;
-        // a merged side stays as a faint grid line
-        let line_x = (1.0 - smoothstep(0.0, w, cs * 0.5 - e.x)) * mix(0.12, 1.0, step_x) * max(l, lx * step_x);
-        let line_y = (1.0 - smoothstep(0.0, w, cs * 0.5 - e.y)) * mix(0.12, 1.0, step_y) * max(l, ly * step_y);
-        let line = max(line_x, line_y);
-        let tint = pmatrix_tint(here);
-        if (i == 0) {
-            front = tint * line;
-            front_line = line;
-        } else {
-            let edge = max(step_x, step_y);
-            // a square trails as deep as it is bright; at Depth 0 there is no trail, only the flat grid
-            let reaches = select(0.0, 1.0, z <= l && depth > 0.001);
-            // the copy's own step, and behind it (toward the top grid it came from) its motion blur
-            let back = (shift + 1.0 - fi) - 6.0 * floor((shift + 1.0 - fi) / 6.0);
-            let copy = 0.6 + 4.4 * exp(-back * mix(4.0, 0.35, blur));
-            let fade = exp(-z * 2.5) * smoothstep(0.0, 0.08, z);
-            trail += tint * line * (0.15 + 0.85 * edge) * fade * 0.2 * copy * reaches;
+        // a line lies only within `w` of a cell's side: elsewhere this step adds exactly nothing
+        if (any(cs * 0.5 - e < vec2f(w))) {
+            let l = pmatrix_luma(here);
+            let lx = pmatrix_luma(beside_x);
+            let ly = pmatrix_luma(beside_y);
+            let lq = floor(l * levels);
+            let step_x = select(0.0, 1.0, floor(lx * levels) != lq);
+            let step_y = select(0.0, 1.0, floor(ly * levels) != lq);
+            // a merged side stays as a faint grid line
+            let line_x = (1.0 - smoothstep(0.0, w, cs * 0.5 - e.x)) * mix(0.12, 1.0, step_x) * max(l, lx * step_x);
+            let line_y = (1.0 - smoothstep(0.0, w, cs * 0.5 - e.y)) * mix(0.12, 1.0, step_y) * max(l, ly * step_y);
+            let line = max(line_x, line_y);
+            let tint = pmatrix_tint(here);
+            if (i == 0) {
+                front = tint * line;
+                front_line = line;
+            } else {
+                let edge = max(step_x, step_y);
+                // a square trails as deep as it is bright; at Depth 0 there is no trail, only the flat grid
+                let reaches = select(0.0, 1.0, z <= l && depth > 0.001);
+                // the copy's own step, and behind it (toward the top grid it came from) its motion blur
+                let back = (shift + 1.0 - fi) - 6.0 * floor((shift + 1.0 - fi) / 6.0);
+                let copy = 0.6 + 4.4 * exp(-back * mix(4.0, 0.35, blur));
+                let fade = exp(-z * 2.5) * smoothstep(0.0, 0.08, z);
+                trail += tint * line * (0.15 + 0.85 * edge) * fade * 0.2 * copy * reaches;
+            }
         }
     }
     // the brightest top squares burn toward white
