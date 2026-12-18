@@ -193,6 +193,63 @@ fn perform_clears_from_the_menu_and_undoes_and_redoes() {
     assert!(show(&harness).layers[1].clips[1].is_none());
 }
 
+/// A click on a clip's name picks it for the inspector without playing it (Resolume's way); ⇧ and
+/// ⌘ on names pick more, which ⌘C, ⌘V and ⌫ then take together. A click on the picture still plays.
+#[test]
+fn perform_picks_clips_by_name_without_playing_them() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let name = |harness: &Harness<crate::App>, at: (usize, usize)| {
+        let rect = harness.state().slot_rects.iter().find(|(slot, _)| *slot == at).map(|(_, rect)| *rect).expect("on screen");
+        Pos2::new(rect.center().x, rect.bottom() - 6.0)
+    };
+    let modified = |harness: &mut Harness<crate::App>, at: Pos2, modifiers: Modifiers| {
+        harness.event(Event::ModifiersChanged(modifiers));
+        harness.event(Event::PointerMoved(at));
+        press(harness, at, true, modifiers);
+        press(harness, at, false, modifiers);
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run_steps(2);
+    };
+    let before = show(&harness);
+    let filled: Vec<usize> = (0..before.layers[1].clips.len())
+        .filter(|c| before.layers[1].clips[*c].is_some() && before.layers[1].playing != Some(*c))
+        .collect();
+    let (first, last) = (filled[0], filled[2]);
+    let at = name(&harness, (1, first));
+    modified(&mut harness, at, Modifiers::NONE);
+    assert_eq!(show(&harness).layers[1].playing, before.layers[1].playing, "a name click plays nothing");
+    let state = harness.state();
+    assert_eq!((state.clip_picked, state.selected), (Some((1, first)), 1));
+    assert_eq!(state.inspected_column(&show(&harness), 1), Some(first), "the inspector shows the picked clip");
+
+    // ⇧ picks every clip from the first to here; ⌘ takes one out again
+    let at = name(&harness, (1, last));
+    modified(&mut harness, at, Modifiers::SHIFT);
+    assert_eq!(harness.state().picked_clips(), filled[..3].iter().map(|c| (1, *c)).collect::<Vec<_>>());
+    let at = name(&harness, (1, filled[1]));
+    modified(&mut harness, at, Modifiers::COMMAND);
+    assert_eq!(harness.state().picked_clips(), [(1, first), (1, last)]);
+
+    // copied, cleared and pasted on the layer below in the same shape
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::C);
+    harness.key_press(Key::Backspace);
+    harness.run_steps(2);
+    assert!(show(&harness).layers[1].clips[first].is_none() && show(&harness).layers[1].clips[last].is_none());
+    harness.state_mut().pick_clip((2, 0));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::V);
+    harness.run_steps(2);
+    let pasted = show(&harness);
+    assert_eq!(
+        pasted.layers[2].clips[last - first].as_ref().map(|clip| clip.title()),
+        before.layers[1].clips[last].as_ref().map(|c| c.title())
+    );
+
+    // a click on the picture plays (⇧: now, whatever Launch waits for)
+    let at = slot_centre(&harness, (1, filled[1]));
+    modified(&mut harness, at, Modifiers::SHIFT);
+    assert_eq!(show(&harness).layers[1].playing, Some(filled[1]));
+}
+
 #[test]
 fn perform_effects_turn_off_and_reorder_and_clips_rename_and_take_dropped_sources() {
     let mut harness = whole_app(crate::Workspace::Perform);

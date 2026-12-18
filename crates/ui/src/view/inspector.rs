@@ -406,6 +406,14 @@ impl App {
         }
     }
 
+    /// The column whose clip the inspector shows on layer `selected`: the picked clip when it lies on
+    /// that layer (a click on a clip's name inspects it without playing it), else the one it plays.
+    pub(crate) fn inspected_column(&self, show: &Show, selected: usize) -> Option<usize> {
+        let layer = show.layers.get(selected)?;
+        let picked = self.clip_picked.filter(|at| at.0 == selected).map(|at| at.1);
+        picked.filter(|column| layer.clips.get(*column).is_some_and(Option::is_some)).or(layer.playing)
+    }
+
     pub(crate) fn inspector(&mut self, ui: &mut Ui, show: &mut Show, selected: usize) {
         profiling::scope!("inspector");
         let (mut spots, mut mapped) = (Vec::new(), None);
@@ -451,10 +459,11 @@ impl App {
         let signals = self.signals();
         let width = ui.available_width();
         let mut band = self.depth_band();
+        let shown = self.inspected_column(show, selected);
         let layer = &mut show.layers[selected];
         let top = ui.cursor().top();
         if let Some((column, clip)) =
-            layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.text.is_some())
+            shown.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.text.is_some())
         {
             section_named(ui, "Text clip", &clip.title());
             let colour = crate::text_clip::text_block(ui, clip, &signals, width, &mut |response, param| {
@@ -464,7 +473,7 @@ impl App {
                 *mapped = Some(Target::Colour { layer: Some(selected), column: Some(column), effect: None, colour: None, channel });
             }
         }
-        if let Some((column, clip, feed)) = layer.playing.and_then(|column| {
+        if let Some((column, clip, feed)) = shown.and_then(|column| {
             let clip = layer.clips.get_mut(column)?.as_mut()?;
             let feed = clip.feed?;
             Some((column, clip, feed))
@@ -505,8 +514,7 @@ impl App {
                 ui.label(egui::RichText::new(text).font(crate::style::body(11.0)).color(crate::style::ORANGE));
             }
         }
-        if let Some((column, clip)) = layer
-            .playing
+        if let Some((column, clip)) = shown
             .and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?)))
             .filter(|(_, clip)| clip.video.as_deref().is_some_and(engine::is_still))
         {
@@ -556,15 +564,17 @@ impl App {
                 },
             );
         }
+        // the playhead and cue points are the running player's: a picked video that doesn't play has none
         if let Some(title) = layer
             .live()
+            .filter(|_| shown == layer.playing)
             .filter(|clip| clip.video.as_deref().is_some_and(|path| !engine::is_still(path)))
             .map(|clip| clip.title().to_string())
         {
             section_named(ui, "Video", &title);
             self.video_block(ui, layer, &signals, width, spots);
         }
-        if let Some((column, clip)) = layer.playing.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))) {
+        if let Some((column, clip)) = shown.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))) {
             let title = clip.title().to_string();
             if let Some(patch) = &mut clip.patch {
                 section_named(ui, "Patch", &title);

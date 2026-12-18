@@ -155,6 +155,7 @@ impl App {
         };
         if matches!(act, Act::AddDeck | Act::SwitchDeck(_) | Act::DeleteDeck(_)) {
             (self.cue, self.clip_picked, self.queued) = (None, None, Vec::new());
+            self.also_picked.clear();
             self.forget_pictures();
         }
         self.restructure(moved, &before, show);

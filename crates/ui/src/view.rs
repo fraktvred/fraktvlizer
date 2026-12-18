@@ -468,14 +468,15 @@ impl App {
                 (input.modifiers.is_none() || input.modifiers == egui::Modifiers::SHIFT) && input.key_pressed(Key::Slash),
             )
         });
-        if delete && let Some(at) = self.clip_picked.take() {
-            clips::clear(show, at);
+        if delete && self.clip_picked.is_some() {
+            self.clear_clips(show, &self.picked_clips());
         }
         if escape {
             if self.map_mode {
                 self.map_mode = false;
             } else {
                 (self.cue, self.clip_picked) = (None, None);
+                self.also_picked.clear();
             }
         }
         if find {
@@ -501,6 +502,7 @@ impl App {
         let slot = |at: Slot| Some((moved.layer(at.0)?, moved.column(at.1)?));
         self.selected = moved.layer(self.selected).unwrap_or(0).min(show.layers.len().saturating_sub(1));
         (self.clip_picked, self.cue) = (self.clip_picked.and_then(slot), self.cue.and_then(slot));
+        self.also_picked = std::mem::take(&mut self.also_picked).into_iter().filter_map(slot).collect();
         self.patch_at = slot(self.patch_at).unwrap_or((0, 0));
         self.started_blank = std::mem::take(&mut self.started_blank).into_iter().filter_map(slot).collect();
         (self.queued, self.renaming) = (Vec::new(), None);
@@ -630,6 +632,7 @@ impl App {
         self.three.jam.forget();
         (self.selected, self.cue, self.clip_picked, self.queued, self.renaming, self.cut) = (0, None, None, Vec::new(), None, true);
         self.started_blank.clear();
+        self.also_picked.clear();
         // looks picked from the old show mean nothing in this one
         (self.jam.trail, self.jam.ahead, self.jam.held, self.jam.queued) = (Vec::new(), Vec::new(), Vec::new(), None);
         // layer ids of another show may be this one's

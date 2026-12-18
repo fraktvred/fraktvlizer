@@ -685,7 +685,7 @@ impl App {
             self.selected = layer;
         }
         if let (Some(layer), Some(column)) = (layer, column) {
-            self.clip_picked = Some((layer, column));
+            self.pick_clip((layer, column));
         }
         let said = format!("Target: {}", target.label(show));
         self.say(Ok(said));

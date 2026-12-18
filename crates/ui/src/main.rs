@@ -363,10 +363,12 @@ struct App {
     /// The Program and Preview monitors drawn this frame, and last frame's: a modal's scrim leaves those lit.
     monitors: Vec<egui::Rect>,
     lit: Vec<egui::Rect>,
-    /// Perform: the cued clip (Preview), the picked clip (what ⌘C and ⌫ act on), the copied clip.
+    /// Perform: the cued clip (Preview), the picked clip (what ⌘C and ⌫ act on, and what the
+    /// inspector shows), the clips ⇧- or ⌘-picked with it, the copied clips.
     cue: Option<clips::Slot>,
     clip_picked: Option<clips::Slot>,
-    clipboard: Option<Clip>,
+    also_picked: Vec<clips::Slot>,
+    clipboard: clips::Copied,
     /// Launch quantize, and what was fired and waits for its beat.
     queued: Vec<(f64, clips::Fire)>,
     /// Perform's Jam mode (`jam.rs`).
@@ -628,7 +630,8 @@ impl App {
             input_values: HashMap::new(),
             cue: None,
             clip_picked: None,
-            clipboard: None,
+            also_picked: Vec::new(),
+            clipboard: Vec::new(),
             queued: Vec::new(),
             renaming: None,
             renamed: None,

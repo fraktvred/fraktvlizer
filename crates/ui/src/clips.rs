@@ -161,6 +161,54 @@ pub fn add_effects(show: &mut Show, from: Slot, to: Slot, copy: bool) {
     }
 }
 
+/// Several picked clips dropped together: each goes from its slot by `by` (layers, columns), with
+/// `drop_clip`, or `add_effects` when `effects` (⇧). Returns where they went, in `from`'s order, or
+/// None and changes nothing when one would land off the deck.
+pub fn drop_many(show: &mut Show, from: &[Slot], by: (isize, isize), copy: bool, effects: bool) -> Option<Vec<Slot>> {
+    let to = |(layer, column): Slot| {
+        let layer = layer.checked_add_signed(by.0).filter(|layer| *layer < show.layers.len())?;
+        let column = column.checked_add_signed(by.1).filter(|column| *column < show.layers[layer].clips.len())?;
+        Some((layer, column))
+    };
+    let landed: Vec<Slot> = from.iter().map(|at| to(*at)).collect::<Option<_>>()?;
+    let mut moves: Vec<(Slot, Slot)> = from.iter().copied().zip(landed.iter().copied()).collect();
+    // the far side first: a slot is landed on only once the picked clip in it has gone on, so a
+    // swap only ever trades with a clip that was not picked
+    moves.sort_by_key(|((layer, column), _)| std::cmp::Reverse(*layer as isize * by.0 + *column as isize * by.1));
+    for (from, to) in moves {
+        if effects {
+            add_effects(show, from, to, copy);
+        } else {
+            drop_clip(show, from, to, copy);
+        }
+    }
+    Some(landed)
+}
+
+/// Clips copied together (⌘C on several picked), each at its place from the set's top left slot.
+pub type Copied = Vec<(Slot, Clip)>;
+
+/// The clips in `picked` as `Copied`; empty slots are left out.
+pub fn copy_of(show: &Show, picked: &[Slot]) -> Copied {
+    let top = picked.iter().map(|at| at.0).min().unwrap_or(0);
+    let left = picked.iter().map(|at| at.1).min().unwrap_or(0);
+    picked.iter().filter_map(|at| Some(((at.0 - top, at.1 - left), clip(show, *at)?.clone()))).collect()
+}
+
+/// `copied` put down with its top left slot on `at`, replacing what was there; returns the slots
+/// filled. Clips that would land off the deck are left out.
+pub fn paste(show: &mut Show, at: Slot, copied: &Copied) -> Vec<Slot> {
+    let mut filled = Vec::new();
+    for ((layer, column), clip) in copied {
+        let to = (at.0 + layer, at.1 + column);
+        if slot_mut(show, to).is_some() {
+            put(show, to, clip.clone());
+            filled.push(to);
+        }
+    }
+    filled
+}
+
 /// Copy a clip into the next empty slot on its layer; returns where it went.
 pub fn duplicate(show: &mut Show, at: Slot) -> Option<Slot> {
     let copy = clip(show, at)?.clone();
@@ -327,6 +375,60 @@ pub fn finish_fades(show: &mut Show, now: &Signals) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each slot's clip name ("" for empty), layer by layer.
+    fn names(show: &Show) -> Vec<Vec<String>> {
+        show.layers
+            .iter()
+            .map(|layer| layer.clips.iter().map(|clip| clip.as_ref().and_then(|c| c.name.clone()).unwrap_or_default()).collect())
+            .collect()
+    }
+
+    /// One layer of four slots holding `names` ("" empty), and a second layer of empty slots.
+    fn row(names: [&str; 4]) -> Show {
+        let mut show = Show::demo();
+        show.layers.truncate(2);
+        for layer in &mut show.layers {
+            layer.clips = vec![None; 4];
+            layer.playing = None;
+        }
+        for (column, name) in names.into_iter().enumerate().filter(|(_, name)| !name.is_empty()) {
+            show.layers[0].clips[column] = Some(Clip { name: Some(name.into()), ..Clip::new("Plasma") });
+        }
+        show
+    }
+
+    #[test]
+    fn several_clips_move_together_and_none_is_lost() {
+        // overlapping: A B moved one right swaps C round to the front
+        let mut show = row(["A", "B", "C", ""]);
+        assert_eq!(drop_many(&mut show, &[(0, 0), (0, 1)], (0, 1), false, false), Some(vec![(0, 1), (0, 2)]));
+        assert_eq!(names(&show)[0], ["C", "A", "B", ""]);
+        // and back one left the other way round
+        assert!(drop_many(&mut show, &[(0, 1), (0, 2)], (0, -1), false, false).is_some());
+        assert_eq!(names(&show)[0], ["A", "B", "C", ""]);
+        // copied with ⌥: the originals stay
+        let mut show = row(["A", "B", "", ""]);
+        drop_many(&mut show, &[(0, 0), (0, 1)], (0, 1), true, false);
+        assert_eq!(names(&show)[0], ["A", "A", "B", ""]);
+        // down a layer, and none off the deck
+        let mut show = row(["A", "", "B", ""]);
+        drop_many(&mut show, &[(0, 0), (0, 2)], (1, 1), false, false);
+        assert_eq!(names(&show), [["", "", "", ""], ["", "A", "", "B"]]);
+        let before = names(&show);
+        assert_eq!(drop_many(&mut show, &[(1, 1), (1, 3)], (0, 1), false, false), None);
+        assert_eq!(names(&show), before, "a move that falls off the deck changes nothing");
+    }
+
+    #[test]
+    fn copied_clips_paste_in_their_shape() {
+        let mut show = row(["", "A", "", "B"]);
+        let copied = copy_of(&show, &[(0, 3), (0, 1)]);
+        assert_eq!(paste(&mut show, (1, 0), &copied), [(1, 2), (1, 0)]);
+        assert_eq!(names(&show)[1], ["A", "", "B", ""]);
+        // what falls off the end is left out
+        assert_eq!(paste(&mut show, (1, 2), &copied), [(1, 2)]);
+    }
 
     #[test]
     fn only_videos_images_folders_and_models_are_playable() {

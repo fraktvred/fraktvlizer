@@ -472,12 +472,11 @@ impl App {
             Command::BypassNode if self.workspace == Workspace::ThreeD => self.three_toggle(show),
             // a picked row of the tree first, else the source
             Command::Duplicate if self.workspace == Workspace::ThreeD => self.three_duplicate(show),
-            Command::Cut | Command::Copy | Command::Paste | Command::Duplicate if perform => self.clip_command(command, show),
+            Command::Cut | Command::Copy | Command::Paste | Command::Duplicate if perform => {
+                self.clip_command(command, show, self.picked_clips())
+            }
             Command::Dice if perform && self.jam.on => self.jam_reroll(show),
-            Command::Dice | Command::Mutate if perform => match self.clip_picked {
-                Some(at) => self.dice_clip(show, at, command == Command::Mutate),
-                None => self.refuse("Pick a clip first: click it in the deck"),
-            },
+            Command::Dice | Command::Mutate if perform => self.dice_clips(show, &self.picked_clips(), command == Command::Mutate),
             _ => {}
         }
     }
@@ -495,25 +494,6 @@ impl App {
             (true, true) => "Redone",
         }
         .into()));
-    }
-
-    /// ⌘X ⌘C ⌘V ⌘D on the picked clip.
-    fn clip_command(&mut self, command: Command, show: &mut engine::Show) {
-        use crate::clips;
-        let Some(at) = self.clip_picked else { return self.refuse("Pick a clip first: click it in the deck") };
-        match command {
-            Command::Cut => self.clipboard = clips::clear(show, at),
-            Command::Copy => self.clipboard = clips::clip(show, at).cloned(),
-            Command::Paste => {
-                if let Some(clip) = self.clipboard.clone() {
-                    clips::put(show, at, clip);
-                }
-            }
-            _ => match clips::duplicate(show, at) {
-                Some(copy) => self.clip_picked = Some(copy),
-                None => self.refuse("No empty slot on this layer to duplicate into"),
-            },
-        }
     }
 
     /// The keyboard overview on `?`: every key coloured by what it does now.

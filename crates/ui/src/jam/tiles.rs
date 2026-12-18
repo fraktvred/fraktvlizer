@@ -826,7 +826,8 @@ impl App {
                 (self.selected, column)
             }
         };
-        (self.selected, self.inspect, self.clip_picked) = (at.0, crate::view::Inspect::Layer, Some(at));
+        (self.selected, self.inspect) = (at.0, crate::view::Inspect::Layer);
+        self.pick_clip(at);
         self.also_selected.clear();
         if show.layers.get(at.0).is_some_and(|layer| layer.playing != Some(at.1)) {
             self.fire(clips::Fire::Clip(at), show, false);

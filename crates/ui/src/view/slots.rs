@@ -9,6 +9,9 @@ const NAME_BAND_ALPHA: f32 = 0.78;
 /// How much GROUND covers a clip while it is dragged out of its slot (a guess).
 const DRAGGED_DIM: f32 = 0.55;
 
+/// The refusal when a clip command finds no clip picked.
+pub(crate) const PICK_FIRST: &str = "Pick a clip first: click its name in the deck";
+
 /// What a drop does to a slot, said on it while the drag is over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Landing {
@@ -104,17 +107,22 @@ impl App {
             self.drop_on(show, at, &drag, alt, shift);
         }
         if response.clicked() && !(self.map_mode && filled) {
-            let now = ui.input(|input| input.modifiers.shift);
+            let modifiers = ui.input(|input| input.modifiers);
+            // the name band picks, the picture plays; a click from the keyboard (no pointer) plays
+            let on_name = response.interact_pointer_pos().is_some_and(|pos| pos.y >= rect.bottom() - NAME_BAND);
             match (filled, alt) {
+                (true, false) if on_name || modifiers.command => self.pick_click(show, at, modifiers),
                 (true, true) => self.cue = Some(at),
                 (true, false) => {
-                    self.fire(Fire::Clip(at), show, now);
-                    (self.clip_picked, self.selected) = (Some(at), layer);
+                    self.fire(Fire::Clip(at), show, modifiers.shift);
+                    self.pick_clip(at);
+                    self.selected = layer;
                 }
                 (false, _) => {
                     if let Some(clip) = clips::source(self.armed) {
                         clips::put(show, at, clip);
-                        (self.clip_picked, self.selected) = (Some(at), layer);
+                        self.pick_clip(at);
+                        self.selected = layer;
                     }
                 }
             }
@@ -141,12 +149,10 @@ impl App {
             reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, format!("{name}, column {}: empty", column + 1)));
             let armed = self.armed;
             let response = response.hint_with(ui, || info::text("empty").key("Click", format!("Place {}", source_name(armed))));
-            if self.clipboard.is_some() {
+            if !self.clipboard.is_empty() {
                 menu::context(&response, |ui| {
-                    if menu::item(ui, "Paste", "⌘V", "Puts the copied clip here.")
-                        && let Some(clip) = self.clipboard.clone()
-                    {
-                        clips::put(show, at, clip);
+                    if menu::item(ui, "Paste", "⌘V", "Puts the copied clips here.") {
+                        self.clip_command(crate::keys::Command::Paste, show, vec![at]);
                     }
                 });
             }
@@ -239,10 +245,10 @@ impl App {
         if let Some(progress) = crate::transitions::incoming(show, layer, column, &self.signals()) {
             crate::transitions::progress_bar(ui, rect, progress);
         }
-        // picked (the clip ⌫, ⌘C, ⌘D and Dice act on; the inspector shows the layer's playing clip)
+        // picked (the clips ⌫, ⌘C, ⌘D and Dice act on; the inspector shows the first one picked)
         // is the picked look of every tab: RAISED with the focus() edge along its foot, beside the
         // playing ring rather than under it
-        let picked = self.clip_picked == Some(at);
+        let picked = self.clip_picked == Some(at) || self.also_picked.contains(&at);
         if picked {
             crate::widgets::picked_tab(painter, label);
         } else {
@@ -337,13 +343,25 @@ impl App {
     /// What a drop on a slot does.
     pub(crate) fn drop_on(&mut self, show: &mut Show, at: Slot, drag: &Drag, alt: bool, shift: bool) {
         match drag {
+            // a picked clip carries the others picked with it, each moved as far
+            // shortcut: the slot under the pointer says only what happens to the dragged clip, until a
+            // landing for several is asked for
+            Drag::Clip(from) if !self.also_picked.is_empty() && self.picked_clips().contains(from) => {
+                let by = (at.0 as isize - from.0 as isize, at.1 as isize - from.1 as isize);
+                let picked = self.picked_clips();
+                match clips::drop_many(show, &picked, by, alt, shift) {
+                    // the lead stays the lead where it landed
+                    Some(landed) => self.pick_all(landed),
+                    None => self.refuse("The picked clips don't fit there: one would land off the deck"),
+                }
+            }
             Drag::Clip(from) if shift => {
                 clips::add_effects(show, *from, at, alt);
-                self.clip_picked = Some(at);
+                self.pick_clip(at);
             }
             Drag::Clip(from) => {
                 clips::drop_clip(show, *from, at, alt);
-                self.clip_picked = Some(at);
+                self.pick_clip(at);
             }
             Drag::Source(index) => {
                 if let Some(clip) = clips::source(*index) {
@@ -372,13 +390,13 @@ impl App {
             Drag::Favourite(index) => {
                 if let Some(favourite) = self.favourites.get(*index) {
                     clips::put(show, at, Clip { name: favourite.name.clone(), ..favourite.clip.clone() });
-                    self.clip_picked = Some(at);
+                    self.pick_clip(at);
                 }
             }
             Drag::Object(id) => {
                 if let Some(object) = show.object(*id) {
                     clips::replace_source(show, at, Clip::of_object(object));
-                    self.clip_picked = Some(at);
+                    self.pick_clip(at);
                 }
             }
             Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) => {}
@@ -390,24 +408,127 @@ impl App {
         clips::clip(show, at).is_some_and(|clip| clips::dice(&mut clip.clone(), &[], &mut crate::graph::Rng(1), false).is_some())
     }
 
-    /// Dice (or Mutate) the clip in `at`, keeping the parameters a mapping drives.
-    pub fn dice_clip(&mut self, show: &mut Show, at: Slot, mutate: bool) {
-        let kept: Vec<usize> = self
-            .mappings
-            .iter()
-            .filter_map(|mapping| match mapping.target {
-                Target::ClipParam { layer, column, param } if (layer, column) == at => Some(param),
-                _ => None,
-            })
-            .collect();
-        let Some(clip) = show.layers.get_mut(at.0).and_then(|layer| layer.clips.get_mut(at.1)?.as_mut()) else {
-            return self.refuse("Pick a clip first: click it in the deck");
-        };
-        match clips::dice(clip, &kept, &mut self.rng, mutate) {
-            Some(changed) if mutate => self.say(Ok(format!("Mutate moved {changed} values. ⌘Z undoes."))),
-            Some(changed) => self.say(Ok(format!("Dice changed {changed} values. ⌘Z undoes."))),
-            None => self.refuse("Dice works on generator and patch clips"),
+    /// Dice (or Mutate) the clips in `slots`, keeping the parameters a mapping drives; clips Dice
+    /// can't take are passed over.
+    pub fn dice_clips(&mut self, show: &mut Show, slots: &[Slot], mutate: bool) {
+        let (mut values, mut diced, mut found) = (0, 0, false);
+        for at in slots {
+            let kept: Vec<usize> = self
+                .mappings
+                .iter()
+                .filter_map(|mapping| match mapping.target {
+                    Target::ClipParam { layer, column, param } if (layer, column) == *at => Some(param),
+                    _ => None,
+                })
+                .collect();
+            let Some(clip) = show.layers.get_mut(at.0).and_then(|layer| layer.clips.get_mut(at.1)?.as_mut()) else { continue };
+            found = true;
+            if let Some(changed) = clips::dice(clip, &kept, &mut self.rng, mutate) {
+                (values, diced) = (values + changed, diced + 1);
+            }
         }
+        let verb = if mutate { "Mutate moved" } else { "Dice changed" };
+        match diced {
+            0 if !found => self.refuse(PICK_FIRST),
+            0 => self.refuse("Dice works on generator and patch clips"),
+            1 => self.say(Ok(format!("{verb} {values} values. ⌘Z undoes."))),
+            _ => self.say(Ok(format!("{verb} {values} values in {diced} clips. ⌘Z undoes."))),
+        }
+    }
+
+    /// Picks `at` alone: the clip ⌫, ⌘C and Dice act on and the inspector shows.
+    pub(crate) fn pick_clip(&mut self, at: Slot) {
+        self.clip_picked = Some(at);
+        self.also_picked.clear();
+    }
+
+    /// Every picked clip, the one picked first (the inspector's) leading.
+    pub(crate) fn picked_clips(&self) -> Vec<Slot> {
+        self.clip_picked.into_iter().chain(self.also_picked.iter().copied()).collect()
+    }
+
+    /// What a clip's menu acts on: every picked clip when it is one of them, else it alone.
+    fn acting_on(&self, at: Slot) -> Vec<Slot> {
+        let picked = self.picked_clips();
+        if picked.contains(&at) { picked } else { vec![at] }
+    }
+
+    /// A click on a clip's name picks it without playing it (Resolume's way); ⇧ picks every clip
+    /// from the first picked to it, ⌘ (Ctrl elsewhere) adds or takes out this one, as on the layers.
+    fn pick_click(&mut self, show: &Show, at: Slot, modifiers: egui::Modifiers) {
+        match self.clip_picked {
+            Some(lead) if modifiers.shift => {
+                // clips of layers folded away in a group are out of sight, so they stay out
+                let shown = |layer: usize| show.layers[layer].group.and_then(|g| show.groups.get(g)).is_none_or(|group| !group.folded);
+                let columns = lead.1.min(at.1)..=lead.1.max(at.1);
+                self.also_picked = (lead.0.min(at.0)..=lead.0.max(at.0))
+                    .filter(|layer| shown(*layer))
+                    .flat_map(|layer| columns.clone().map(move |column| (layer, column)))
+                    .filter(|slot| *slot != lead && clips::clip(show, *slot).is_some())
+                    .collect();
+            }
+            Some(lead) if modifiers.command => {
+                if at == lead {
+                    // the next one picked leads, and the inspector shows it
+                    self.clip_picked = (!self.also_picked.is_empty()).then(|| self.also_picked.remove(0));
+                    self.selected = self.clip_picked.map_or(self.selected, |at| at.0);
+                } else if let Some(index) = self.also_picked.iter().position(|slot| *slot == at) {
+                    self.also_picked.remove(index);
+                } else {
+                    self.also_picked.push(at);
+                }
+            }
+            _ => {
+                self.pick_clip(at);
+                self.selected = at.0;
+            }
+        }
+        (self.inspect, self.cut) = (Inspect::Layer, true);
+    }
+
+    /// ⌘X ⌘C ⌘V ⌘D on `slots`: the picked clips, or those a clip's menu acts on. Paste puts the
+    /// copied clips down from the first slot, in the shape they were copied in.
+    pub(crate) fn clip_command(&mut self, command: crate::keys::Command, show: &mut Show, slots: Vec<Slot>) {
+        use crate::keys::Command;
+        let Some(&first) = slots.first() else { return self.refuse(PICK_FIRST) };
+        match command {
+            Command::Cut => {
+                self.clipboard = clips::copy_of(show, &slots);
+                self.clear_clips(show, &slots);
+            }
+            Command::Copy => self.clipboard = clips::copy_of(show, &slots),
+            Command::Paste if self.clipboard.is_empty() => self.refuse("Nothing copied yet: ⌘C a clip first"),
+            Command::Paste => {
+                let filled = clips::paste(show, first, &self.clipboard);
+                if filled.len() < self.clipboard.len() {
+                    self.refuse(format!("{} copied clips fell off the deck and were left out", self.clipboard.len() - filled.len()));
+                }
+                self.pick_all(filled);
+            }
+            _ => {
+                let copies: Vec<Slot> = slots.iter().filter_map(|at| clips::duplicate(show, *at)).collect();
+                if copies.len() < slots.len() {
+                    self.refuse("No empty slot on this layer to duplicate into");
+                }
+                self.pick_all(copies);
+            }
+        }
+    }
+
+    /// Empties `slots`, which are picked no more.
+    pub(crate) fn clear_clips(&mut self, show: &mut Show, slots: &[Slot]) {
+        for at in slots {
+            clips::clear(show, *at);
+        }
+        self.cue = self.cue.filter(|cue| !slots.contains(cue));
+        self.pick_all(self.picked_clips().into_iter().filter(|at| !slots.contains(at)).collect());
+    }
+
+    /// Picks `slots`, the first leading; none picked when it is empty.
+    fn pick_all(&mut self, slots: Vec<Slot>) {
+        let mut slots = slots.into_iter();
+        self.clip_picked = slots.next();
+        self.also_picked = slots.collect();
     }
 
     pub(crate) fn clip_menu(&mut self, response: &egui::Response, show: &mut Show, at: Slot) {
@@ -429,25 +550,21 @@ impl App {
                 }
             }
             menu::separator(ui);
-            if menu::item(ui, "Cut", "⌘X", "Removes the clip and keeps it for *Paste*.") {
-                self.clipboard = clips::clear(show, at);
+            // on a picked clip, the menu's edits act on every picked clip
+            use crate::keys::Command;
+            if menu::item(ui, "Cut", "⌘X", "Removes the clip (all picked ones) and keeps it for *Paste*.") {
+                self.clip_command(Command::Cut, show, self.acting_on(at));
             }
-            if menu::item(ui, "Copy", "⌘C", "Keeps a copy of the clip with its effects and parameters.") {
-                self.clipboard = clips::clip(show, at).cloned();
+            if menu::item(ui, "Copy", "⌘C", "Keeps a copy of the clip (all picked ones) with its effects and parameters.") {
+                self.clip_command(Command::Copy, show, self.acting_on(at));
             }
-            if self.clipboard.is_some() {
-                if menu::item(ui, "Paste", "⌘V", "Puts the copied clip here, replacing this one.")
-                    && let Some(clip) = self.clipboard.clone()
-                {
-                    clips::put(show, at, clip);
-                }
-            } else {
+            if self.clipboard.is_empty() {
                 menu::disabled(ui, "Paste", "⌘V", "Nothing copied yet; *Copy* or *Cut* a clip first.");
+            } else if menu::item(ui, "Paste", "⌘V", "Puts the copied clips here, replacing what is there.") {
+                self.clip_command(Command::Paste, show, vec![at]);
             }
-            if menu::item(ui, "Duplicate", "⌘D", "Copies the clip into the next empty slot on this layer.")
-                && clips::duplicate(show, at).is_none()
-            {
-                self.refuse("No empty slot on this layer to duplicate into");
+            if menu::item(ui, "Duplicate", "⌘D", "Copies the clip (all picked ones) into the next empty slot on its layer.") {
+                self.clip_command(Command::Duplicate, show, self.acting_on(at));
             }
             menu::separator(ui);
             menu::submenu(ui, "Replace source", "Swaps the source; the effects and name stay.", |ui| {
@@ -485,10 +602,10 @@ impl App {
             }
             if self.dice_able(show, at) {
                 if menu::item(ui, "Dice", "⌘R", "Sets the parameters at random; mapped and modulated ones stay. [⌘Z] undoes.") {
-                    self.dice_clip(show, at, false);
+                    self.dice_clips(show, &self.acting_on(at), false);
                 }
                 if menu::item(ui, "Mutate", "⇧⌘R", "Moves each parameter a little; mapped and modulated ones stay. [⌘Z] undoes.") {
-                    self.dice_clip(show, at, true);
+                    self.dice_clips(show, &self.acting_on(at), true);
                 }
             }
             if clips::clip(show, at).is_some_and(|clip| crate::graph::convert(clip).is_some())
@@ -521,8 +638,8 @@ impl App {
             if menu::item(ui, "Rename", "↵", "Gives the clip its own name.") {
                 self.renaming = clips::clip(show, at).map(|clip| (Rename::Clip(at), clip.title().to_string()));
             }
-            if menu::danger(ui, "Clear slot", "⌫", "Removes the clip; [⌘Z] brings it back.") {
-                clips::clear(show, at);
+            if menu::danger(ui, "Clear slot", "⌫", "Removes the clip (all picked ones); [⌘Z] brings it back.") {
+                self.clear_clips(show, &self.acting_on(at));
             }
         });
     }

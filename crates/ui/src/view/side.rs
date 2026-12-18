@@ -461,8 +461,13 @@ impl App {
         }
         let selected = self.selected.min(show.layers.len().saturating_sub(1));
         let Some(layer) = show.layers.get(selected) else { return };
-        let playing = layer.playing.and_then(|column| Some((column, layer.clips.get(column)?.as_ref()?.title().to_string())));
-        let right = playing.as_ref().map_or("nothing playing".into(), |(column, name)| format!("{name} in column {}", column + 1));
+        let shown = self.inspected_column(show, selected);
+        let clip = shown.and_then(|column| Some((column, layer.clips.get(column)?.as_ref()?.title().to_string())));
+        let right = match clip {
+            None => "nothing playing".into(),
+            Some((column, name)) if shown == layer.playing => format!("{name} in column {}", column + 1),
+            Some((column, name)) => format!("{name} in column {}, not playing", column + 1),
+        };
         strip_named(ui, "Layer", &layer.name, &right);
         egui::ScrollArea::vertical().id_salt("inspector").show(ui, |ui| {
             egui::Frame::new()
