@@ -128,8 +128,8 @@ pub const TEXTS: &[Text] = &[
     ),
     (
         "autopilot",
-        "Autopilot",
-        "Fires the next column on the phrase while Classic is shown. Layers, groups and clips with an Autopilot of their own play on by it.",
+        "Classic autopilot",
+        "Fires the next column on the phrase, in Jam too. Layers with an Autopilot of their own, and Jam autopilot's, play on by it.",
         &[("⇧A", "On / off in the mode shown"), ("N", "Next now"), ("H", "Hold")],
     ),
     (

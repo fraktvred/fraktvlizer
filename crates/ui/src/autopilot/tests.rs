@@ -270,7 +270,7 @@ fn skip_plans_another_tile() {
     at_beat(&mut harness, 24.0);
     let first = planned_tile(&harness).unwrap();
     let mut now = show(&harness);
-    harness.state_mut().autopilot_skip(&mut now);
+    harness.state_mut().autopilot_skip(true, &mut now);
     let second = planned_tile(&harness).expect("planned again");
     assert_ne!(first.tile, second.tile);
 }
@@ -739,7 +739,7 @@ fn skip_in_autopilot_is_never_fired_and_skip_passes_the_plan_over() {
     let first = planned_column(&harness).expect("a column");
     assert!(first >= 3, "{first}");
     let mut now = show(&harness);
-    harness.state_mut().autopilot_skip(&mut now);
+    harness.state_mut().autopilot_skip(false, &mut now);
     let second = planned_column(&harness).expect("another");
     assert!(second != first && second >= 3);
 }
@@ -777,6 +777,11 @@ fn render_autopilot() {
     at_beat(&mut harness, 57.0);
     harness.run_steps(4);
     harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-both.png")).unwrap();
+    // and in a narrow window with an own Autopilot too: three chips in the top bar
+    edit_show(&mut harness, |show| show.layers[other].autopilot = Some(engine::OwnAutopilot::default()));
+    harness.set_size(eframe::egui::Vec2::new(720.0, 1300.0));
+    harness.run_steps(4);
+    harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-both-720.png")).unwrap();
 }
 
 /// A caught drop strobes for a bar from the bar its look lands on, on Autopilot's own flag, never the user's switch;

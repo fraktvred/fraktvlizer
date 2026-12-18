@@ -535,19 +535,20 @@ impl App {
             }
             _ if value <= 0.5 => {}
             C::Toggle => self.autopilot_toggle(show),
-            C::Next => self.autopilot_next(show, false),
-            C::Skip => self.autopilot_skip(show),
-            C::Hold => self.autopilot_hold(show),
+            // keys and mappings act on the mode shown (user, 2026-12-18); the chips reach the other
+            C::Next => self.autopilot_next(self.jam.on, show, false),
+            C::Skip => self.autopilot_skip(self.jam.on, show),
+            C::Hold => self.autopilot_hold(self.jam.on, show),
             C::CatchDrops => self.prefs.autopilot.catch_drops = !self.prefs.autopilot.catch_drops,
         }
     }
 
-    /// Hold: nothing lands and the count stands still; letting go starts a new phrase.
-    pub(crate) fn autopilot_hold(&mut self, show: &mut Show) {
-        if !self.autopilot_on() {
+    /// Hold Jam's (`jam`) or Classic's: nothing lands and the count stands still; letting go starts a new phrase.
+    pub(crate) fn autopilot_hold(&mut self, jam: bool, show: &mut Show) {
+        if !self.autopilot.on[jam as usize] {
             return;
         }
-        let (jam, beat) = (self.jam.on, self.beat_now());
+        let beat = self.beat_now();
         self.autopilot_unplan(jam, show);
         let run = self.autopilot.run_mut(jam);
         let held = run.bar_of(beat) + 1;
@@ -562,13 +563,13 @@ impl App {
         }
     }
 
-    /// Next now: plan at once and land on the next bar line; the phrase restarts there. With
-    /// `settle` (a ↓ on the live look), never within `SETTLE` bars of Autopilot's last look.
-    pub(crate) fn autopilot_next(&mut self, show: &mut Show, settle: bool) {
-        if !self.autopilot_on() {
+    /// Next now for Jam's (`jam`) or Classic's: plan at once and land on the next bar line; the phrase
+    /// restarts there. With `settle` (a ↓ on the live look), never within `SETTLE` bars of its last look.
+    pub(crate) fn autopilot_next(&mut self, jam: bool, show: &mut Show, settle: bool) {
+        if !self.autopilot.on[jam as usize] {
             return;
         }
-        let (jam, beat) = (self.jam.on, self.beat_now());
+        let beat = self.beat_now();
         self.autopilot_unplan(jam, show);
         let run = self.autopilot.run_mut(jam);
         (run.hold, run.waiting) = (false, false);
@@ -637,9 +638,8 @@ impl App {
         }));
     }
 
-    /// Skip the planned tile or column of the mode shown: plan again without it.
-    pub(crate) fn autopilot_skip(&mut self, show: &mut Show) {
-        let jam = self.jam.on;
+    /// Skip the planned tile (`jam`) or column: plan again without it.
+    pub(crate) fn autopilot_skip(&mut self, jam: bool, show: &mut Show) {
         let Some(plan) = self.autopilot.run(jam).plan.clone() else { return };
         self.autopilot_unplan(jam, show);
         match &plan.what {

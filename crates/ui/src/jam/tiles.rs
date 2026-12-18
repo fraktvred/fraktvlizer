@@ -527,7 +527,7 @@ impl App {
         if !(no && self.autopilot_on() && self.jam.on) {
             return ". The output did not change.";
         }
-        self.autopilot_next(show, true);
+        self.autopilot_next(true, show, true);
         if self.autopilot.jam.plan.is_some() {
             ". Autopilot moves on soon."
         } else if self.autopilot.jam.rerolled {

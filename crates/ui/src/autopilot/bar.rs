@@ -154,11 +154,11 @@ impl App {
         right.spacing_mut().item_spacing.x = 4.0;
         let hold = Button::new("Hold").key("H").toggle(self.autopilot.run(self.jam.on).hold).show(&mut right).hint(ui, "autohold");
         if !self.map_spot(ui, hold.rect, Target::Autopilot(AutopilotControl::Hold), show) && hold.clicked() {
-            self.autopilot_hold(show);
+            self.autopilot_hold(jam, show);
         }
         let next = Button::new("Next").key("N").show(&mut right).hint(ui, "autonext");
         if !self.map_spot(ui, next.rect, Target::Autopilot(AutopilotControl::Next), show) && next.clicked() {
-            self.autopilot_next(show, false);
+            self.autopilot_next(jam, show, false);
         }
         // with nothing planned, Skip is faint text with no box: a faded box beside the well read as a stray divider
         let planned = self.autopilot.run(self.jam.on).plan.is_some();
@@ -166,9 +166,8 @@ impl App {
         let skip = if planned { skip } else { skip.quiet().enabled(false) };
         let skip = skip.show(&mut right).hint(ui, "autoskip");
         if !self.map_spot(ui, skip.rect, Target::Autopilot(AutopilotControl::Skip), show) && skip.clicked() {
-            self.autopilot_skip(show);
+            self.autopilot_skip(jam, show);
         }
-        let _ = jam;
     }
 
     /// What the bar's well says, in which colour, and whether Autopilot waits for the drop (the bass back).
@@ -283,6 +282,39 @@ impl App {
             (prefs.every_jam, prefs.seconds_jam) = (every, seconds);
         } else {
             (prefs.every_classic, prefs.seconds_classic) = (every, seconds);
+        }
+    }
+
+    /// The menu of a top-bar chip of Jam's (`jam`) or Classic's: Hold, Next, Skip and Turn off, so the
+    /// one playing while the other mode shows is reached from anywhere (user, 2026-12-18). Its keys are
+    /// named only on the mode shown's, which they act on.
+    pub(crate) fn autopilot_chip_menu(&mut self, chip: &egui::Response, jam: bool, show: &mut Show) {
+        let key = |key: &'static str| if jam == self.jam.on { key } else { "" };
+        let run = self.autopilot.run(jam);
+        let (held, planned) = (run.hold, run.plan.is_some());
+        let mut act = None;
+        egui::Popup::menu(chip).width(crate::menu::WIDTH).show(|ui| {
+            let hold = if held { "Let go" } else { "Hold" };
+            if crate::menu::item(ui, hold, key("H"), "Nothing lands and the count stands still; letting go starts a new phrase.") {
+                act = Some(AutopilotControl::Hold);
+            }
+            if crate::menu::item(ui, "Next now", key("N"), "Plans at once and lands on the next bar line.") {
+                act = Some(AutopilotControl::Next);
+            }
+            if planned && crate::menu::item(ui, "Skip", key("K"), "Plans again without what it planned.") {
+                act = Some(AutopilotControl::Skip);
+            }
+            crate::menu::separator(ui);
+            if crate::menu::danger(ui, "Turn off", "", "What plays stays as it is.") {
+                act = Some(AutopilotControl::Toggle);
+            }
+        });
+        match act {
+            Some(AutopilotControl::Hold) => self.autopilot_hold(jam, show),
+            Some(AutopilotControl::Next) => self.autopilot_next(jam, show, false),
+            Some(AutopilotControl::Skip) => self.autopilot_skip(jam, show),
+            Some(AutopilotControl::Toggle) => self.autopilot_switch(jam, show),
+            _ => {}
         }
     }
 }

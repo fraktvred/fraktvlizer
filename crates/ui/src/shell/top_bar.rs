@@ -111,23 +111,25 @@ impl App {
                 let tempo = engine::lock(&self.tempo);
                 (tempo.bpm, tempo.beat(now), tempo.auto)
             };
-            // a chip for each running, whichever mode is shown (user, 2026-12-18: both play at once)
-            let chip = |jam: bool, name: &str| {
-                self.autopilot.on[jam as usize].then(|| format!("{name} {}", self.autopilot_readout(jam, beat as f64)))
-            };
-            let autopilots = [chip(false, "Autopilot"), chip(true, "Jam autopilot")];
+            // a chip for each running, whichever mode is shown (user, 2026-12-18: both play at once); in
+            // short words where the bar has nothing left to give up, so none is cut off
             let owning = self.own_autopilots(show).len();
-            let own = (owning > 0).then(|| format!("Own autopilot {owning}"));
+            let words = |short: bool| {
+                let chip = |jam: bool, name: &str, short_name: &str| {
+                    let name = if short { short_name } else { name };
+                    self.autopilot.on[jam as usize].then(|| format!("{name} {}", self.autopilot_readout(jam, beat as f64)))
+                };
+                let own = (owning > 0).then(|| if short { format!("Own {owning}") } else { format!("Own autopilot {owning}") });
+                ([chip(false, "Classic autopilot", "Classic"), chip(true, "Jam autopilot", "Jam")], own)
+            };
+            let (mut autopilots, mut own) = words(false);
             let recording = self.recording_now().map(|(time, _)| format!("REC {time}"));
             let editing = {
                 let editing = engine::lock(&self.out.editing);
                 editing.all || !editing.screens.is_empty()
             };
             let lights_chips = self.lights_chips();
-            let chips: Vec<Option<&str>> = [
-                autopilots[0].as_deref(),
-                autopilots[1].as_deref(),
-                own.as_deref(),
+            let others: Vec<Option<&str>> = [
                 setup.test_pattern.then_some("TEST PATTERN"),
                 setup.identify.then_some("IDENTIFY"),
                 recording.as_deref(),
@@ -139,7 +141,16 @@ impl App {
             .chain(lights_chips.iter().map(|(words, _)| Some(*words)))
             .collect();
             let lamp = (!setup.rig.fixtures.is_empty()).then(|| dmx_lamp_width(ui, setup));
-            let crowd = self.crowd(ui, &tabs, auto, &chips, lamp);
+            let crowd_with = |autopilots: &[Option<String>; 2], own: &Option<String>| {
+                let ours = [autopilots[0].as_deref(), autopilots[1].as_deref(), own.as_deref()];
+                let chips: Vec<Option<&str>> = ours.into_iter().chain(others.iter().copied()).collect();
+                self.crowd(ui, &tabs, auto, &chips, lamp)
+            };
+            let mut crowd = crowd_with(&autopilots, &own);
+            if crowd == Crowd::Tempo {
+                (autopilots, own) = words(true);
+                crowd = crowd_with(&autopilots, &own);
+            }
 
             if crowd < Crowd::Wordmark {
                 ui.label(egui::RichText::new("FRAKTVLIZER").font(display(15.0)).color(FG));
@@ -210,8 +221,9 @@ impl App {
                 // only the mode shown's is the mapped Toggle's spot: the Toggle acts on that one
                 let mapped = jam == self.jam.on
                     && self.map_spot(ui, readout.rect, crate::controls::Target::Autopilot(crate::controls::AutopilotControl::Toggle), show);
-                if !mapped && readout.clicked() {
-                    self.autopilot_switch(jam, show);
+                if !mapped {
+                    // its controls, so the one playing unseen is reached without showing its mode
+                    self.autopilot_chip_menu(&readout, jam, show);
                 }
                 // the count moves with the beat, which nothing else redraws for
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
