@@ -254,6 +254,22 @@ fn old_files_keep_how_far_their_orbits_go() {
     assert!((old[0] - 0.5).abs() < 1e-6 && old[1] == 1.0, "{old:?}");
 }
 
+/// A file from before format 6 without a master chain gets the correction once; one with a chain
+/// keeps it, and a chain emptied in a format 6 file stays empty.
+#[test]
+fn old_files_without_a_master_chain_get_the_correction_once() {
+    let mut show = Show::new();
+    show.number_columns();
+    let json = serde_json::to_string(&ShowFile::from(&show)).unwrap();
+    let chain = |json: &str| serde_json::from_str::<ShowFile>(json).unwrap().into_show().effects;
+    assert!(chain(&json).is_empty(), "emptied in this format: stays empty");
+    assert_eq!(chain(&at_format(&json, 5)), Effect::correction());
+    let mut kept = Show { effects: vec![Effect::new("Hue").unwrap()], ..show };
+    kept.number_columns();
+    let json = serde_json::to_string(&ShowFile::from(&kept)).unwrap();
+    assert_eq!(chain(&at_format(&json, 5)), kept.effects, "a chain of its own stays as it was");
+}
+
 /// A save lands whole: it replaces what was there and leaves no `.part` file beside it.
 #[test]
 fn a_save_replaces_the_file_whole() {

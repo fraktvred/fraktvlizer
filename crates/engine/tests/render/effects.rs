@@ -25,6 +25,32 @@ fn brightness_and_contrast() {
     near(at(0.6, 0.0), 153);
 }
 
+/// The master chain new shows start with, and old ones get once (`Effect::correction`), leaves the
+/// picture as it was: a colourful generator to within a step, and a boosted white stays past white
+/// (half the master opacity leaves it white, where a clipped white would go grey).
+#[test]
+fn the_master_correction_at_rest_changes_nothing() {
+    let mut e = engine();
+    let drawn = |e: &mut Engine, show: &Show| {
+        e.render(show, 1.3, &Signals::default());
+        e.read_preview()
+    };
+    let bare = show(vec![layer("Plasma", Blend::Normal, 1.0)]);
+    let corrected = Show { effects: Effect::correction(), ..bare.clone() };
+    let (before, after) = (drawn(&mut e, &bare), drawn(&mut e, &corrected));
+    let most = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(most <= 1, "the picture moved by {most}");
+    let mut white = layer("Solid", Blend::Normal, 1.0);
+    let mut hdr = Effect::new("HDR boost").unwrap();
+    (hdr.params[0].value, hdr.params[1].value) = (1.0, 0.5);
+    white.clips[0].as_mut().unwrap().effects.push(hdr);
+    let mut boosted = show(vec![white]);
+    boosted.master.opacity = 0.5;
+    near(centre_of(&mut e, &boosted, &Signals::default()), 255);
+    boosted.effects = Effect::correction();
+    near(centre_of(&mut e, &boosted, &Signals::default()), 255);
+}
+
 /// HDR boost makes white brighter than white in the float composition: darkened by a later
 /// effect it is still white, where a plain white goes grey. The 8-bit preview shows it as white.
 #[test]

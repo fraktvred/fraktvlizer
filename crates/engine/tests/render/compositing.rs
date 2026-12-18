@@ -270,11 +270,11 @@ fn show_file_round_trips_with_what_plays_and_without_other_live_state() {
     // as a file, so its format steps run (a missing transition was a Cut before format 2)
     let old: Show = serde_json::from_str::<engine::ShowFile>(old).unwrap().show;
     assert!(old.layers[0].effects[0].enabled && !old.layers[0].bypass && old.layers[0].clips[0].as_ref().unwrap().name.is_none());
-    // and from before show structure with one deck, no groups, black, 60 fps
+    // and from before show structure with one deck, no groups, black, 60 fps, and the master correction (format 6)
     assert!(
         old.groups.is_empty()
             && old.decks.is_empty()
-            && old.effects.is_empty()
+            && old.effects == Effect::correction()
             && old.layers[0].group.is_none()
             && !old.layers[0].clips[0].as_ref().unwrap().fx
     );

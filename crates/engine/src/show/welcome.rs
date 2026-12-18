@@ -62,6 +62,7 @@ impl Show {
                 layer("Colour", Blend::Normal, next()),
                 layer("Top", Blend::Add, next()),
             ],
+            effects: Effect::correction(),
             ..Show::new()
         };
         show.decks = (decks.iter().enumerate())

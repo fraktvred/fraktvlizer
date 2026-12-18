@@ -475,6 +475,17 @@ impl Effect {
         })
     }
 
+    /// The master chain every show starts with (user, 2026-12-18): Grade and Brightness / contrast at
+    /// the values that leave the picture as it is, so a screen or beamer is corrected without adding an
+    /// effect first. Not at the effects' defaults: Grade's (Saturation 0.7, Split 0.6) change it.
+    pub fn correction() -> Vec<Effect> {
+        let at = |kind: &str, values: &[f32]| Effect {
+            params: values.iter().map(|value| Param::new(*value)).collect(),
+            ..Effect::new(kind).expect("a built-in effect")
+        };
+        vec![at("Grade", &[0.5, 0.5, 0.0, 0.0]), at("Brightness / contrast", &[0.5, 0.5])]
+    }
+
     /// `Show::mend`'s part: every value and colour within 0..1, no NaN.
     fn mend(&mut self) {
         self.params.iter_mut().for_each(Param::mend);
@@ -1012,8 +1023,20 @@ impl Serialize for ShowFile {
 /// Hole took the range below 0.25 (`hole_moved`), 2 since a layer's default transition is a
 /// Difference (`cut_was_default`), 3 since that Difference takes 4 beats, not 8
 /// (`difference_was_two_bars`), 4 since it takes 8 beats again (`difference_was_four_beats`), 5 since a
-/// 3D Orbit's full Radius is 0.9 of the object, not 1.5 (`orbit_shrank`).
-const FORMAT: u32 = 5;
+/// 3D Orbit's full Radius is 0.9 of the object, not 1.5 (`orbit_shrank`), 6 since every show has a
+/// master chain to correct the picture with (`correction_came`).
+const FORMAT: u32 = 6;
+
+/// A show from before format 6 with no master chain gets `Effect::correction` once, as new shows start
+/// with it (user, 2026-12-18); a chain emptied later stays empty, since its file is format 6 by then.
+fn correction_came(value: &mut serde_json::Value) {
+    let Some(map) = value.as_object_mut() else { return };
+    if map.get("effects").and_then(serde_json::Value::as_array).is_none_or(Vec::is_empty)
+        && let Ok(chain) = serde_json::to_value(Effect::correction())
+    {
+        map.insert("effects".into(), chain);
+    }
+}
 
 /// A 3D source's Orbit rows (`Show::objects`' children) went round 1.5 × Radius of the object before
 /// format 5 and 0.9 × Radius since (user, 2026-11-20: at full Radius the object left the frame), so a
@@ -1130,6 +1153,9 @@ impl<'de> Deserialize<'de> for ShowFile {
         }
         if format < 5 {
             orbit_shrank(&mut value);
+        }
+        if format < 6 {
+            correction_came(&mut value);
         }
         let playing = value.as_object_mut().and_then(|map| map.remove("playing"));
         let playing = playing.map(serde_json::from_value).transpose().map_err(D::Error::custom)?.unwrap_or_default();

@@ -696,6 +696,7 @@ impl App {
                         layer.clips.iter_mut().for_each(|clip| *clip = None);
                         layer.playing = None;
                     }
+                    new.effects = engine::Effect::correction();
                 }
                 self.replace_show(show, new, Cause::Load(Load::Fresh));
                 (self.path, self.no_file) = (PathBuf::from("untitled.json"), true);
