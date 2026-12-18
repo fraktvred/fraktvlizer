@@ -404,6 +404,10 @@ impl App {
             if menu::item(ui, "Ungroup", "⇧⌘G", "Removes the group and its effects; the layers stay.") {
                 self.pending.push(Act::Ungroup(index));
             }
+            if menu::danger(ui, "Clear group", "", "Empties every slot of its layers in this deck; [⌘Z] brings the clips back.") {
+                let layers: Vec<usize> = (0..show.layers.len()).filter(|&i| show.layers[i].group == Some(index)).collect();
+                self.clear_layers(show, &layers);
+            }
             if menu::danger(ui, "Delete group and layers", "", "Removes the group and every layer in it; [⌘Z] brings them back.") {
                 self.pending.push(Act::DeleteGroup(index));
             }

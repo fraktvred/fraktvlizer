@@ -577,6 +577,10 @@ impl App {
             self.map_item(ui, Target::LayerOpacity(index), show);
             self.ask_about_item(ui, || format!("layer {} › {}", index + 1, show.layers[index].name));
             menu::separator(ui);
+            let clear = if layers.len() > 1 { format!("Clear {} layers", layers.len()) } else { "Clear layer".to_string() };
+            if menu::danger(ui, &clear, "", "Empties every slot in this deck; the layer stays. [⌘Z] brings the clips back.") {
+                self.clear_layers(show, &layers);
+            }
             if layers.len() > 1 {
                 if menu::danger(
                     ui,

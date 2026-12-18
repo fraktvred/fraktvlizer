@@ -559,6 +559,13 @@ impl App {
         self.pick_all(self.picked_clips().into_iter().filter(|at| !slots.contains(at)).collect());
     }
 
+    /// Empties every slot of `layers` in the deck shown; the layers stay.
+    pub(crate) fn clear_layers(&mut self, show: &mut Show, layers: &[usize]) {
+        let slots: Vec<Slot> =
+            layers.iter().flat_map(|&layer| (0..show.layers[layer].clips.len()).map(move |column| (layer, column))).collect();
+        self.clear_clips(show, &slots);
+    }
+
     /// Picks `slots`, the first leading; none picked when it is empty.
     fn pick_all(&mut self, slots: Vec<Slot>) {
         let mut slots = slots.into_iter();
