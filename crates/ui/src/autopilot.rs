@@ -672,6 +672,28 @@ impl App {
         run.note = Some("Counting from yours".into());
     }
 
+    /// Before the inspector draws layer `selected`: the clip Jam autopilot plays there, to tell a hand edit
+    /// by (`jam_clip_edited`). Only the inspector's edits count (user, 2026-12-18: a value or effect of its
+    /// clip, never the layer's own settings or a mapped controller, which change it outside the inspector).
+    pub(crate) fn jam_clip_edited_from(&self, show: &Show, selected: usize) -> Option<engine::Clip> {
+        if !self.autopilot.on[1] || self.autopilot.jam.hold || self.jam_layer(show) != selected {
+            return None;
+        }
+        let layer = show.layers.get(selected)?;
+        let column = self.inspected_column(show, selected).filter(|column| layer.playing == Some(*column))?;
+        layer.clips.get(column)?.clone()
+    }
+
+    /// After the inspector drew: a value or effect of Jam autopilot's clip changed by hand counts as a pick
+    /// of the user's, so it plays a whole phrase before Autopilot's next look replaces it.
+    pub(crate) fn jam_clip_edited(&mut self, before: Option<engine::Clip>, show: &mut Show, selected: usize) {
+        let Some(before) = before else { return };
+        let now = show.layers.get(selected).and_then(|layer| layer.clips.get(layer.playing?)?.as_ref());
+        if now.is_some_and(|now| now.params != before.params || now.effects != before.effects || now.colours != before.colours) {
+            self.autopilot_hand(true, show);
+        }
+    }
+
     /// The plan of Jam's run (`jam`) or Classic's goes, and with it whatever it queued.
     pub(crate) fn autopilot_unplan(&mut self, jam: bool, show: &mut Show) {
         let Some(plan) = self.autopilot.run_mut(jam).plan.take() else { return };

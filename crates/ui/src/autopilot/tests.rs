@@ -477,6 +477,59 @@ fn classic_plans_at_bar_15_of_16_and_fires_on_the_line_whatever_launch_says_and_
     );
 }
 
+/// While Jam autopilot plays unseen, a hand edit of its clip's values in the inspector, and a hand fire
+/// reaching its layer, count from that bar; a value of another layer's clip does not.
+#[test]
+fn jams_autopilot_counts_from_a_hand_edit_or_fire_on_its_layer() {
+    let (mut harness, layer) = jam_app();
+    let before = show(&harness);
+    let other = (0..before.layers.len())
+        .find(|at| *at != layer && before.layers[*at].clips.iter().any(Option::is_some))
+        .expect("another layer with a clip");
+    edit_show(&mut harness, |show| show.layers[other].playing = show.layers[other].clips.iter().position(Option::is_some));
+    harness.state_mut().jam.on = false;
+    at_beat(&mut harness, 24.0);
+    assert!(planned_tile(&harness).is_some(), "Jam plans");
+    let edit = |harness: &mut Harness<App>, on: usize| {
+        let mut now = show(harness);
+        let state = harness.state_mut();
+        state.selected = on;
+        let before = state.jam_clip_edited_from(&now, on);
+        let column = now.layers[on].playing.expect("plays");
+        if let Some(param) = now.layers[on].clips[column].as_mut().and_then(|clip| clip.params.first_mut()) {
+            param.value = (param.value + 0.25).fract();
+        }
+        state.jam_clip_edited(before, &mut now, on);
+    };
+    edit(&mut harness, other);
+    assert!(planned_tile(&harness).is_some(), "another layer's clip edited: Jam's plan stands");
+    edit(&mut harness, layer);
+    let jam = &harness.state().autopilot.jam;
+    assert_eq!((jam.plan.is_none(), jam.phrase_from), (true, 24.0), "its own clip edited: it counts from there");
+    at_beat(&mut harness, 56.0);
+    assert!(planned_tile(&harness).is_none(), "16 bars from the edit, not from bar 1");
+    at_beat(&mut harness, 80.0);
+    assert!(planned_tile(&harness).is_some(), "plans two bars before the phrase from the edit ends");
+    let mut now = show(&harness);
+    let column = now.layers[layer].clips.iter().position(Option::is_some).expect("a clip");
+    harness.state_mut().fire(crate::clips::Fire::Clip((layer, column)), &mut now, true);
+    let jam = &harness.state().autopilot.jam;
+    assert_eq!((jam.plan.is_none(), jam.phrase_from), (true, 80.0), "a hand fire on its layer counts from there too");
+}
+
+/// Jam autopilot's layer deleted while it plays unseen: it turns itself off, never jumps to another.
+#[test]
+fn jams_autopilot_stops_when_its_layer_goes() {
+    let (mut harness, layer) = jam_app();
+    harness.state_mut().jam.on = false;
+    at_beat(&mut harness, 8.0);
+    edit_show(&mut harness, |show| {
+        show.layers.remove(layer);
+    });
+    at_beat(&mut harness, 9.0);
+    assert_eq!(harness.state().autopilot.on, [false, false]);
+}
+
 /// A column whose clips all lie on layers Classic leaves alone would "land" and change nothing: never chosen.
 #[test]
 fn classic_never_plans_a_column_that_would_change_no_layer() {

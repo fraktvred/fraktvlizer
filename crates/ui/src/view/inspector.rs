@@ -417,7 +417,9 @@ impl App {
     pub(crate) fn inspector(&mut self, ui: &mut Ui, show: &mut Show, selected: usize) {
         profiling::scope!("inspector");
         let (mut spots, mut mapped) = (Vec::new(), None);
+        let jams = self.jam_clip_edited_from(show, selected);
         self.inspector_params(ui, show, selected, &mut spots, &mut mapped);
+        self.jam_clip_edited(jams, show, selected);
         self.find_plugin(show);
         for (rect, target) in spots {
             self.map_spot(ui, rect, target, show);
