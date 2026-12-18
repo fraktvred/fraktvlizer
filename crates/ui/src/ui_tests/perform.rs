@@ -6,10 +6,14 @@ use super::*;
 fn perform_places_plays_cues_and_quantizes_clips() {
     use crate::clips::{Fire, Launch};
     let mut harness = whole_app(crate::Workspace::Perform);
-    // an empty slot gets the armed source; a filled one plays
+    // a click on an empty slot lets go of the picked clip, a double-click places the armed source
+    harness.state_mut().pick_clip((1, 1));
     let empty = slot_centre(&harness, (3, 5));
     click(&mut harness, empty);
     harness.run_steps(2);
+    assert_eq!((harness.state().clip_picked, show(&harness).layers[3].clips[5].is_none()), (None, true));
+    harness.run_steps(10); // past the double-click time
+    double_click(&mut harness, empty);
     assert_eq!(show(&harness).layers[3].clips[5].as_ref().map(|clip| clip.generator.clone()), Some(engine::GENERATORS[2].name.to_string()));
     let filled = slot_centre(&harness, (1, 1));
     click(&mut harness, filled);
@@ -33,6 +37,46 @@ fn perform_places_plays_cues_and_quantizes_clips() {
     harness.state_mut().queued[0].0 = f64::NEG_INFINITY; // the bar has come
     harness.run_steps(2);
     assert_eq!((show(&harness).layers[1].playing, harness.state().queued.len()), (Some(2), 0));
+}
+
+/// Several picked clips dragged together say what happens to all of them: "stops playing" where any
+/// layer stops, nothing where one would land off the deck, and `drop_on` does just that.
+#[test]
+fn a_drop_of_several_picked_clips_says_what_it_does_to_all() {
+    use crate::view::{Drag, Landing, group_landing};
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let mut before = show(&harness);
+    before.layers.truncate(3);
+    for layer in &mut before.layers {
+        layer.clips.iter_mut().for_each(|clip| *clip = None);
+        layer.playing = None;
+    }
+    before.layers[1].clips[1] = Some(engine::Clip::new("Plasma"));
+    before.layers[1].playing = Some(1);
+    before.layers[2].clips[0] = Some(engine::Clip::new("Rings"));
+    let picked = vec![(2, 0), (1, 1)];
+    let last = before.layers[2].clips.len() - 1;
+    let cases: Vec<(crate::clips::Slot, bool, Option<Landing>)> = vec![
+        // along the layers: Plasma plays on in its new column
+        ((2, 1), false, Some(Landing { word: "Move all", stops: false })),
+        // a layer down: Plasma leaves its layer, which stops
+        ((1, 0), false, Some(Landing { word: "Move all", stops: true })),
+        ((1, 0), true, Some(Landing { word: "Copy all", stops: false })),
+        // Plasma would land past the last column
+        ((2, last), false, None),
+    ];
+    for (at, alt, said) in cases {
+        assert_eq!(group_landing(&before, &picked, (2, 0), at, alt, false), said, "onto {at:?}, ⌥ {alt}");
+        let mut after = before.clone();
+        let app = harness.state_mut();
+        (app.clip_picked, app.also_picked) = (Some(picked[0]), vec![picked[1]]);
+        app.drop_on(&mut after, at, &Drag::Clip((2, 0)), alt, false);
+        let stopped = before.layers.iter().zip(&after.layers).any(|(was, now)| was.playing.is_some() && now.playing.is_none());
+        match said {
+            Some(landing) => assert_eq!(stopped, landing.stops, "onto {at:?}: stops as said"),
+            None => assert_eq!(after.layers, before.layers, "onto {at:?}: nothing said, nothing done"),
+        }
+    }
 }
 
 /// The word a slot shows under a drag is what the drop does: each case goes through `landing` and
@@ -795,7 +839,7 @@ fn the_inspector_puts_a_modulator_on_a_clip_parameter_and_takes_it_off() {
 }
 
 /// A generator dragged from the browser onto an empty slot becomes a clip of it there; one clicked
-/// in the browser is armed, and the next click on an empty slot places it.
+/// in the browser is armed, and the next double-click on an empty slot places it.
 #[test]
 fn a_generator_dropped_or_armed_onto_an_empty_slot_fills_it() {
     let mut harness = whole_app(crate::Workspace::Perform);
@@ -813,8 +857,8 @@ fn a_generator_dropped_or_armed_onto_an_empty_slot_fills_it() {
     harness.run_steps(2);
     assert_eq!(generator(&harness, (3, 6)), None);
     let empty = slot_centre(&harness, (3, 6));
-    click(&mut harness, empty);
-    harness.run_steps(2);
+    harness.run_steps(10); // past the double-click time of the click on Rings
+    double_click(&mut harness, empty);
     assert_eq!(generator(&harness, (3, 6)).as_deref(), Some("Rings"));
 }
 

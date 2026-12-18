@@ -60,6 +60,25 @@ pub(crate) fn landing(show: &Show, at: Slot, drag: &Drag, alt: bool, shift: bool
     }
 }
 
+/// What dropping the picked clips `picked`, carried by the one in `from`, on `at` does: each moves as
+/// far as `from` to `at` (`clips::drop_many`). Tried on a copy of the show, so "stops playing" is
+/// exact; None where one would land off the deck or nothing moves.
+pub(crate) fn group_landing(show: &Show, picked: &[Slot], from: Slot, at: Slot, alt: bool, shift: bool) -> Option<Landing> {
+    if from == at {
+        return None;
+    }
+    let by = (at.0 as isize - from.0 as isize, at.1 as isize - from.1 as isize);
+    let mut after = show.clone();
+    clips::drop_many(&mut after, picked, by, alt, shift)?;
+    let stops = show.layers.iter().zip(&after.layers).any(|(before, after)| before.playing.is_some() && after.playing.is_none());
+    let word = match (shift, alt) {
+        (true, _) => "Add effects",
+        (false, true) => "Copy all",
+        (false, false) => "Move all",
+    };
+    Some(Landing { word, stops })
+}
+
 /// A landing's words in the middle of `area`, wrapped where a narrow slot needs it; one that
 /// stops a playing clip says so in ORANGE.
 fn drop_words(ui: &Ui, area: Rect, landing: Landing) {
@@ -99,7 +118,10 @@ impl App {
         if filled {
             response.dnd_set_drag_payload(Drag::Clip(at));
         }
-        let landing = response.dnd_hover_payload::<Drag>().and_then(|drag| landing(show, at, &drag, alt, shift));
+        let landing = response.dnd_hover_payload::<Drag>().and_then(|drag| match (&*drag, self.carried(&drag)) {
+            (Drag::Clip(from), Some(picked)) => group_landing(show, &picked, *from, at, alt, shift),
+            _ => landing(show, at, &drag, alt, shift),
+        });
         let file_over =
             ui.input(|input| !input.raw.hovered_files.is_empty() && input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos)));
         let dragged = egui::DragAndDrop::payload::<Drag>(ui.ctx()).is_some_and(|drag| *drag == Drag::Clip(at));
@@ -118,19 +140,27 @@ impl App {
                     self.pick_clip(at);
                     self.selected = layer;
                 }
+                // a click beside the clips lets go of them, as in a list (user, 2026-12-18)
                 (false, _) => {
-                    if let Some(clip) = clips::source(self.armed) {
+                    self.clip_picked = None;
+                    self.also_picked.clear();
+                }
+            }
+        }
+        if response.double_clicked() {
+            match clips::clip(show, at) {
+                Some(clip) => self.renaming = Some((Rename::Clip(at), clip.title().to_string())),
+                // the first click of the two found it empty
+                None => {
+                    if !self.map_mode
+                        && let Some(clip) = clips::source(self.armed)
+                    {
                         clips::put(show, at, clip);
                         self.pick_clip(at);
                         self.selected = layer;
                     }
                 }
             }
-        }
-        if response.double_clicked()
-            && let Some(clip) = clips::clip(show, at)
-        {
-            self.renaming = Some((Rename::Clip(at), clip.title().to_string()));
         }
         let soloing = show.layers.iter().any(|l| l.solo);
         let lane = &show.layers[layer];
@@ -148,7 +178,7 @@ impl App {
             let name = lane.name.clone();
             reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, format!("{name}, column {}: empty", column + 1)));
             let armed = self.armed;
-            let response = response.hint_with(ui, || info::text("empty").key("Click", format!("Place {}", source_name(armed))));
+            let response = response.hint_with(ui, || info::text("empty").key("Double-click", format!("Place {}", source_name(armed))));
             if !self.clipboard.is_empty() {
                 menu::context(&response, |ui| {
                     if menu::item(ui, "Paste", "⌘V", "Puts the copied clips here.") {
@@ -343,12 +373,9 @@ impl App {
     /// What a drop on a slot does.
     pub(crate) fn drop_on(&mut self, show: &mut Show, at: Slot, drag: &Drag, alt: bool, shift: bool) {
         match drag {
-            // a picked clip carries the others picked with it, each moved as far
-            // shortcut: the slot under the pointer says only what happens to the dragged clip, until a
-            // landing for several is asked for
-            Drag::Clip(from) if !self.also_picked.is_empty() && self.picked_clips().contains(from) => {
+            // a picked clip carries the others picked with it, each moved as far (`group_landing` says it)
+            Drag::Clip(from) if let Some(picked) = self.carried(drag) => {
                 let by = (at.0 as isize - from.0 as isize, at.1 as isize - from.1 as isize);
-                let picked = self.picked_clips();
                 match clips::drop_many(show, &picked, by, alt, shift) {
                     // the lead stays the lead where it landed
                     Some(landed) => self.pick_all(landed),
@@ -445,6 +472,12 @@ impl App {
     /// Every picked clip, the one picked first (the inspector's) leading.
     pub(crate) fn picked_clips(&self) -> Vec<Slot> {
         self.clip_picked.into_iter().chain(self.also_picked.iter().copied()).collect()
+    }
+
+    /// The picked clips a drag carries: all of them when it carries one of several picked, else None.
+    fn carried(&self, drag: &Drag) -> Option<Vec<Slot>> {
+        let picked = self.picked_clips();
+        matches!(drag, Drag::Clip(from) if picked.len() > 1 && picked.contains(from)).then_some(picked)
     }
 
     /// What a clip's menu acts on: every picked clip when it is one of them, else it alone.

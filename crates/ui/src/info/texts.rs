@@ -87,7 +87,7 @@ pub const TEXTS: &[Text] = &[
         "empty",
         "Empty slot",
         "Places the source armed in the browser. A video file dropped here plays here.",
-        &[("Click", "Place"), ("Drop", "Add video")],
+        &[("Click", "Pick nothing"), ("Drop", "Add video")],
     ),
     (
         "column",
@@ -380,7 +380,7 @@ pub const TEXTS: &[Text] = &[
         "A search lists all three, the picked one first.\n-*Sources* what a clip plays\n- *Effects* on a clip, layer, the composition or a slot\n- *Media* the show's files",
         &[],
     ),
-    ("gen", "Generator", "Arms this source for the next empty slot you click.", &[("Click", "Arm"), ("Drag", "Place")]),
+    ("gen", "Generator", "Arms this source for the next empty slot you double-click.", &[("Click", "Arm"), ("Drag", "Place")]),
     (
         "mod",
         "Modulation",

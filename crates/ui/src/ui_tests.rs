@@ -46,6 +46,14 @@ pub fn click(harness: &mut Harness<impl Sized>, at: Pos2) {
     press(harness, at, false, Modifiers::NONE);
 }
 
+/// Two clicks at `at`, a step apart: one double-click.
+pub fn double_click(harness: &mut Harness<impl Sized>, at: Pos2) {
+    click(harness, at);
+    harness.run_steps(1);
+    click(harness, at);
+    harness.run_steps(2);
+}
+
 /// The whole app in a harness, 1440 × 1300, in `workspace`.
 pub(crate) fn whole_app(workspace: crate::Workspace) -> Harness<'static, crate::App> {
     // the fonts go in on the first frame and are used from the next
