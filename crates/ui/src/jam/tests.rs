@@ -1168,7 +1168,7 @@ fn a_jam_pick_of_the_same_video_plays_on() {
     let pick = Clip { effects: vec![Effect::new("Kaleido").unwrap()], ..show.layers[0].clips[0].clone().unwrap() };
     let mut picked = show.clone();
     land(&mut picked, 0, pick.clone(), &now).unwrap();
-    clips::start_fades(&show, &mut picked, &now, true);
+    clips::start_fades(&show, &mut picked, &now, engine::Transition::default());
     let layer = &picked.layers[0];
     assert_ne!(layer.playing, Some(0), "a new Jam clip");
     assert_eq!(layer.clock, Some(started), "plays on");
@@ -1181,7 +1181,7 @@ fn a_jam_pick_of_the_same_video_plays_on() {
     let mut fired = show.clone();
     fired.layers[0].clips[1] = show.layers[0].clips[0].clone();
     fired.layers[0].playing = Some(1);
-    clips::start_fades(&show, &mut fired, &now, true);
+    clips::start_fades(&show, &mut fired, &now, engine::Transition::default());
     assert_ne!(fired.layers[0].clock, Some(started));
 }
 

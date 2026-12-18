@@ -855,7 +855,7 @@ impl App {
         let now = self.signals();
         clips::stop_finished(&mut edit.show, &now, |path| self.duration(path));
         if !std::mem::take(&mut self.cut) {
-            clips::start_fades(&edit.before.0, &mut edit.show, &now, self.prefs.effect_changes);
+            clips::start_fades(&edit.before.0, &mut edit.show, &now, self.prefs.effect_transition);
         }
         if clips::finish_fades(&mut edit.show, &now) {
             ui.ctx().request_repaint();

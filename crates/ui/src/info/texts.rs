@@ -958,7 +958,7 @@ pub const TEXTS: &[Text] = &[
     (
         "set-effect-changes",
         "Effect changes",
-        "*Transition* runs the layer's transition when effects on a playing clip come, go, move or switch off. *Cut* shows it at once.",
+        "The transition run when effects on a playing clip come, go, move or switch off. *Cut* shows it at once.",
         &[],
     ),
     (

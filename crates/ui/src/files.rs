@@ -102,9 +102,11 @@ pub struct Settings {
     /// While the GPU keeps going over the frame budget, the costliest layers draw smaller
     /// (`engine::Engine::budget_ms`) until it fits; off, the output keeps the show's size and drops frames.
     pub lower_over_budget: bool,
-    /// Adding, removing, reordering or switching an effect on the clip a layer plays runs the
-    /// layer's transition, as a clip change does (`clips::start_fades`).
-    pub effect_changes: bool,
+    /// What adding, removing, reordering or switching an effect on the clip a layer plays runs
+    /// (`clips::start_fades`): its own kind and time, apart from the layers' clip transitions
+    /// (user, 2026-12-18); a Cut shows the change at once. Replaced the `effect_changes` switch,
+    /// which ran the layer's transition; its old value is ignored on load.
+    pub effect_transition: engine::Transition,
     /// The pointer hides over the output windows (`output::Output::set_cursor_hidden`).
     pub hide_cursor: bool,
     /// The audio input by name; None = the system's default.
@@ -228,8 +230,9 @@ impl Default for Settings {
             // user, 2026-11-16: 3D looks and fractals tanked the frame rate in Jam
             heavy_at_half: true,
             lower_over_budget: true,
-            // user, 2026-11-16: a Tunnel wrap coming or going jumped
-            effect_changes: true,
+            // user, 2026-11-16: a Tunnel wrap coming or going jumped; 2026-12-18: the layer's
+            // transition (Difference, 8 beats) was too slow for it. One beat is a guess.
+            effect_transition: engine::Transition { kind: engine::TransitionKind::Fade, length: 1.0, beats: true },
             // user, 2026-11-16
             hide_cursor: true,
             audio_input: None,

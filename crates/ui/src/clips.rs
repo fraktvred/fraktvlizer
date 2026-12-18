@@ -297,27 +297,30 @@ pub fn replace_source(show: &mut Show, at: Slot, mut new: Clip) {
 /// from what it played before: whichever way the change came (a click, a key, a mapping, a
 /// column, Stop, the Agent), it goes through here. A deck switch holds the clip, so it is no
 /// change. Runs only while the layers are the same ones as before (not after a load or a
-/// renumbering). With `effect_changes` (Settings › Effect changes), the clip it plays getting
-/// effects added, removed, reordered or switched on or off is a change too (user, 2026-11-16: a
-/// Tunnel wrap coming or going jumped); values moving are not.
-pub fn start_fades(before: &Show, show: &mut Show, now: &Signals, effect_changes: bool) {
+/// renumbering). The clip it plays getting effects added, removed, reordered or switched on or off
+/// runs `effect_transition` (Settings › Effect changes, its own apart from the layer's; user,
+/// 2026-11-16: a Tunnel wrap coming or going jumped; 2026-12-18: the layer's was too slow for it);
+/// values moving do not.
+pub fn start_fades(before: &Show, show: &mut Show, now: &Signals, effect_transition: engine::Transition) {
     if before.layers.len() != show.layers.len() {
         return;
     }
     for (old, layer) in before.layers.iter().zip(&mut show.layers) {
         let state = |layer: &engine::Layer| (layer.playing, layer.held.is_some());
         // nothing else started a transition this frame (a Jam pick starts its own)
-        if effect_changes
-            && state(old) == state(layer)
+        if state(old) == state(layer)
             && old.fade == layer.fade
             && let (Some(was), Some(is)) = (old.live(), layer.live())
             && chain(was) != chain(is)
             // the same clip but for its effects: a moved layer or another show is no effect change
             && without_effects(was) == without_effects(is)
         {
-            let transition = without_difference(layer.transition_to(Some(is)));
-            // the clip plays on: its clock is not started again; quick changes chain as any others do
-            layer.fade = (!transition.cuts()).then(|| Fade::after(old.fade.clone(), Some(was.clone()), old.clock, transition, now));
+            let transition = without_difference(effect_transition);
+            // the clip plays on: its clock is not started again; quick changes chain as any others do.
+            // A cut leaves a running clip transition alone rather than snapping it to its end.
+            if !transition.cuts() {
+                layer.fade = Some(Fade::after(old.fade.clone(), Some(was.clone()), old.clock, transition, now));
+            }
             continue;
         }
         // a deck switch holds the clip, and switching back plays it from its slot: no change either way
@@ -457,7 +460,7 @@ mod tests {
         let mut show = before.clone();
         show.layers[0].playing = Some(1);
         show.layers[1].playing = Some(0);
-        start_fades(&before, &mut show, &at(10.0), true);
+        start_fades(&before, &mut show, &at(10.0), Transition::default());
         let fade = show.layers[0].fade.as_ref().unwrap();
         assert_eq!((fade.from.as_ref().map(|clip| clip.generator.as_str()), fade.beat), (Some("Gradient"), 10.0));
         assert!(show.layers[1].fade.is_none());
@@ -468,11 +471,11 @@ mod tests {
         let mut own = show.clone();
         own.layers[0].clips[2].as_mut().unwrap().transition = Some(cut);
         own.layers[0].playing = Some(2);
-        start_fades(&show, &mut own, &at(0.0), true);
+        start_fades(&show, &mut own, &at(0.0), Transition::default());
         assert!(own.layers[0].fade.is_none());
         let mut stopped = show.clone();
         stopped.layers[0].stop();
-        start_fades(&show, &mut stopped, &at(0.0), true);
+        start_fades(&show, &mut stopped, &at(0.0), Transition::default());
         assert_eq!(stopped.layers[0].fade.as_ref().and_then(|fade| fade.from.as_ref()).map(|clip| clip.generator.as_str()), Some("Plasma"));
         assert_eq!(own.layers[0].clock.map(|clock| clock.beat), Some(0.0), "a new clip's clock starts");
 
@@ -493,7 +496,7 @@ mod tests {
         let mut switched = show.clone();
         switched.layers[0].held = switched.layers[0].live().cloned().map(|clip| engine::Held { deck: 0, column: 0, clip });
         switched.layers[0].playing = None;
-        start_fades(&show, &mut switched, &at(0.0), true);
+        start_fades(&show, &mut switched, &at(0.0), Transition::default());
         assert!(switched.layers[0].fade.is_none());
     }
 
@@ -501,7 +504,10 @@ mod tests {
     fn effects_added_or_taken_off_the_playing_clip_transition_and_chain() {
         use engine::{Effect, Transition, TransitionKind};
         let mut before = Show::demo();
-        before.layers[0].transition = Transition { kind: TransitionKind::Fade, length: 4.0, beats: true };
+        // the layer's own is slow: an effect change runs the effect transition, not this
+        before.layers[0].transition = Transition { kind: TransitionKind::Melt, length: 8.0, beats: true };
+        let quick = Transition { kind: TransitionKind::Fade, length: 1.0, beats: true };
+        let cut = Transition { kind: TransitionKind::Cut, ..quick };
         let at = |beat| Signals { beat, ..Signals::default() };
         before.layers[0].clips[0].as_mut().unwrap().effects.clear();
         let edit = |show: &Show, change: &dyn Fn(&mut Vec<Effect>)| {
@@ -510,25 +516,29 @@ mod tests {
             edited
         };
         let mut added = edit(&before, &|effects| effects.push(Effect::new("Tunnel wrap").unwrap()));
-        start_fades(&before, &mut added, &at(1.0), true);
+        start_fades(&before, &mut added, &at(1.0), quick);
         let fade = added.layers[0].fade.clone().expect("adding an effect transitions");
         assert!(fade.from.as_ref().unwrap().effects.is_empty() && fade.beat == 1.0);
+        assert_eq!(fade.transition, quick);
         assert_eq!(added.layers[0].clock, before.layers[0].clock, "the clip plays on");
         // a second change mid-way goes on from the picture as it is
         let mut more = edit(&added, &|effects| effects.push(Effect::new("Kaleido").unwrap()));
-        start_fades(&added, &mut more, &at(2.0), true);
+        start_fades(&added, &mut more, &at(1.5), quick);
         assert!(more.layers[0].fade.as_ref().unwrap().under.is_some());
+        // a cut shows the change at once and leaves a transition already running as it was
+        let mut cut_mid_way = edit(&added, &|effects| effects.push(Effect::new("Kaleido").unwrap()));
+        start_fades(&added, &mut cut_mid_way, &at(1.5), cut);
+        assert_eq!(cut_mid_way.layers[0].fade, added.layers[0].fade);
         // a Difference would black the shared source out halfway: it fades instead
-        before.layers[0].transition.kind = TransitionKind::Difference;
         let mut differs = edit(&before, &|effects| effects.push(Effect::new("Tunnel wrap").unwrap()));
-        start_fades(&before, &mut differs, &at(1.0), true);
+        start_fades(&before, &mut differs, &at(1.0), Transition { kind: TransitionKind::Difference, ..quick });
         assert_eq!(differs.layers[0].fade.as_ref().unwrap().transition.kind, TransitionKind::Fade);
-        // values moving, or the setting off, change nothing
+        // values moving, or a cut, start nothing
         let mut moved = edit(&before, &|_| {});
         moved.layers[0].clips[0].as_mut().unwrap().params[0].value = 0.9;
-        start_fades(&before, &mut moved, &at(1.0), true);
+        start_fades(&before, &mut moved, &at(1.0), quick);
         let mut off = edit(&before, &|effects| effects.push(Effect::new("Tunnel wrap").unwrap()));
-        start_fades(&before, &mut off, &at(1.0), false);
+        start_fades(&before, &mut off, &at(1.0), cut);
         assert!(moved.layers[0].fade.is_none() && off.layers[0].fade.is_none());
     }
 
