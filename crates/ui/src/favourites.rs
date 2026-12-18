@@ -4,7 +4,7 @@
 //! folder, across shows. Marked with Favourite beside Jam's Keep (the live Jam look) or from a
 //! clip's menu in Classic.
 //!
-//! They are read back in the browser: a Favourites folder, the last of the Sources tab, with one
+//! They are read back in the browser: a Favourites folder, the first of the Yours tab, with one
 //! sub-folder per main effect (`by_effect`), from where a look is dragged onto a slot whole or
 //! opened in Jam. The taste rules are tuned from them too, a lineage at a time (`lineages`).
 use eframe::egui::{self, Color32, Pos2, Rect, Ui, Vec2};
@@ -107,6 +107,12 @@ fn chain(clip: &Clip) -> impl Iterator<Item = &str> {
 /// 189 of 237, 2026-11-16), so they tell no look from another.
 fn main_effect(clip: &Clip) -> Option<&str> {
     chain(clip).find(|kind| crate::jam::in_body(kind))
+}
+
+/// A look's swatch in the browser: its source's folder colour.
+pub(crate) fn swatch(clip: &Clip) -> Color32 {
+    let folder = SOURCE_FOLDERS.iter().find(|(_, _, names)| names.contains(&clip.generator.as_str()));
+    folder.map_or(FAINT, |(_, colour, _)| colour.gamma_multiply(0.8))
 }
 
 /// What a look is, in a line: its source and its first shaping effects, without those in
@@ -424,8 +430,7 @@ impl App {
             return self.rename_field(&mut child, field.width());
         }
         let (title, whole) = (favourite.title(common), favourite.title(&[]));
-        let folder = SOURCE_FOLDERS.iter().find(|(_, _, names)| names.contains(&favourite.clip.generator.as_str()));
-        let swatch = folder.map_or(FAINT, |(_, colour, _)| colour.gamma_multiply(0.8));
+        let swatch = swatch(&favourite.clip);
         let side = if alike > 1 { format!("×{alike}") } else { String::new() };
         let look = favourite.clip.clone();
         let response = browser_row(ui, indent, &title, swatch, false, &side, DIM);

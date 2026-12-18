@@ -12,8 +12,15 @@ use std::path::Path;
 const KIND: &str = "fraktvlizer-settings";
 /// The settings folder's files carried, by their names there, beside the log's rolled-over parts
 /// (`log::parts`). Nothing else is ever written.
-const CARRIED: [&str; 6] =
-    ["settings.json", crate::favourites::FILE, profile::FILE, "templates.json", log::FILE, crate::lfo_editor::PRESETS_FILE];
+const CARRIED: [&str; 7] = [
+    "settings.json",
+    crate::favourites::FILE,
+    crate::folders::FILE,
+    profile::FILE,
+    "templates.json",
+    log::FILE,
+    crate::lfo_editor::PRESETS_FILE,
+];
 /// The file extension the export dialog offers.
 pub const EXTENSION: &str = "fraktvlizer-settings";
 

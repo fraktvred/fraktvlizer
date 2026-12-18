@@ -182,13 +182,19 @@ impl App {
         files.sort_by_cached_key(|media| file_name(&media.path).to_lowercase());
         // favourites are found by everything in them, and listed after everything else
         let liked = if searching { self.favourites_found(&query) } else { Vec::new() };
+        let filed = if searching { self.folder_items_found(&query) } else { Vec::new() };
         let count = if searching {
-            sources + effects + files.len() + liked.len()
+            sources + effects + files.len() + liked.len() + filed.len()
         } else {
-            [sources, effects, files.len()][self.browser_tab.min(2)]
+            let yours = self.folders.iter().map(|folder| folder.items.len()).sum::<usize>() + self.favourites.len();
+            [sources, effects, files.len(), yours][self.browser_tab.min(3)]
         };
+        // a row dragged out of a folder is let go of once nothing is dragged
+        if egui::DragAndDrop::payload::<Drag>(ui.ctx()).is_none() {
+            self.folder_dragged = None;
+        }
         // Media has no folders, and a search opens them all: there the strip says how many instead
-        let folds = self.browser_tab < 2 && !searching;
+        let folds = self.browser_tab != 2 && !searching;
         let bar = strip(ui, "Browser", &if folds { String::new() } else { count.to_string() });
         if folds {
             let mut bar = ui.new_child(
@@ -213,7 +219,7 @@ impl App {
             self.browser_find.retain(|c| c != '/');
             ui.add_space(2.0);
             let before = ui.cursor().min;
-            if let Some(tab) = segmented(ui, &["Sources", "Effects", "Media"], self.browser_tab, Some(width)) {
+            if let Some(tab) = segmented(ui, &["Sources", "Effects", "Media", "Yours"], self.browser_tab, Some(width)) {
                 self.browser_tab = tab;
             }
             info::over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), || info::text("browsertabs"));
@@ -231,8 +237,8 @@ impl App {
             }
             let mut objects: Vec<&engine::Object> = show.objects.iter().filter(|object| matches(&object.name, "3D")).collect();
             objects.sort_by_cached_key(|object| object.name.to_lowercase());
-            let tab = self.browser_tab.min(2);
-            let kinds: Vec<usize> = std::iter::once(tab).chain((0..3).filter(|kind| searching && *kind != tab)).collect();
+            let tab = self.browser_tab.min(3);
+            let kinds: Vec<usize> = std::iter::once(tab).chain((0..4).filter(|kind| searching && *kind != tab)).collect();
             for kind in kinds {
                 match kind {
                     0 => {
@@ -339,6 +345,9 @@ impl App {
                             }
                         }
                     }
+                    // the tab itself is drawn after the loop: its Favourites need the show to change
+                    3 if searching => self.browser_yours_found(ui, show, &filed),
+                    3 => {}
                     _ => {
                         // the Media tab lists files bare; a search puts them under their kind's heading
                         if searching && !files.is_empty() {
@@ -409,8 +418,8 @@ impl App {
             }
             if searching {
                 self.browser_favourites(ui, show, Some(&liked));
-            } else if self.browser_tab == 0 {
-                self.browser_favourites(ui, show, None);
+            } else if self.browser_tab == 3 {
+                self.browser_yours(ui, show);
             }
         });
         // a file dragged in from the desktop: everywhere but a slot it lands in Media

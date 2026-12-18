@@ -158,13 +158,22 @@ fn render_the_waiting_tile() {
     harness.render().expect("a GPU to render with").save(path).unwrap();
 }
 
-/// The whole app in Perform, `width` wide, with these favourites and the source folders folded,
-/// so the Favourites folder is in view.
+/// The whole app in Perform, `width` wide, with these favourites and the browser on the Yours tab,
+/// the Favourites folder unfolded.
 fn favourites_app(width: f32, favourites: Vec<crate::favourites::Favourite>) -> Harness<'static, crate::App> {
+    folders_app(width, favourites, Vec::new())
+}
+
+fn folders_app(
+    width: f32,
+    favourites: Vec<crate::favourites::Favourite>,
+    folders: Vec<crate::folders::Folder>,
+) -> Harness<'static, crate::App> {
     let mut themed = false;
     let mut app = crate::test_app(crate::Workspace::Perform);
     app.favourites = favourites;
-    app.browser_folded.extend(crate::view::SOURCE_FOLDERS.iter().map(|(folder, ..)| *folder));
+    app.folders = folders;
+    app.browser_tab = 3;
     assert!(app.browser_folded.remove("Favourites"), "the Favourites folder starts folded");
     let mut harness = Harness::builder().with_size(Vec2::new(width, 1300.0)).with_step_dt(STEP).build_ui_state(
         move |ui, app: &mut crate::App| {
@@ -182,14 +191,14 @@ fn favourites_app(width: f32, favourites: Vec<crate::favourites::Favourite>) -> 
 }
 
 #[test]
-fn the_favourites_folder_is_the_last_of_the_sources_tab_empty_with_one_and_with_many() {
+fn the_favourites_folder_is_the_first_of_the_yours_tab_empty_with_one_and_with_many() {
     let all = crate::favourites::tests::fixture();
     for width in [1440.0, 720.0] {
         for favourites in [Vec::new(), all[..1].to_vec(), all.clone()] {
             let count = favourites.len();
             let mut harness = favourites_app(width, favourites);
             let folder = harness.get_by_label("Favourites").rect();
-            assert!(folder.top() > harness.get_by_label("Live").rect().top(), "below Live");
+            assert!(folder.top() > harness.get_by_label("Yours").rect().top(), "below the tabs");
             let folders = harness.state_mut().favourite_folders();
             if count == 1 {
                 // a folder of one is a plain row
@@ -260,6 +269,80 @@ fn a_favourite_is_dragged_onto_a_slot_whole_previews_on_hover_and_is_renamed_and
     harness.get_by_label("Unfavourite").click();
     harness.run_steps(2);
     assert_eq!(harness.state().favourites.iter().map(|favourite| favourite.clip.generator.as_str()).collect::<Vec<_>>(), ["Plasma"]);
+}
+
+#[test]
+fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when_deleted() {
+    use crate::folders::{Folder, Item};
+    let look = engine::Clip { name: Some("Kick rings".into()), ..engine::Clip::new("Tunnel") };
+    let folders = vec![
+        Folder { id: 1, name: "Techno nights".into(), parent: None, pinned: false, items: Vec::new() },
+        Folder { id: 2, name: "Peak".into(), parent: Some(1), pinned: true, items: vec![Item::Look(Box::new(look.clone()))] },
+    ];
+    let mut favourites = Vec::new();
+    crate::favourites::toggle(&mut favourites, &engine::Clip::new("Plasma"), "Jam", "", None);
+    let mut harness = folders_app(1440.0, favourites, folders);
+    assert!(harness.query_by_label("Kick rings").is_none(), "folders start folded");
+    // the pin opens Peak and the folder it sits in
+    harness.get_by_label("Peak").click();
+    harness.run_steps(3);
+    assert!(harness.state().folders_open.is_superset(&[1, 2].into()));
+    // a filed look drags onto a slot whole, under the name it was filed with
+    let (from, to) = (harness.get_by_label("Kick rings").rect().center(), slot_centre(&harness, (1, 0)));
+    drag(&mut harness, from, to - from, Modifiers::NONE);
+    harness.run_steps(2);
+    assert_eq!(show(&harness).layers[1].clips[0], Some(look.clone()));
+    // a favourite dropped on a folder is filed there and stays a favourite
+    let (from, to) =
+        (harness.get_by_label("Plasma").rect().center(), harness.query_all_by_label("Techno nights").last().unwrap().rect().center());
+    drag(&mut harness, from, to - from, Modifiers::NONE);
+    harness.run_steps(2);
+    assert_eq!(harness.state().folders[0].items, [Item::Look(Box::new(engine::Clip::new("Plasma")))]);
+    assert_eq!(harness.state().favourites.len(), 1);
+    // New folder is named where it appears
+    harness.get_by_label("New folder").click();
+    harness.run_steps(2);
+    harness.event(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
+    harness.event(Event::Text("Closing".into()));
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.state().folders.iter().any(|folder| folder.name == "Closing" && folder.parent.is_none()));
+    // deleting Techno nights hands Peak and what it held up to the top
+    harness.query_all_by_label("Techno nights").last().unwrap().click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Delete folder").click();
+    harness.run_steps(2);
+    let folders = &harness.state().folders;
+    assert!(folders.iter().all(|folder| folder.id != 1));
+    assert_eq!(folders.iter().find(|folder| folder.id == 2).unwrap().parent, None);
+}
+
+/// The Yours tab with nested folders, a pin and a folder's menu open, at `width`:
+/// `FRAKTVLIZER_SHOT=yours.png FRAKTVLIZER_WIDTH=720 cargo test -p fraktvlizer render_your_folders -- --ignored`.
+#[test]
+#[ignore]
+fn render_your_folders() {
+    use crate::folders::{Folder, Item};
+    let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") else { return };
+    let width = std::env::var("FRAKTVLIZER_WIDTH").ok().and_then(|width| width.parse().ok()).unwrap_or(1440.0);
+    let folder = |id, name: &str, parent, items| Folder { id, name: name.into(), parent, pinned: false, items };
+    let look = |name: &str, generator| Item::Look(Box::new(engine::Clip { name: Some(name.into()), ..engine::Clip::new(generator) }));
+    let mut folders = vec![
+        folder(1, "Techno nights", None, Vec::new()),
+        folder(2, "Warm-up", Some(1), vec![look("Slow tunnel, amber", "Tunnel"), Item::Media("/nowhere/fog_loop_04.mov".into())]),
+        folder(3, "Peak", Some(1), vec![look("Kick rings", "Tunnel"), Item::Effect("Mirror".into()), Item::Source("Plasma".into())]),
+        folder(4, "Closing", Some(1), Vec::new()),
+        folder(5, "Kollekt 2026", None, Vec::new()),
+    ];
+    folders[2].pinned = true;
+    folders[4].pinned = true;
+    let mut harness = folders_app(width, crate::favourites::tests::fixture()[..12].to_vec(), folders);
+    harness.state_mut().browser_folded.insert("Favourites");
+    harness.state_mut().folders_open.extend([1, 2, 3]);
+    harness.run_steps(2);
+    harness.get_by_label("Closing").click_secondary();
+    harness.run_steps(3);
+    harness.render().expect("a GPU to render with").save(path).unwrap();
 }
 
 #[test]

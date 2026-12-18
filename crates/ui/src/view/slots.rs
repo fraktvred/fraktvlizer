@@ -47,7 +47,7 @@ pub(crate) fn landing(show: &Show, at: Slot, drag: &Drag, alt: bool, shift: bool
         }
         Drag::Source(_) | Drag::PluginSource(_) | Drag::Media(_) | Drag::Object(_) if filled => said("Replace source"),
         Drag::Effect(_) if filled => said("Add effect"),
-        Drag::Favourite(_) if filled => said("Replace"),
+        Drag::Favourite(_) | Drag::Look(_) if filled => said("Replace"),
         Drag::Shape(_) if filled => None,
         Drag::Source(_)
         | Drag::PluginSource(_)
@@ -55,8 +55,9 @@ pub(crate) fn landing(show: &Show, at: Slot, drag: &Drag, alt: bool, shift: bool
         | Drag::Object(_)
         | Drag::Effect(_)
         | Drag::Favourite(_)
+        | Drag::Look(_)
         | Drag::Shape(_) => said("Drop here"),
-        Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) => None,
+        Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) | Drag::Folder(_) => None,
     }
 }
 
@@ -430,13 +431,17 @@ impl App {
                     self.pick_clip(at);
                 }
             }
+            Drag::Look(clip) => {
+                clips::put(show, at, (**clip).clone());
+                self.pick_clip(at);
+            }
             Drag::Object(id) => {
                 if let Some(object) = show.object(*id) {
                     clips::replace_source(show, at, Clip::of_object(object));
                     self.pick_clip(at);
                 }
             }
-            Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) => {}
+            Drag::Card(..) | Drag::Layer(_) | Drag::Child(_) | Drag::Preset(_) | Drag::Folder(_) => {}
         }
     }
 

@@ -564,14 +564,17 @@ fn an_alt_click_or_a_button_folds_and_unfolds_every_browser_folder() {
     harness.run_steps(3);
     let folded = &harness.state().browser_folded;
     assert!(crate::view::SOURCE_FOLDERS.iter().all(|(folder, ..)| folded.contains(folder)), "{folded:?}");
+    // the tab's folders only: Favourites, in the Yours tab, keeps its fold
+    let none_folded =
+        |folded: &std::collections::BTreeSet<&str>| crate::view::SOURCE_FOLDERS.iter().all(|(folder, ..)| !folded.contains(folder));
     harness.get_by_label(first).click_modifiers(egui::Modifiers::ALT);
     harness.run_steps(3);
-    assert!(harness.state().browser_folded.is_empty());
+    assert!(none_folded(&harness.state().browser_folded));
     // the buttons under the tabs do the same
     harness.get_by_label("Fold all").click();
     harness.run_steps(3);
     assert!(harness.state().browser_folded.contains(first));
     harness.get_by_label("Unfold all").click();
     harness.run_steps(3);
-    assert!(harness.state().browser_folded.is_empty());
+    assert!(none_folded(&harness.state().browser_folded));
 }

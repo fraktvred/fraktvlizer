@@ -69,6 +69,10 @@ pub enum Drag {
     Shape(engine::ShapeKind),
     /// A favourite of the browser, by index (`App::favourites`): the whole look.
     Favourite(usize),
+    /// A look filed in one of your folders, named as it was filed (`folders::Item::Look`).
+    Look(Box<Clip>),
+    /// One of your folders, by id (`folders::Folder`).
+    Folder(u64),
     /// A 3D source, by its id (`Show::objects`).
     Object(u32),
     /// A row of the 3D tab's tree, by the child's id.
@@ -86,6 +90,8 @@ pub enum Rename {
     Deck(usize),
     /// A favourite's row in the browser, by index.
     Favourite(usize),
+    /// One of your folders in the browser's Yours tab, by id.
+    Folder(u64),
     /// A 3D source in the 3D tab's list, by id.
     Object(u32),
 }
@@ -317,12 +323,12 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
 /// How far a row inside a folder sits to the right of one outside.
 pub(crate) const IN_FOLDER: f32 = 14.0;
 
-fn source_name(index: usize) -> &'static str {
+pub(crate) fn source_name(index: usize) -> &'static str {
     GENERATORS.get(index).map_or_else(|| clips::CUSTOM[(index - GENERATORS.len()).min(clips::CUSTOM.len() - 1)], |def| def.name)
 }
 
 /// The source index of each name, in the order given (a folder's, `SOURCE_FOLDERS`).
-fn source_indices<'a>(names: &'a [&str]) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn source_indices<'a>(names: &'a [&str]) -> impl Iterator<Item = usize> + 'a {
     names.iter().filter_map(|name| (0..clips::SOURCES).find(|index| source_name(*index) == *name))
 }
 
@@ -345,6 +351,11 @@ impl App {
             Drag::Shape(kind) => kind.name().to_string(),
             Drag::Favourite(index) => match self.favourites.get(*index) {
                 Some(favourite) => favourite.name.clone().unwrap_or_else(|| favourite.clip.title().into_owned()),
+                None => return,
+            },
+            Drag::Look(clip) => clip.title().into_owned(),
+            Drag::Folder(id) => match self.folders.iter().find(|folder| folder.id == *id) {
+                Some(folder) => folder.name.clone(),
                 None => return,
             },
             Drag::Preset(name) => name.to_string(),
@@ -685,6 +696,7 @@ impl App {
             }
             Rename::Deck(index) => crate::structure::rename_deck(show, index, text),
             Rename::Favourite(index) => self.rename_favourite(index, text),
+            Rename::Folder(id) => self.rename_folder(id, text),
             Rename::Object(id) => {
                 if let Some(object) = show.object_mut(id).filter(|_| !text.is_empty()) {
                     object.name = text.clone();

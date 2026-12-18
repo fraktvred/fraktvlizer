@@ -397,7 +397,7 @@ pub const TEXTS: &[Text] = &[
     (
         "browsertabs",
         "Browser",
-        "A search lists all three, the picked one first.\n-*Sources* what a clip plays\n- *Effects* on a clip, layer, the composition or a slot\n- *Media* the show's files",
+        "A search lists all four, the picked one first.\n-*Sources* what a clip plays\n- *Effects* on a clip, layer, the composition or a slot\n- *Media* the show's files\n- *Yours* favourites and your own folders",
         &[],
     ),
     ("gen", "Generator", "Arms this source for the next empty slot you double-click.", &[("Click", "Arm"), ("Drag", "Place")]),

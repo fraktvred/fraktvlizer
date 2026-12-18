@@ -126,6 +126,8 @@ impl App {
                 self.say(Err(format!("Autosave failed: {problem}. Save with ⌘S to keep your changes.")));
             } else if named(crate::favourites::FILE) {
                 self.say(Err(format!("The favourites hold for this session only: could not write {}: {problem}", file.display())));
+            } else if named(crate::folders::FILE) {
+                self.say(Err(format!("Your folders hold for this session only: could not write {}: {problem}", file.display())));
             } else {
                 self.say(Err(format!("Could not write {}: {problem}", file.display())));
             }

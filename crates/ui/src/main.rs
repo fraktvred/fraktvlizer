@@ -36,6 +36,7 @@ mod edit;
 mod favourites;
 mod files;
 mod floating;
+mod folders;
 mod graph;
 mod icons;
 mod info;
@@ -469,6 +470,13 @@ struct App {
     /// The folders and rows of near-duplicates unfolded in the browser, by `Group::key` and
     /// the row's first look's time. They start folded, unlike `browser_folded`'s folders.
     favourites_open: std::collections::BTreeSet<u64>,
+    /// Your folders (`folders::FILE`), from the settings folder, and those unfolded in the Yours tab, by id.
+    folders: Vec<folders::Folder>,
+    folders_open: std::collections::BTreeSet<u64>,
+    /// A pinned folder clicked: opened and scrolled to as the tree is drawn.
+    folder_reveal: Option<u64>,
+    /// The folder and place of the row being dragged out of a folder, so a drop on another folder moves it.
+    folder_dragged: Option<(u64, usize)>,
     /// The wire a right-click on the canvas was on, and where the menu opened.
     wire_menu: Option<engine::Wire>,
     menu_at: egui::Pos2,
@@ -688,6 +696,10 @@ impl App {
             taste_remaking: None,
             favourite_folders: Default::default(),
             favourites_open: Default::default(),
+            folders: Vec::new(),
+            folders_open: Default::default(),
+            folder_reveal: None,
+            folder_dragged: None,
             wire_menu: None,
             menu_at: egui::Pos2::ZERO,
             port_renaming: None,
