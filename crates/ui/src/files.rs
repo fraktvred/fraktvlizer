@@ -140,8 +140,8 @@ pub struct Settings {
     /// Perform's MASTER lane folded to one strip (it starts open).
     #[serde(default)]
     pub master_folded: bool,
-    /// The master layer in use (user, 2026-12-18): off hides the MASTER lane and the dock's Effects
-    /// row and the output skips the master chain, which stays in the show for when it is on again.
+    /// The master layer in use (user, 2026-12-18): off hides the MASTER lane and the output skips the
+    /// master chain, which stays in the show for when it is on again.
     pub master_layer: bool,
     /// The first output window waits for its display (vsync); off for the least latency.
     pub sync_display: bool,

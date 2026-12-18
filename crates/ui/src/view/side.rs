@@ -74,7 +74,7 @@ pub(crate) fn composition_panel(
                     )
                 })
                 .inner;
-            // the row the master chain's Effects row left (it is in the MASTER lane now) goes to the fader
+            // two rows: the master chain's old row here went to the fader (the chain is in the MASTER lane)
             let fader = crate::transitions::crossfader(ui, &mut show.crossfader, 2.0 * ROW + ui.spacing().item_spacing.y);
             let (strobe, blackout) = ui
                 .horizontal(|ui| {

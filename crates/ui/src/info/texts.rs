@@ -450,12 +450,6 @@ pub const TEXTS: &[Text] = &[
         &[("Drag", "Drop an effect on the lane")],
     ),
     (
-        "compfx",
-        "Composition effects",
-        "An effect chain over the whole picture: after every layer and group, before output mapping.",
-        &[("Drag from Effects", "Add")],
-    ),
-    (
         "blackout",
         "Blackout",
         "Cuts every output to black and every light dark at once, and back. Its button turns orange while it is on.",
