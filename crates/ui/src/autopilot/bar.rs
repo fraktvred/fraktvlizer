@@ -17,7 +17,7 @@ const TRACK: f32 = 112.0;
 /// Segments the track shows at most; a longer phrase fills it by its share.
 const MOST_SEGMENTS: u32 = 32;
 /// The unit switch beside a length's number.
-const UNIT: f32 = 64.0;
+const UNIT: f32 = 56.0;
 
 /// A length as a whole number of bars or seconds, typed or dragged, with its unit beside it: the bar's
 /// Every, Settings › Autopilot and the clip, layer and group Autopilot rows. The number's response, for
@@ -67,7 +67,7 @@ impl App {
         row.spacing_mut().item_spacing.x = 4.0;
         let jam = self.jam.on;
         let (mut every, mut seconds) = self.autopilot_every();
-        let every_box = length_row(&mut row, "Every", &mut every, &mut seconds, 176.0).hint(ui, "autoevery");
+        let every_box = length_row(&mut row, "Every", &mut every, &mut seconds, 140.0).hint(ui, "autoevery");
         self.map_spot(ui, every_box.rect, Target::Autopilot(AutopilotControl::Every), show);
         if (every, seconds) != self.autopilot_every() {
             self.autopilot_set_every(every, seconds);
@@ -246,8 +246,10 @@ impl App {
             ui.painter().text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, left, body(12.0), MUTE);
             ui.painter().text(Pos2::new(rect.right(), rect.center().y), Align2::RIGHT_CENTER, right, body(12.0), colour);
         };
-        for layer in show.layers.iter().rev() {
-            let clip = layer.clips.get(planned.column).and_then(Option::as_ref);
+        for (index, layer) in show.layers.iter().enumerate().rev() {
+            // a layer with an Autopilot of its own plays on by it (`autopilot_keeps`)
+            let own = own::goes_its_own_way(show, index);
+            let clip = layer.clips.get(planned.column).and_then(Option::as_ref).filter(|_| !own);
             row(
                 ui,
                 &layer.name,

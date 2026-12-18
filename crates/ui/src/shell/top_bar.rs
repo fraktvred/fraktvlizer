@@ -214,14 +214,24 @@ impl App {
             // 2026-12-18: what changed by itself was easy to lose track of); a pick shows it in the inspector
             if let Some(said) = &own {
                 let chip = Button::new(said).on(true).show(ui).hint(ui, "own-autopilot-chip");
-                let mut go = None;
+                let (mut go, mut all_off) = (None, false);
                 egui::Popup::menu(&chip).width(menu::WIDTH).show(|ui| {
                     for (name, at, group) in self.own_autopilots(show) {
                         if menu::choice(ui, &name, if group { "group" } else { "layer" }, false) {
                             go = Some((at, group));
                         }
                     }
+                    menu::separator(ui);
+                    all_off = menu::danger(ui, "Turn all off", "", "Every clip, layer and group plays on as it is. ⌘Z brings them back.");
                 });
+                if all_off {
+                    show.groups.iter_mut().for_each(|group| group.autopilot = None);
+                    for layer in &mut show.layers {
+                        layer.autopilot = None;
+                        layer.clips.iter_mut().flatten().for_each(|clip| clip.autopilot = None);
+                    }
+                    self.say(Ok("Own autopilots off. ⌘Z brings them back.".into()));
+                }
                 if let Some((at, group)) = go {
                     self.workspace = Workspace::Perform;
                     if group {

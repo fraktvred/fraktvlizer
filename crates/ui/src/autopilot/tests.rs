@@ -609,6 +609,30 @@ fn classics_column_leaves_an_own_autopilot_alone_and_a_group_steps_its_layers_to
     }
 }
 
+/// A group whose first layer has no clip in the next column still steps on past it: that layer plays on
+/// in the column before, which must not start the count again.
+#[test]
+fn a_groups_own_autopilot_steps_on_past_a_column_its_first_layer_has_no_clip_in() {
+    let mut harness = classic_app();
+    harness.state_mut().autopilot.on = [false, false];
+    edit_show(&mut harness, |show| {
+        let clip = show.layers.iter().flat_map(|layer| layer.clips.iter().flatten()).find(|clip| clip.object.is_none()).unwrap().clone();
+        show.groups.push(engine::Group::new("Group"));
+        show.groups[0].autopilot = Some(engine::OwnAutopilot { next: engine::AutoNext::Next, every: 1, seconds: false });
+        show.layers.truncate(2);
+        show.layers[0].clips = vec![Some(clip.clone()), None, Some(clip.clone())];
+        show.layers[1].clips = vec![Some(clip.clone()), Some(clip.clone()), Some(clip)];
+        for layer in &mut show.layers {
+            (layer.group, layer.playing, layer.autopilot) = (Some(0), Some(0), None);
+        }
+    });
+    at_beat(&mut harness, 4.0);
+    let playing = |harness: &Harness<App>| show(harness).layers.iter().map(|layer| layer.playing).collect::<Vec<_>>();
+    assert_eq!(playing(&harness), [Some(0), Some(1)], "the first layer has nothing in column 2");
+    at_beat(&mut harness, 8.0);
+    assert_eq!(playing(&harness), [Some(2), Some(2)], "on to column 3 a bar later");
+}
+
 /// Each mode's button is its own switch (user, 2026-12-18): Jam's turned on from Classic waits for Jam.
 #[test]
 fn jams_autopilot_switched_on_from_classic_leaves_classics_alone() {
@@ -678,8 +702,14 @@ fn skip_in_autopilot_is_never_fired_and_skip_passes_the_plan_over() {
 fn render_autopilot() {
     let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") else { return };
     let mut harness = classic_app();
-    edit_show(&mut harness, |show| show.column_auto_mut(1).energy = Some(4));
-    at_beat(&mut harness, 57.0);
+    // a phrase of 25 bars, and the layer inspected on an Autopilot of its own: its rows and the top bar's chip
+    harness.state_mut().prefs.autopilot.every_classic = 25;
+    let selected = harness.state().selected;
+    edit_show(&mut harness, |show| {
+        show.column_auto_mut(1).energy = Some(4);
+        show.layers[selected].autopilot = Some(engine::OwnAutopilot { next: engine::AutoNext::Random, every: 6, seconds: false });
+    });
+    at_beat(&mut harness, 93.0);
     harness.run_steps(4);
     harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-classic.png")).unwrap();
     let (mut harness, _) = jam_app();

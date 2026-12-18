@@ -105,7 +105,7 @@ impl App {
     pub(super) fn autopilot_own(&mut self, show: &mut Show, beat: f64) {
         let bpm = engine::lock(&self.tempo).bpm as f64;
         let jam_layer = self.jam.on.then_some(self.selected);
-        let mut seen = Vec::new();
+        let (mut seen, mut stepped) = (Vec::new(), false);
         for index in 0..show.layers.len() {
             let layer = &show.layers[index];
             let (Some(own), Some(column)) = (layer_own(layer), layer.playing) else { continue };
@@ -117,6 +117,7 @@ impl App {
             let filled: Vec<usize> = (0..layer.clips.len()).filter(|column| playable(layer, *column)).collect();
             if let Some(to) = self.autopilot.own_due(owner, column, beat, beats(own, bpm), |roll| own.next.after(&filled, column, roll)) {
                 show.layers[index].playing = Some(to);
+                stepped = true;
             }
         }
         for (group, own) in show.groups.iter().enumerate().filter_map(|(at, group)| Some((at, group.autopilot?))) {
@@ -125,8 +126,16 @@ impl App {
                     show.layers[*index].group == Some(group) && Some(*index) != jam_layer && layer_own(&show.layers[*index]).is_none()
                 })
                 .collect();
-            let Some(column) = members.iter().find_map(|index| show.layers[*index].playing) else { continue };
             let owner = Owner::Group(show.groups[group].id);
+            // the column it stepped to while any member plays it: a member with no clip there plays on
+            // in the one before, and read first it reset the count, so the group stepped there for ever
+            let timed = self.autopilot.own.iter().find(|timer| timer.owner == owner).map(|timer| timer.column);
+            let plays = |column: usize| members.iter().any(|index| show.layers[*index].playing == Some(column));
+            let Some(column) =
+                timed.filter(|column| plays(*column)).or_else(|| members.iter().find_map(|index| show.layers[*index].playing))
+            else {
+                continue;
+            };
             seen.push(owner);
             let width = members.iter().map(|index| show.layers[*index].clips.len()).max().unwrap_or(0);
             let filled: Vec<usize> =
@@ -137,9 +146,14 @@ impl App {
                         show.layers[*index].playing = Some(to);
                     }
                 }
+                stepped = true;
             }
         }
         self.autopilot.own.retain(|timer| seen.contains(&timer.owner));
+        // a step of Autopilot's is no hand launch in Jam's log, as Classic's fires are not
+        if stepped {
+            self.jam.night.not_by_hand = true;
+        }
     }
 
     /// Before a queued fire lands: where it is Classic's planned column, what the layers that go their own
