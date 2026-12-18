@@ -125,15 +125,24 @@ pub fn dice(patch: &mut Patch, ids: &[u32], rng: &mut Rng) -> usize {
     ports.len()
 }
 
-/// Move every value of the patch a little (at most 0.1 either way); the ones shown in Perform
-/// stay, as with `dice`, unless every one is shown there.
+/// Move every value of the patch by `nudge`; the ones shown in Perform stay, as with `dice`,
+/// unless every one is shown there.
 pub fn mutate(patch: &mut Patch, rng: &mut Rng) -> usize {
     let mut ports: Vec<&mut Port> = patch.nodes.iter_mut().flat_map(|node| &mut node.ports).collect();
     unshown(&mut ports);
     for port in &mut ports {
-        port.param.value = (port.param.value + (rng.next() - 0.5) * 0.2).clamp(0.0, 1.0);
+        port.param.value = nudge(port.param.value, rng);
     }
     ports.len()
+}
+
+/// Mutate's step for one 0..1 value: 0.15 to 0.3 either way, turned back where it would run past
+/// an end, so every value visibly moves (user, 2026-12-18: at most ±0.1 often showed nothing).
+pub fn nudge(value: f32, rng: &mut Rng) -> f32 {
+    let step = 0.15 + rng.next() * 0.15;
+    let step = if rng.next() < 0.5 { -step } else { step };
+    let step = if (0.0..=1.0).contains(&(value + step)) { step } else { -step };
+    (value + step).clamp(0.0, 1.0)
 }
 
 /// Leave out the ports shown in Perform, unless that would leave none.
@@ -343,6 +352,17 @@ mod tests {
     }
 
     #[test]
+    fn a_nudge_always_moves_a_value_visibly_and_stays_in_range() {
+        let mut rng = Rng(3);
+        for start in [0.0, 0.05, 0.5, 0.9, 1.0] {
+            for _ in 0..200 {
+                let moved = nudge(start, &mut rng);
+                assert!((0.0..=1.0).contains(&moved) && (moved - start).abs() >= 0.15 - 1e-6, "{start} → {moved}");
+            }
+        }
+    }
+
+    #[test]
     fn dice_and_mutate_leave_what_is_shown_in_perform() {
         let mut patch = Patch::starter();
         let kaleido = patch.add("Kaleido", [0.0; 2]);
@@ -356,7 +376,7 @@ mod tests {
         let diced = patch.clone();
         mutate(&mut patch, &mut rng);
         for (now, was) in patch.nodes.iter().flat_map(|n| &n.ports).zip(diced.nodes.iter().flat_map(|n| &n.ports)) {
-            assert!((now.param.value - was.param.value).abs() <= 0.1 + 1e-6);
+            assert!((now.param.value - was.param.value).abs() <= 0.3 + 1e-6);
         }
     }
 

@@ -37,7 +37,7 @@ impl Fire {
     }
 }
 
-/// Dice (random values) or Mutate (each moved at most 0.1) a generator clip's parameters, or a
+/// Dice (random values) or Mutate (each moved by `graph::nudge`) a generator clip's parameters, or a
 /// patch clip's as the patch editor does; `kept` are generator parameters that stay (mapped ones),
 /// and modulated ones stay too, since something else is already moving them. None when the clip
 /// has nothing to dice (video, text, camera, effect and shape clips); else how many values changed.
@@ -60,7 +60,7 @@ pub fn dice(clip: &mut Clip, kept: &[usize], rng: &mut crate::graph::Rng, mutate
         if kept.contains(&index) || param.modulation.is_some() || aims(def.name, name) || crate::plugins::fixed(def.name, index) {
             continue;
         }
-        param.value = if mutate { (param.value + (rng.next() - 0.5) * 0.2).clamp(0.0, 1.0) } else { rng.next() };
+        param.value = if mutate { crate::graph::nudge(param.value, rng) } else { rng.next() };
         changed += 1;
     }
     Some(changed)
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(clip.params[1].value, before);
         let diced: Vec<f32> = clip.params.iter().map(|p| p.value).collect();
         assert_eq!(dice(&mut clip, &[2], &mut rng, true), Some(4));
-        assert!(clip.params.iter().zip(&diced).all(|(p, d)| (p.value - d).abs() <= 0.1 + 1e-6));
+        assert!(clip.params.iter().zip(&diced).all(|(p, d)| (p.value - d).abs() <= 0.3 + 1e-6));
         assert_eq!(dice(&mut Clip::video(std::path::Path::new("a.mov")), &[], &mut rng, false), None);
     }
 
