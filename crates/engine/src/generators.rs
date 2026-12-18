@@ -228,6 +228,9 @@ impl GeneratorDef {
             "Louvres" | "Twisted bars" => Some(params[3] * 0.112),
             // turn_so_far(0.45 * (0.2 + 1.8 * u.p.z)) links
             "Chains" => Some(0.45 * (0.2 + 1.8 * params[2])),
+            // turn_so_far((0.08 + 0.6 * u.q[0].z) * 0.0746) turns; Glass halo's Speed is u.q[0].y
+            "Chrome loop" => Some((0.08 + 0.6 * params[6]) * 0.0746),
+            "Glass halo" => Some((0.08 + 0.6 * params[5]) * 0.0746),
             _ => None,
         }
     }
@@ -400,6 +403,11 @@ impl GeneratorDef {
             ("Twisted bars", 0) => Steps::floor(16.0, 3.0, 1.0),
             // floor(p * 3 + 0.5): never, or every in_bars(8 / exp2(k)) beats
             ("Tumblers", 3) | ("Louvres", 4) | ("Twisted bars", 4) => Steps::names(&["Never", "Every bar", "Every 2 beats", "Every beat"]),
+            // floor(p * 4 + 0.5) half turns
+            ("Chrome loop", 2) => Steps::names(&["None", "Half", "1 turn", "1½ turns", "2 turns"]),
+            // floor(p * 2 + 0.5) + 1 ribbons; floor(p * 3 + 0.5) half turns
+            ("Chrome ribbons", 0) => Steps::names(&["1", "2", "3"]),
+            ("Chrome ribbons", 5) => Steps::names(&["Off", "Half turn", "1 turn", "1½ turns"]),
             // 54 + floor(p * 162) rows
             ("Brian's Brain", 0) => Steps::floor(162.0, 54.0, 1.0),
             // exp2(1 + floor(p * 3 + 0.5))
@@ -1904,6 +1912,58 @@ pub const GENERATORS: &[GeneratorDef] = &[
         about: "Spiked steel chains running up and down under a hard light. *Step* makes them jump on the beat, \
          *Spikes* grows the thorns.",
         wgsl: include_str!("generators/chains.wgsl"),
+    },
+    // The three below are the user's picks from the chrome loop playground (2026-12-18, WebGL prototypes after a
+    // poster's floating chrome ribbon), with the defaults chosen there; they share `generators/chrome.wgsl`.
+    GeneratorDef {
+        name: "Chrome loop",
+        params: &[
+            ("Size", 0.4),
+            ("Width", 0.45),
+            ("Twist", 0.25),
+            ("Saddle", 0.55),
+            ("Prism", 0.5),
+            ("Kick", 0.6),
+            ("Speed", 0.25),
+            ("Colour", 0.0),
+        ],
+        look: "One flat band of liquid chrome bent into a closed loop, floating tipped towards the camera in the middle \
+         of a black frame and slowly turning and rocking; a mirror of a dark studio, mostly grey with long bright white \
+         streaks of light running along its curves, with thin red and blue fringes at its edges. Size small (0) to \
+         filling the frame (1); Width a thin wire (0) to a wide band (1); Twist how often the band turns over round the \
+         loop (none, half, up to two turns); Saddle a flat ring (0) to lifted in two lobes so it seems to fold over \
+         itself (1); Prism how far the colours split at its edges (0 none); Kick how hard a kink of twist shoots round \
+         the band on each beat, wringing it over and lifting it as it passes (0 none); Speed how fast it turns; Colour \
+         0 silver, above it a neon colour running through the streaks, the value turning the hue. Heavy on the GPU.",
+        about: "A floating loop of liquid chrome, streaked with light. *Saddle* folds it, *Kick* wrings a kink round it.",
+        wgsl: concat!(include_str!("generators/chrome.wgsl"), include_str!("generators/chrome_loop.wgsl")),
+    },
+    GeneratorDef {
+        name: "Chrome ribbons",
+        params: &[("Ribbons", 0.5), ("Width", 0.4), ("Flow", 0.5), ("Twist", 0.35), ("Prism", 0.5), ("Kick", 2.0 / 3.0), ("Colour", 0.0)],
+        look: "Long thin ribbons of liquid chrome flowing across a black frame from side to side like satin in water, \
+         each turning over along its length; a mirror of a dark studio, grey with bright white streaks of light \
+         sliding along them, with thin red and blue fringes at their edges. Ribbons one to three; Width narrow (0) \
+         to wide (1); Flow how far they wave up, down and towards the camera (0 nearly straight); Twist how often they \
+         turn over along their length; Prism how far the colours split at their edges (0 none); Kick how far a roll \
+         runs along each ribbon from left to right on each beat, lifting it (off, a half turn, one or one and a half \
+         turns); Colour 0 silver, above it a neon colour running through the streaks, the value turning the hue. \
+         Heavy on the GPU.",
+        about: "Chrome ribbons flowing like satin; on each beat a roll runs along them. *Flow*, *Kick*.",
+        wgsl: concat!(include_str!("generators/chrome.wgsl"), include_str!("generators/chrome_ribbons.wgsl")),
+    },
+    GeneratorDef {
+        name: "Glass halo",
+        params: &[("Size", 0.4), ("Thickness", 0.5), ("Saddle", 0.5), ("Prism", 0.6), ("Gloss", 0.5), ("Speed", 0.2), ("Colour", 0.0)],
+        look: "A thick loop of clear glass floating tipped towards the camera in the middle of a black frame, slowly \
+         turning: the bright bars of a dark studio are bent through it into curved white streaks, its inner edges \
+         breaking into rainbow fringes, and its rim mirrors them. Size small (0) to filling the frame (1); Thickness a \
+         slim (0) to a fat ring (1); Saddle a flat ring (0) to lifted in two lobes (1); Prism how far the colours part \
+         as the light bends through it (0 clear white); Gloss how much its rim mirrors (0 little); Speed how fast it \
+         turns; Colour 0 clear, above it a neon colour running through the light, the value turning the hue. Heavy on \
+         the GPU.",
+        about: "A ring of clear glass that bends the light into rainbows at its edges. *Prism*, *Saddle*.",
+        wgsl: concat!(include_str!("generators/chrome.wgsl"), include_str!("generators/glass_halo.wgsl")),
     },
 ];
 

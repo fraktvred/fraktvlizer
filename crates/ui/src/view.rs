@@ -125,9 +125,13 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Warp",
         ],
     ),
-    ("Flow", WGSL, &["Aurora", "Caustics", "Cells", "Clouds", "Metaballs", "Noise flow", "Plasma", "Ridges", "Strudel"]),
+    ("Flow", WGSL, &["Aurora", "Caustics", "Cells", "Chrome ribbons", "Clouds", "Metaballs", "Noise flow", "Plasma", "Ridges", "Strudel"]),
     // single raymarched things in a void, or a field of them
-    ("Objects", Color32::from_rgb(0xb0, 0xc4, 0xde), &["Blob", "Chains", "Cubes", "Knot", "Louvres", "Tumblers", "Twisted bars"]),
+    (
+        "Objects",
+        Color32::from_rgb(0xb0, 0xc4, 0xde),
+        &["Blob", "Chains", "Chrome loop", "Cubes", "Glass halo", "Knot", "Louvres", "Tumblers", "Twisted bars"],
+    ),
     // raymarched heightfields and fields of solids the camera flies over
     ("Landscapes", Color32::from_rgb(0x7c, 0xd8, 0x9a), &["Columns", "Mountains", "Spikes", "Waves"]),
     (

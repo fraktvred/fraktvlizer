@@ -230,6 +230,9 @@ pub(crate) const LOOKS: &[(&str, f32, f32)] = &[
     ("Louvres", 0.401, 0.403),
     ("Twisted bars", 0.356, 0.356),
     ("Chains", 0.118, 0.117),
+    ("Chrome loop", 0.028, 0.029),
+    ("Chrome ribbons", 0.101, 0.102),
+    ("Glass halo", 0.054, 0.062),
 ];
 
 /// Every generator's fine detail and motion at its defaults, as Jam's tiles are measured
@@ -337,6 +340,9 @@ pub(crate) const BUSY: &[(&str, f32, f32)] = &[
     ("Louvres", 0.121, 0.212),
     ("Twisted bars", 0.051, 0.073),
     ("Chains", 0.086, 0.130),
+    ("Chrome loop", 0.024, 0.025),
+    ("Chrome ribbons", 0.038, 0.052),
+    ("Glass halo", 0.026, 0.006),
 ];
 
 ///How busy a generator is next to the others, 0 (the calmest) to 1: the mean of its rank by

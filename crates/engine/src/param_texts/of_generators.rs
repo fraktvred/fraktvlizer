@@ -1007,4 +1007,41 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "0 is white steel; up brings a neon colour per chain.",
         ],
     ),
+    (
+        "Chrome loop",
+        &[
+            "0 small; 1 fills the frame.",
+            "0 a thin wire; 1 a wide band.",
+            "How often the band turns over round the loop.",
+            "0 a flat ring; 1 lifted in two lobes, folding over itself.",
+            "How far the colours split at its edges; 0 none.",
+            "How hard a kink of twist shoots round it on each beat.",
+            "How fast it turns.",
+            "0 is silver; up runs a neon colour through the streaks.",
+        ],
+    ),
+    (
+        "Chrome ribbons",
+        &[
+            "How many ribbons.",
+            "0 narrow; 1 wide.",
+            "How far they wave; 0 nearly straight.",
+            "How often they turn over along their length.",
+            "How far the colours split at their edges; 0 none.",
+            "How far a roll runs along them on each beat.",
+            "0 is silver; up runs a neon colour through the streaks.",
+        ],
+    ),
+    (
+        "Glass halo",
+        &[
+            "0 small; 1 fills the frame.",
+            "0 a slim ring; 1 a fat one.",
+            "0 a flat ring; 1 lifted in two lobes.",
+            "How far the colours part in the glass; 0 clear white.",
+            "How much its rim mirrors.",
+            "How fast it turns.",
+            "0 is clear; up runs a neon colour through the light.",
+        ],
+    ),
 ];

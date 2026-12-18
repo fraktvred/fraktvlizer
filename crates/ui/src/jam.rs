@@ -233,12 +233,25 @@ impl Vibe {
                 "Phyllotaxis",
                 "Aurora",
                 "Caustics",
+                "Chrome ribbons",
+                "Glass halo",
             ],
             // calm and sparse by measure (`BUSY`), not intricate: its fractals and textures were the busiest
             // tiles of any vibe in the log (user, 2026-11-17: "almost always as chaotic as drop")
-            Vibe::Breakdown => {
-                &["Apollonian", "Synapse", "Swarm", "Cubes", "Knot", "Noise flow", "Checker", "Scope", "Rim", "Chords", "Tumblers"]
-            }
+            Vibe::Breakdown => &[
+                "Apollonian",
+                "Synapse",
+                "Swarm",
+                "Cubes",
+                "Knot",
+                "Noise flow",
+                "Checker",
+                "Scope",
+                "Rim",
+                "Chords",
+                "Tumblers",
+                "Chrome loop",
+            ],
         }
     }
 

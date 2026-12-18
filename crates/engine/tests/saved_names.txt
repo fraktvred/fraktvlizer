@@ -84,6 +84,9 @@ generator	Tumblers	Cells|Ripple|Speed|Flip|Size|Colour
 generator	Louvres	Slats|Panels|Phase|Speed|Flip|Colour
 generator	Twisted bars	Bars|Twist|Phase|Speed|Flip|Width|Colour
 generator	Chains	Zoom|Twist|Speed|Step|Sway|Spikes|Colour
+generator	Chrome loop	Size|Width|Twist|Saddle|Prism|Kick|Speed|Colour
+generator	Chrome ribbons	Ribbons|Width|Flow|Twist|Prism|Kick|Colour
+generator	Glass halo	Size|Thickness|Saddle|Prism|Gloss|Speed|Colour
 effect	Invert	Amount
 effect	Brightness / contrast	Brightness|Contrast
 effect	Exposure	Amount
