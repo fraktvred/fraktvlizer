@@ -205,7 +205,15 @@ impl App {
         let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
         ui.painter().extend(Shape::dashed_line(&corners.map(|p| p + Vec2::splat(0.5)), Stroke::new(1.0, edge), 4.0, 3.0));
         let colour = if response.hovered() { FG } else { MUTE };
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "+ Effect, or drop one", body(TYPE_TEXT), colour);
+        // one line where the column has room, else two, so the words never cross the dashes
+        let line = ui.painter().layout_no_wrap("+ Effect, or drop one".into(), body(TYPE_TEXT), colour);
+        if line.size().x <= rect.width() - 14.0 {
+            ui.painter().galley(rect.center() - line.size() / 2.0, line, colour);
+        } else {
+            let half = Vec2::new(0.0, ROW / 2.0 - 2.0);
+            ui.painter().text(rect.center() - half, Align2::CENTER_CENTER, "+ Effect", body(TYPE_TEXT), colour);
+            ui.painter().text(rect.center() + half, Align2::CENTER_CENTER, "or drop one", body(TYPE_TEXT), colour);
+        }
         let mut added = None;
         egui::Popup::menu(&response).width(menu::WIDTH).show(|ui| effect_items(ui, |name| added = Some(name)));
         response.hint(ui, "master-add");
