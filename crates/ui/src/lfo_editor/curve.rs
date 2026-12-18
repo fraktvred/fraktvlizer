@@ -438,21 +438,21 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signa
     point_panel(&mut child, lfo, m, curve);
 }
 
-/// The picked point's keys: arrows nudge a grid step (⇧ a fine one), ⌫ deletes it (not the ends), Esc lets go.
+/// The picked point's keys: arrows nudge a grid step (⇧ a fine one), ⌫ deletes it (not the ends). Esc is the
+/// window's: it closes the editor.
 fn keys(ui: &mut Ui, lfo: &mut Lfo, curve: &mut Curve, step: f32) {
     let Some(i) = curve.picked.filter(|i| *i < lfo.points.len()) else { return };
     if ui.ctx().text_edit_focused() {
         return;
     }
     let n = lfo.points.len();
-    let (left, right, up, down, delete, escape, shift) = ui.input(|input| {
+    let (left, right, up, down, delete, shift) = ui.input(|input| {
         (
             input.key_pressed(egui::Key::ArrowLeft),
             input.key_pressed(egui::Key::ArrowRight),
             input.key_pressed(egui::Key::ArrowUp),
             input.key_pressed(egui::Key::ArrowDown),
             input.key_pressed(egui::Key::Backspace) || input.key_pressed(egui::Key::Delete),
-            input.key_pressed(egui::Key::Escape),
             input.modifiers.shift,
         )
     });
@@ -470,9 +470,6 @@ fn keys(ui: &mut Ui, lfo: &mut Lfo, curve: &mut Curve, step: f32) {
     if delete && i > 0 && i + 1 < n {
         lfo.points.remove(i);
         curve.picked = Some(i - 1);
-    }
-    if escape {
-        curve.picked = None;
     }
 }
 

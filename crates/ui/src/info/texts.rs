@@ -405,7 +405,7 @@ pub const TEXTS: &[Text] = &[
         "mod",
         "Modulation",
         "Opens the row where an LFO, random value or audio band moves this value. Lit while one does: the band is its range.",
-        &[("Click", "Open"), ("Right-click", "Off")],
+        &[("Click", "Open"), ("⌥-click", "LFO editor"), ("Right-click", "Off")],
     ),
     ("master", "Composition opacity", "Fades the whole output towards black.", &[("Double-click", "Reset")]),
     (

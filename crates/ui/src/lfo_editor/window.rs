@@ -67,7 +67,9 @@ pub(crate) fn editor(ui: &mut Ui, state: &mut State, param: Option<&mut Param>, 
     let full = ui.max_rect();
     let wide = full.width() >= WIDE;
     let keys = ui.input(|input| (input.key_pressed(egui::Key::Escape), input.modifiers.command, input.key_pressed(egui::Key::F)));
-    if keys.0 && !ui.ctx().text_edit_focused() && state.curve.picked.is_none() {
+    // Esc closes it at once, a picked point or not (user, 2026-12-18: a first Esc that only let go of the point
+    // read as Esc not working); a field typed in takes Esc for itself
+    if keys.0 && !ui.ctx().text_edit_focused() {
         state.open = false;
     }
     if keys.1 && keys.2 {
