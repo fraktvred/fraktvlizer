@@ -277,7 +277,7 @@ fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when
     let look = engine::Clip { name: Some("Kick rings".into()), ..engine::Clip::new("Tunnel") };
     let folders = vec![
         Folder { id: 1, name: "Techno nights".into(), parent: None, pinned: false, items: Vec::new() },
-        Folder { id: 2, name: "Peak".into(), parent: Some(1), pinned: true, items: vec![Item::Look(Box::new(look.clone()))] },
+        Folder { id: 2, name: "Peak".into(), parent: Some(1), pinned: true, items: vec![Item::Look(Box::new(look.clone())).into()] },
     ];
     let mut favourites = Vec::new();
     crate::favourites::toggle(&mut favourites, &engine::Clip::new("Plasma"), "Jam", "", None);
@@ -297,7 +297,7 @@ fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when
         (harness.get_by_label("Plasma").rect().center(), harness.query_all_by_label("Techno nights").last().unwrap().rect().center());
     drag(&mut harness, from, to - from, Modifiers::NONE);
     harness.run_steps(2);
-    assert_eq!(harness.state().folders[0].items, [Item::Look(Box::new(engine::Clip::new("Plasma")))]);
+    assert_eq!(harness.state().folders[0].items, [Item::Look(Box::new(engine::Clip::new("Plasma"))).into()]);
     assert_eq!(harness.state().favourites.len(), 1);
     // New folder is named where it appears
     harness.get_by_label("New folder").click();
@@ -325,7 +325,7 @@ fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when
     harness.run_steps(1);
     press(&harness, to, false, Modifiers::NONE);
     harness.run_steps(2);
-    assert!(harness.state().folders[0].items.contains(&Item::Effect(effect.into())), "{:?}", harness.state().folders[0].items);
+    assert!(harness.state().folders[0].items.contains(&Item::Effect(effect.into()).into()), "{:?}", harness.state().folders[0].items);
     // a folder at the top holding things is not deleted: nothing would take them, and nothing undoes it
     harness.query_all_by_label("Techno nights").last().unwrap().click_secondary();
     harness.run_steps(2);
@@ -339,7 +339,20 @@ fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when
     harness.run_steps(2);
     let folders = &harness.state().folders;
     assert!(folders.iter().all(|folder| folder.id != 2));
-    assert!(folders[0].items.contains(&Item::Look(Box::new(look))), "{:?}", folders[0].items);
+    assert!(folders[0].items.contains(&Item::Look(Box::new(look.clone())).into()), "{:?}", folders[0].items);
+    // a filed thing is renamed in its row, and drags out under its new name
+    harness.get_by_label("Kick rings").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Rename").click();
+    harness.run_steps(2);
+    harness.event(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
+    harness.event(Event::Text("Opener".into()));
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    let (from, to) = (harness.get_by_label("Opener").rect().center(), slot_centre(&harness, (1, 2)));
+    drag(&mut harness, from, to - from, Modifiers::NONE);
+    harness.run_steps(2);
+    assert_eq!(show(&harness).layers[1].clips[2].as_ref().and_then(|clip| clip.name.as_deref()), Some("Opener"));
 }
 
 /// The Yours tab with nested folders, a pin and a folder's menu open, at `width`:
@@ -350,7 +363,13 @@ fn render_your_folders() {
     use crate::folders::{Folder, Item};
     let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") else { return };
     let width = std::env::var("FRAKTVLIZER_WIDTH").ok().and_then(|width| width.parse().ok()).unwrap_or(1440.0);
-    let folder = |id, name: &str, parent, items| Folder { id, name: name.into(), parent, pinned: false, items };
+    let folder = |id, name: &str, parent, items: Vec<Item>| Folder {
+        id,
+        name: name.into(),
+        parent,
+        pinned: false,
+        items: items.into_iter().map(Into::into).collect(),
+    };
     let look = |name: &str, generator| Item::Look(Box::new(engine::Clip { name: Some(name.into()), ..engine::Clip::new(generator) }));
     let mut folders = vec![
         folder(1, "Techno nights", None, Vec::new()),

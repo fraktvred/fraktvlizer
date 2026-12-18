@@ -92,6 +92,8 @@ pub enum Rename {
     Favourite(usize),
     /// One of your folders in the browser's Yours tab, by id.
     Folder(u64),
+    /// A thing in one of your folders: the folder's id and its place there.
+    FolderItem(u64, usize),
     /// A 3D source in the 3D tab's list, by id.
     Object(u32),
 }
@@ -697,6 +699,7 @@ impl App {
             Rename::Deck(index) => crate::structure::rename_deck(show, index, text),
             Rename::Favourite(index) => self.rename_favourite(index, text),
             Rename::Folder(id) => self.rename_folder(id, text),
+            Rename::FolderItem(id, at) => self.rename_filed(id, at, text),
             Rename::Object(id) => {
                 if let Some(object) = show.object_mut(id).filter(|_| !text.is_empty()) {
                     object.name = text.clone();

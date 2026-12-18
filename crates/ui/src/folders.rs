@@ -31,7 +31,39 @@ pub struct Folder {
     pub pinned: bool,
     /// In the order they were filed.
     #[serde(default)]
-    pub items: Vec<Item>,
+    pub items: Vec<Filed>,
+}
+
+/// A thing in a folder, under a name of its own once renamed. Flattened, so a file written before
+/// things could be renamed (bare `{"Look": …}`) reads as they were.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Filed {
+    #[serde(flatten)]
+    pub item: Item,
+    /// The name the user gave it here; None shows its own. A media file on the disk keeps its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl From<Item> for Filed {
+    fn from(item: Item) -> Self {
+        Filed { item, name: None }
+    }
+}
+
+impl Filed {
+    /// Its row's name: the user's own, else its own.
+    pub fn title(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.item.name())
+    }
+
+    /// What dragging it out carries; a renamed look plays under its new name.
+    fn drag(&self) -> Option<Drag> {
+        match (&self.item, &self.name) {
+            (Item::Look(clip), Some(name)) => Some(Drag::Look(Box::new(Clip { name: Some(name.clone()), ..(**clip).clone() }))),
+            (item, _) => item.drag(),
+        }
+    }
 }
 
 /// What a folder holds. Sources, effects and media by the names their drags carry, so a filed one
@@ -149,12 +181,13 @@ pub fn add(of: &mut Vec<Folder>, name: &str, parent: Option<u64>) -> u64 {
 }
 
 /// Put `item` in folder `id`, unless it holds it already. Whether it went in.
-pub fn file(of: &mut [Folder], id: u64, item: Item) -> bool {
+pub fn file(of: &mut [Folder], id: u64, filed: impl Into<Filed>) -> bool {
+    let filed = filed.into();
     let Some(folder) = of.iter_mut().find(|folder| folder.id == id) else { return false };
-    if folder.items.contains(&item) {
+    if folder.items.iter().any(|held| held.item == filed.item) {
         return false;
     }
-    folder.items.push(item);
+    folder.items.push(filed);
     true
 }
 
@@ -196,6 +229,8 @@ enum Act {
     Drop(u64, Drag, bool),
     /// Item `.1` of folder `.0` into folder `.2`.
     MoveItem(u64, usize, u64),
+    /// Item `.1` of folder `.0`, to be named.
+    RenameItem(u64, usize),
     Remove(u64, usize),
 }
 
@@ -215,7 +250,7 @@ impl App {
             return;
         }
         let gone = (self.folders.iter().flat_map(|folder| &folder.items))
-            .filter_map(|item| match item {
+            .filter_map(|filed| match &filed.item {
                 Item::Media(path) if !std::path::Path::new(path).exists() => Some(path.clone()),
                 _ => None,
             })
@@ -380,7 +415,17 @@ impl App {
         }
     }
 
-    fn folder_item_row(&mut self, ui: &mut Ui, folder: u64, at: usize, item: &Item, indent: f32, act: &mut Option<Act>) {
+    fn folder_item_row(&mut self, ui: &mut Ui, folder: u64, at: usize, filed: &Filed, indent: f32, act: &mut Option<Act>) {
+        if self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::FolderItem(folder, at)) {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), egui::Sense::hover());
+            let field = Rect::from_min_max(
+                Pos2::new(rect.left() + 33.0 + indent, rect.center().y - 8.0),
+                Pos2::new(rect.right() - 8.0, rect.center().y + 8.0),
+            );
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
+            return self.rename_field(&mut child, field.width());
+        }
+        let item = &filed.item;
         let (swatch, colour, side) = match item {
             Item::Look(clip) => (crate::favourites::swatch(clip), DIM, item.kind()),
             Item::Media(path) if self.folders_missing.1.contains(path) => (RED, RED, "missing"),
@@ -388,15 +433,23 @@ impl App {
             Item::Source(_) => (GEN.gamma_multiply(0.8), DIM, item.kind()),
             Item::Effect(_) => (FX.gamma_multiply(0.8), DIM, item.kind()),
         };
-        let name = item.name();
+        let name = filed.title();
         let response = browser_row(ui, indent, &name, swatch, false, side, colour);
-        if let Some(drag) = item.drag() {
+        if let Some(drag) = filed.drag() {
             response.dnd_set_drag_payload(drag);
         }
         if response.drag_started() {
             self.folder_dragged = Some((folder, at));
         }
         menu::context(&response, |ui| {
+            if menu::item(
+                ui,
+                "Rename",
+                "",
+                "Names it in this folder; an empty name brings back its own. A file on the disk keeps its name.",
+            ) {
+                *act = Some(Act::RenameItem(folder, at));
+            }
             menu::submenu(ui, "Move to", "Files it in another folder instead.", |ui| {
                 for (other, at_path) in self.move_targets(None) {
                     if other != folder && menu::item(ui, &at_path, "", "Files it in this folder instead.") {
@@ -410,9 +463,13 @@ impl App {
             }
         });
         response.hint_with(ui, || {
-            let info = Info::new(info::literal(&name), info::literal(&path(&self.folders, folder)))
-                .key("Drag", "Place, or file elsewhere")
-                .key("Right-click", "Menu");
+            // a renamed thing says what it is under its folder's path
+            let at = match &filed.name {
+                Some(_) => format!("{} in {}", item.name(), path(&self.folders, folder)),
+                None => path(&self.folders, folder),
+            };
+            let info =
+                Info::new(info::literal(&name), info::literal(&at)).key("Drag", "Place, or file elsewhere").key("Right-click", "Menu");
             match item {
                 Item::Look(clip) => Info { look: Some((**clip).clone()), ..info },
                 _ => info,
@@ -484,6 +541,13 @@ impl App {
                 };
                 file(&mut self.folders, to, item);
             }
+            Act::RenameItem(id, at) => {
+                let filed = self.folders.iter().find(|folder| folder.id == id).and_then(|folder| folder.items.get(at));
+                if let Some(filed) = filed {
+                    self.renaming = Some((Rename::FolderItem(id, at), filed.title()));
+                }
+                return;
+            }
             Act::Remove(id, at) => {
                 if let Some(folder) = self.folders.iter_mut().find(|folder| folder.id == id).filter(|folder| at < folder.items.len()) {
                     folder.items.remove(at);
@@ -524,10 +588,18 @@ impl App {
         let moved = self.folder_dragged.take().filter(|_| !alt);
         if let Some((from, at)) = moved.filter(|(from, _)| *from != id) {
             // the row dragged out of another folder leaves it, unless it is not the one that came
-            if let Some(folder) =
-                self.folders.iter_mut().find(|folder| folder.id == from).filter(|folder| folder.items.get(at) == Some(&item))
-            {
-                folder.items.remove(at);
+            let came = self
+                .folders
+                .iter_mut()
+                .find(|folder| folder.id == from)
+                .filter(|folder| folder.items.get(at).is_some_and(|filed| filed.item == item));
+            // it moves with the name it was given there
+            if let Some(filed) = came.map(|folder| folder.items.remove(at)) {
+                let name = filed.title();
+                if file(&mut self.folders, id, filed) {
+                    self.say(Ok(format!("Filed {name} in {}", path(&self.folders, id))));
+                }
+                return self.save_folders();
             }
         }
         let name = item.name();
@@ -546,6 +618,15 @@ impl App {
         self.save_folders();
     }
 
+    /// Put a finished rename of thing `at` in folder `id`; an empty name, or its own, takes the name off.
+    pub(crate) fn rename_filed(&mut self, id: u64, at: usize, text: String) {
+        let Some(filed) = self.folders.iter_mut().find(|folder| folder.id == id).and_then(|folder| folder.items.get_mut(at)) else {
+            return;
+        };
+        filed.name = (!text.is_empty() && text != filed.item.name()).then_some(text);
+        self.save_folders();
+    }
+
     /// Your folders' things whose name, or the path of the folder they are in, has every word of
     /// `query`: (folder, item) pairs, for a search.
     pub(crate) fn folder_items_found(&self, query: &str) -> Vec<(u64, usize)> {
@@ -553,7 +634,8 @@ impl App {
         for folder in &self.folders {
             let at = path(&self.folders, folder.id);
             for (index, item) in folder.items.iter().enumerate() {
-                if crate::widgets::fuzzy(query, &item.name(), &at) {
+                // by the name it was given and its own, so a renamed file is still found by its file name
+                if crate::widgets::fuzzy(query, &format!("{} {}", item.title(), item.item.name()), &at) {
                     found.push((folder.id, index));
                 }
             }
@@ -618,22 +700,25 @@ mod tests {
     #[test]
     fn deleting_a_folder_moves_what_it_held_up_a_level() {
         let mut of = vec![folder(1, None), folder(2, Some(1)), folder(3, Some(2))];
-        assert!(file(&mut of, 2, Item::Media("/a.mov".into())));
-        assert!(!file(&mut of, 2, Item::Media("/a.mov".into())), "filed once");
+        let renamed = Filed { item: Item::Media("/a.mov".into()), name: Some("Fog".into()) };
+        assert!(file(&mut of, 2, renamed.clone()));
+        assert!(!file(&mut of, 2, Item::Media("/a.mov".into())), "filed once, whatever its name");
         assert!(file(&mut of, 1, Item::Effect("Mirror".into())));
         assert_eq!(count(&of, 1), 2);
         delete(&mut of, 2);
         assert_eq!(of.iter().find(|folder| folder.id == 3).unwrap().parent, Some(1));
-        assert_eq!(of[0].items, [Item::Effect("Mirror".into()), Item::Media("/a.mov".into())]);
+        assert_eq!(of[0].items, [Item::Effect("Mirror".into()).into(), renamed], "with the name it was given");
     }
 
     #[test]
-    fn folders_read_back_as_written() {
+    fn folders_read_back_as_written_and_as_written_before_things_had_names() {
         let mut of = vec![folder(1, None)];
         of[0].pinned = true;
         file(&mut of, 1, Item::Look(Box::new(Clip::new("Plasma"))));
-        file(&mut of, 1, Item::Source("Tunnel".into()));
+        file(&mut of, 1, Filed { item: Item::Source("Tunnel".into()), name: Some("Deep".into()) });
         let back: Vec<Folder> = serde_json::from_str(&serde_json::to_string(&of).unwrap()).unwrap();
         assert_eq!(back, of);
+        let before: Vec<Folder> = serde_json::from_str(r#"[{"id":1,"name":"F1","items":[{"Media":"/a.mov"}]}]"#).unwrap();
+        assert_eq!(before[0].items, [Item::Media("/a.mov".into()).into()]);
     }
 }
