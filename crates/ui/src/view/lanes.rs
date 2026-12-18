@@ -220,12 +220,13 @@ impl App {
                 && show.layers.get(index + 1).is_none_or(|above| above.group != Some(group))
             {
                 y += 4.0;
-                self.layer_group_row(
-                    ui,
-                    show,
-                    group,
-                    Rect::from_min_size(Pos2::new(pin, y), Vec2::new(full.min(viewport.width() - 16.0), GROUP_ROW)),
-                );
+                self.layer_group_row(ui, show, group, Rect::from_min_size(Pos2::new(pin, y), Vec2::new(HEADER, GROUP_ROW)));
+                ui.set_clip_rect(scrolled);
+                for column in 0..columns {
+                    let rect = Rect::from_min_size(Pos2::new(column_x(column), y), Vec2::new(slot, GROUP_ROW));
+                    self.group_column_button(ui, show, group, column, rect);
+                }
+                ui.set_clip_rect(all);
                 y += GROUP_ROW + GAP;
             }
             if group.is_some_and(|group| show.groups[group].folded) {
@@ -243,6 +244,35 @@ impl App {
             y += LANE + GAP;
         }
         ui.allocate_rect(Rect::from_min_max(origin, Pos2::new(origin.x + full, y)), Sense::hover());
+    }
+
+    /// A column's fire button in a group's row: fires only the group's layers. Dim where none of
+    /// them has a clip in the column.
+    fn group_column_button(&mut self, ui: &mut Ui, show: &mut Show, group: usize, column: usize, rect: Rect) {
+        let response = ui.interact(rect, ui.scope_id().with(("group column", group, column)), Sense::click());
+        let filled = show.layers.iter().any(|layer| layer.group == Some(group) && layer.clips.get(column).is_some_and(Option::is_some));
+        let hot = response.hovered() && filled;
+        ui.painter().rect_filled(rect, 0.0, if hot { RAISED } else { CONTROL });
+        let colour = match (filled, hot) {
+            (false, _) => FAINT,
+            (true, true) => FG,
+            (true, false) => MUTE,
+        };
+        let label = (column + 1).to_string();
+        let width = ui.painter().layout_no_wrap(label.clone(), mono(10.0), colour).size().x + 10.0;
+        let left = rect.center().x - width / 2.0;
+        Icon::Play.paint(ui.painter(), Rect::from_center_size(Pos2::new(left, rect.center().y), Vec2::new(5.0, 6.0)), colour);
+        ui.painter().text(Pos2::new(left + 7.0, rect.center().y), Align2::LEFT_CENTER, label, mono(10.0), colour);
+        let fire = Fire::GroupColumn(group, column);
+        if self.queued.iter().any(|(_, queued)| *queued == fire) {
+            ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
+        }
+        let name = &show.groups[group].name;
+        reachable(ui, &response, || WidgetInfo::labeled(Role::Button, filled, format!("Fire column {} in {name}", column + 1)));
+        if response.hint(ui, "group-column").clicked() && filled && !self.map_mode {
+            let now = ui.input(|input| input.modifiers.shift);
+            self.fire(fire, show, now);
+        }
     }
 
     pub(crate) fn column_button(&mut self, ui: &mut Ui, show: &mut Show, column: usize, rect: Rect) {

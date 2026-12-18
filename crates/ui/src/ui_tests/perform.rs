@@ -39,6 +39,26 @@ fn perform_places_plays_cues_and_quantizes_clips() {
     assert_eq!((show(&harness).layers[1].playing, harness.state().queued.len()), (Some(2), 0));
 }
 
+/// A group's row fires a column inside the group only; layers outside it play on.
+#[test]
+fn a_group_row_fires_its_own_column() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    edit_show(&mut harness, |show| {
+        show.launch = crate::clips::Launch::Off;
+        show.groups = vec![engine::Group::new("Pair")];
+        let clip = show.layers.iter().flat_map(|layer| layer.clips.iter().flatten()).next().cloned();
+        for (index, layer) in show.layers.iter_mut().enumerate() {
+            layer.group = (index < 2).then_some(0);
+            layer.clips[3] = clip.clone();
+            layer.playing = None;
+        }
+    });
+    harness.get_by_label("Fire column 4 in Pair").click();
+    harness.run_steps(2);
+    let playing: Vec<_> = show(&harness).layers.iter().map(|layer| layer.playing).collect();
+    assert_eq!(playing[..3], [Some(3), Some(3), None]);
+}
+
 /// Several picked clips dragged together say what happens to all of them: "stops playing" where any
 /// layer stops, nothing where one would land off the deck, and `drop_on` does just that.
 #[test]

@@ -290,7 +290,8 @@ impl App {
         }
     }
 
-    /// A group's row above its layers: fold, name, blend, opacity, its effects, Bypass and Solo.
+    /// A group's header above its layers, as wide as a layer header: fold, name, opacity, its effects' count,
+    /// Bypass and Solo. Its column fire buttons are `lanes`'s.
     pub fn layer_group_row(&mut self, ui: &mut Ui, show: &mut Show, index: usize, rect: Rect) {
         let response = ui.interact(rect, ui.scope_id().with(("group", index)), Sense::click());
         if response.clicked() {
@@ -324,7 +325,10 @@ impl App {
         let group = &mut show.groups[index];
         let name = group.name.clone();
         reachable(ui, &response, || WidgetInfo::selected(Role::Button, true, picked, format!("Group {name}")));
-        let response = response.hint_with(ui, || Info { title: format!("{name} (layer group)"), ..crate::info::text("group") });
+        let response = response.hint_with(ui, || Info {
+            title: format!("{name} (group of {layers} layer{})", if layers == 1 { "" } else { "s" }),
+            ..crate::info::text("group")
+        });
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("group-ui", index)).max_rect(rect.shrink2(Vec2::new(6.0, 4.0))));
         let mut spots = Vec::new();
         child.horizontal_centered(|ui| {
@@ -337,14 +341,7 @@ impl App {
             if fold.clicked() {
                 group.folded = !group.folded;
             }
-            if self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::Group(index)) {
-                self.rename_field(ui, 120.0);
-            } else {
-                ui.label(egui::RichText::new(&group.name).font(semibold(12.0)).color(if group.bypass { MUTE } else { FG }));
-            }
-            ui.label(
-                egui::RichText::new(format!("group of {layers} layer{}", if layers == 1 { "" } else { "s" })).font(body(11.0)).color(MUTE),
-            );
+            let renaming = self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::Group(index));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let solo = Button::new("S").on(group.solo).small().show(ui).hint(ui, "more-solo-group");
@@ -357,17 +354,28 @@ impl App {
                     group.bypass = !group.bypass;
                 }
                 spots.push((bypass.rect, crate::controls::Target::GroupBypass(index)));
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(format!("FX {}", group.effects.len())).font(mono(10.0)).color(MUTE));
-                ui.add_space(6.0);
-                Value::new("Opacity", &mut group.opacity.value, 0.0..=1.0)
+                ui.add_space(4.0);
+                // blend and the effect chain are in the group's inspector: the row is as narrow as a layer header,
+                // so the columns beside it hold the group's own fire buttons
+                Value::new("", &mut group.opacity.value, 0.0..=1.0)
                     .default(1.0)
                     .percent()
                     .quiet()
                     .height(18.0)
-                    .show(ui, 150.0)
+                    .show(ui, 52.0)
                     .hint(ui, "opacity");
-                crate::view::blend_picker(ui, "", &mut group.blend, Vec2::new(96.0, 18.0));
+                if !group.effects.is_empty() {
+                    ui.label(egui::RichText::new(format!("FX {}", group.effects.len())).font(mono(10.0)).color(MUTE));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if renaming {
+                        self.rename_field(ui, ui.available_width());
+                    } else {
+                        let colour = if group.bypass { MUTE } else { FG };
+                        let name = egui::RichText::new(&group.name).font(semibold(12.0)).color(colour);
+                        ui.add(egui::Label::new(name).truncate());
+                    }
+                });
             });
         });
         for (spot, target) in spots {

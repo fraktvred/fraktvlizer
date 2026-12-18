@@ -13,12 +13,21 @@ pub use engine::Launch;
 pub enum Fire {
     Clip(Slot),
     Column(usize),
+    /// A column fired inside one layer group only (group, column), as Resolume's group rows do.
+    GroupColumn(usize, usize),
 }
 
 impl Fire {
     pub fn apply(self, show: &mut Show) {
         match self {
             Fire::Column(column) => show.fire_column(column),
+            Fire::GroupColumn(group, column) => {
+                for layer in show.layers.iter_mut().filter(|layer| layer.group == Some(group)) {
+                    if layer.clips.get(column).is_some_and(Option::is_some) {
+                        layer.playing = Some(column);
+                    }
+                }
+            }
             Fire::Clip((layer, column)) => {
                 if let Some(layer) = show.layers.get_mut(layer).filter(|layer| layer.clips.get(column).is_some_and(Option::is_some)) {
                     layer.playing = Some(column);

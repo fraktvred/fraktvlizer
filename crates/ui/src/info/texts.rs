@@ -95,6 +95,12 @@ pub const TEXTS: &[Text] = &[
         "Fires every clip in the column together, each layer with its own transition.",
         &[("Click", "Fire"), ("1–8", "Fire column"), ("Right-click", "Insert, delete")],
     ),
+    (
+        "group-column",
+        "Group column",
+        "Fires the group's clips in this column; layers outside the group play on.",
+        &[("Click", "Fire"), ("⇧-click", "Fire now")],
+    ),
     ("addlayer", "Add layer", "Adds an empty layer on top. Right-click a layer to insert one elsewhere.", &[("⇧⌘L", "Add layer")]),
     (
         "decks",
@@ -105,7 +111,7 @@ pub const TEXTS: &[Text] = &[
     (
         "group",
         "Layer group",
-        "One blend mode, opacity and effect chain over its layers. *B* and *S* bypass and solo the whole group.",
+        "One blend mode, opacity and effect chain over its layers; click for them. *B* and *S* bypass and solo the group.",
         &[("Click the chevron", "Fold"), ("Right-click", "Menu")],
     ),
     (
@@ -1421,6 +1427,7 @@ pub const TEXTS: &[Text] = &[
 pub const CHANGES_OUTPUT: &[&str] = &[
     "clip",
     "column",
+    "group-column",
     "stop",
     "stopall",
     "blend",
