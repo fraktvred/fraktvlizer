@@ -432,8 +432,8 @@ pub const TEXTS: &[Text] = &[
     (
         "master-cell",
         "Master effect",
-        "Opens the master chain in the inspector, every value of each effect.",
-        &[("Click", "Open"), ("Drag", "Move in the chain")],
+        "Picks this effect of the master chain; the inspector shows every value of it.",
+        &[("Click", "Pick"), ("⌫", "Remove"), ("Drag", "Move in the chain")],
     ),
     ("master-inspect", "Inspect", "Opens the master chain in the inspector, every value of each effect.", &[("M", "Open or close")]),
     (

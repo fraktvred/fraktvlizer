@@ -59,7 +59,9 @@ impl App {
         let signals = self.signals();
         let mut said = Said::default();
         for index in 0..show.effects.len() {
-            master_cell(ui, index, &mut show.effects[index], cell(index), &signals, &mut spots, &mut mapped, &mut said);
+            // a clip picked after the cell wins ⌫, so the cell no longer reads as picked
+            let picked = self.master_picked == Some(index) && self.clip_picked.is_none();
+            master_cell(ui, (index, picked), &mut show.effects[index], cell(index), &signals, &mut spots, &mut mapped, &mut said);
         }
         self.master_add(ui, show, cell(show.effects.len()));
         ui.set_clip_rect(all);
@@ -228,11 +230,25 @@ impl App {
         if said.open {
             self.inspect = Inspect::Composition;
         }
+        if let Some(index) = said.pick {
+            // picked as a clip is: the inspector shows it, and ⌫ acts on it, not on a clip picked before
+            (self.master_picked, self.clip_picked, self.inspect) = (Some(index), None, Inspect::Composition);
+            self.also_picked.clear();
+        }
         if let Some(index) = said.remove.filter(|index| *index < show.effects.len()) {
             show.effects.remove(index);
+            self.master_picked = self.master_picked.filter(|at| *at != index).map(|at| if at > index { at - 1 } else { at });
         } else if let Some((from, to)) = said.moved.filter(|(from, to)| from != to && *from < show.effects.len()) {
             let effect = show.effects.remove(from);
-            show.effects.insert(to.min(show.effects.len()), effect);
+            let to = to.min(show.effects.len());
+            show.effects.insert(to, effect);
+            // the pick goes with the cell it was on
+            self.master_picked = self.master_picked.map(|at| match at {
+                at if at == from => to,
+                at if from < at && at <= to => at - 1,
+                at if to <= at && at < from => at + 1,
+                at => at,
+            });
         }
     }
 }
@@ -241,6 +257,7 @@ impl App {
 #[derive(Default)]
 struct Said {
     open: bool,
+    pick: Option<usize>,
     remove: Option<usize>,
     moved: Option<(usize, usize)>,
 }
@@ -294,12 +311,13 @@ fn take_dropped_effect(ui: &Ui, rect: Rect, show: &mut Show) {
     }
 }
 
-/// Effect `index`'s cell in `rect`: its lamp switches it, its name opens the Master panel and drags the
-/// cell to another place, its menu removes it; each value that fits is a row dragged sideways to set it.
+/// Effect `index`'s cell in `rect`, `picked` or not: a click picks it (⌫ then removes it), a drag off its
+/// values moves it in the chain, its lamp switches it, its menu removes it; each value that fits is a row
+/// dragged sideways to set it.
 #[allow(clippy::too_many_arguments)]
 fn master_cell(
     ui: &mut Ui,
-    index: usize,
+    (index, picked): (usize, bool),
     effect: &mut Effect,
     rect: Rect,
     signals: &Signals,
@@ -308,13 +326,17 @@ fn master_cell(
     said: &mut Said,
 ) {
     let id = ui.scope_id().with(("master cell", index));
-    ui.painter().rect_filled(rect, 0.0, CONTROL);
+    if picked {
+        crate::widgets::picked_tab(ui.painter(), rect);
+    } else {
+        ui.painter().rect_filled(rect, 0.0, CONTROL);
+    }
     // the whole cell is its handle, as an effect card is: made first, so the lamp, name and value
     // rows laid over it keep their own presses
     let handle = ui.interact(rect, id.with("handle"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Grab);
     handle.dnd_set_drag_payload(MasterCell(index));
-    if handle.clicked() {
-        said.open = true;
+    if handle.clicked() || handle.drag_started() {
+        said.pick = Some(index);
     }
     let inner = rect.shrink2(Vec2::new(7.0, 6.0));
     let head = Rect::from_min_size(inner.min, Vec2::new(inner.width(), VALUE_ROW));
@@ -341,8 +363,8 @@ fn master_cell(
     let galley = ui.painter().layout_job(job);
     ui.painter().galley(Pos2::new(name_rect.left(), head.center().y - galley.size().y / 2.0), galley, colour);
     let name = name.hint(ui, "master-cell");
-    if name.clicked() {
-        said.open = true;
+    if name.clicked() || name.drag_started() {
+        said.pick = Some(index);
     }
     name.dnd_set_drag_payload(MasterCell(index));
     if let Some(from) = name

@@ -829,13 +829,32 @@ fn a_master_cell_dragged_onto_another_moves_in_the_chain() {
     drag(&mut harness, grade.center(), other.center() - grade.center(), Modifiers::NONE);
     harness.run_steps(2);
     assert_eq!(kinds(&harness), ["Brightness / contrast", "Grade"]);
-    let grade = harness.get_by_label("Grade").rect();
-    let other = harness.get_by_label("Brightness / contrast").rect();
+    // the pick opened the Master panel, whose cards carry the same names: the lane's are the leftmost
+    let leftmost = |harness: &Harness<'_, crate::App>, name: &str| {
+        harness.get_all_by_label(name).map(|node| node.rect()).min_by(|a, b| a.left().total_cmp(&b.left())).unwrap()
+    };
+    let (grade, other) = (leftmost(&harness, "Grade"), leftmost(&harness, "Brightness / contrast"));
     // the cell's foot, below its value rows (6 px margin, a name row, two value rows)
     let foot = Vec2::new(0.0, 60.0);
     drag(&mut harness, grade.center() + foot, other.center() - grade.center(), Modifiers::NONE);
     harness.run_steps(2);
     assert_eq!(kinds(&harness), ["Grade", "Brightness / contrast"]);
+}
+
+/// A click picks a master cell, and ⌫ then removes that effect from the chain.
+#[test]
+fn a_picked_master_cell_is_removed_by_backspace() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.set_size(Vec2::new(1440.0, 900.0));
+    edit_show(&mut harness, |show| show.effects = engine::Effect::correction());
+    harness.get_by_label("Grade").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().master_picked, Some(0));
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+    let kinds: Vec<String> = show(&harness).effects.iter().map(|effect| effect.kind.clone()).collect();
+    assert_eq!(kinds, ["Brightness / contrast"]);
+    assert_eq!(harness.state().master_picked, None);
 }
 
 /// Draws Perform with the MASTER lane open, or folded with `FRAKTVLIZER_FOLDED`, to `FRAKTVLIZER_SHOT`.
@@ -846,6 +865,8 @@ fn render_the_master_lane() {
     let mut harness = whole_app(crate::Workspace::Perform);
     harness.set_size(Vec2::new(1440.0, 900.0));
     harness.state_mut().prefs.master_folded = std::env::var("FRAKTVLIZER_FOLDED").is_ok();
+    edit_show(&mut harness, |show| show.effects = engine::Effect::correction());
+    harness.state_mut().master_picked = Some(1);
     harness.run_steps(4);
     harness.render().expect("a GPU to render with").save(path).unwrap();
 }

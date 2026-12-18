@@ -287,8 +287,8 @@ impl App {
             Workspace::Patch => crate::patch::editor_key(key, Modifiers::NONE),
             Workspace::Output => crate::mapping::editor_key(key, Modifiers::NONE),
             Workspace::Perform => match key {
-                Key::Escape => self.map_mode || self.cue.is_some() || self.clip_picked.is_some(),
-                Key::Delete | Key::Backspace => self.clip_picked.is_some(),
+                Key::Escape => self.map_mode || self.cue.is_some() || self.clip_picked.is_some() || self.master_picked.is_some(),
+                Key::Delete | Key::Backspace => self.clip_picked.is_some() || self.master_picked.is_some(),
                 Key::Slash | Key::M => true,
                 _ => false,
             },

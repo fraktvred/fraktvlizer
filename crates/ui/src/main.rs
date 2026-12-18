@@ -368,6 +368,9 @@ struct App {
     cue: Option<clips::Slot>,
     clip_picked: Option<clips::Slot>,
     also_picked: Vec<clips::Slot>,
+    /// The master effect picked in the MASTER lane, by its place in the chain: what ⌫ removes while no
+    /// clip is picked (a clip picked after it wins, and the cell then draws unpicked).
+    master_picked: Option<usize>,
     clipboard: clips::Copied,
     /// Launch quantize, and what was fired and waits for its beat.
     queued: Vec<(f64, clips::Fire)>,
@@ -630,6 +633,7 @@ impl App {
             input_values: HashMap::new(),
             cue: None,
             clip_picked: None,
+            master_picked: None,
             also_picked: Vec::new(),
             clipboard: Vec::new(),
             queued: Vec::new(),

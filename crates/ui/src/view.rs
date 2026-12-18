@@ -490,12 +490,15 @@ impl App {
         }
         if delete && self.clip_picked.is_some() {
             self.clear_clips(show, &self.picked_clips());
+        } else if delete && let Some(at) = self.master_picked.take().filter(|at| *at < show.effects.len()) {
+            let gone = show.effects.remove(at);
+            self.say(Ok(format!("Removed {} from the master. ⌘Z undoes.", gone.kind)));
         }
         if escape {
             if self.map_mode {
                 self.map_mode = false;
             } else {
-                (self.cue, self.clip_picked) = (None, None);
+                (self.cue, self.clip_picked, self.master_picked) = (None, None, None);
                 self.also_picked.clear();
             }
         }
@@ -653,6 +656,7 @@ impl App {
         (self.selected, self.cue, self.clip_picked, self.queued, self.renaming, self.cut) = (0, None, None, Vec::new(), None, true);
         self.started_blank.clear();
         self.also_picked.clear();
+        self.master_picked = None;
         // looks picked from the old show mean nothing in this one
         (self.jam.trail, self.jam.ahead, self.jam.held, self.jam.queued) = (Vec::new(), Vec::new(), Vec::new(), None);
         // layer ids of another show may be this one's
