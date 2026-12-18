@@ -262,8 +262,7 @@ impl App {
         // the plan stands while its column still has a clip, is not set to Skip, and its deck shows
         if let Some(Plan { what: Planned::Column(planned), at, caught, .. }) = &self.autopilot.classic.plan {
             let (column, at, caught) = (planned.column, *at, *caught);
-            let filled = show.layers.iter().any(|layer| layer.clips.get(column).is_some_and(Option::is_some));
-            if !filled || show.column_auto(column).skip || planned.deck != show.deck {
+            if !self.classic_reaches(show, column) || show.column_auto(column).skip || planned.deck != show.deck {
                 self.autopilot_unplan(false, show);
                 self.autopilot_plan_column(show, at, caught);
             }
@@ -285,7 +284,10 @@ impl App {
                 .iter()
                 .any(|layer| layer.clips.get(column).is_some_and(|clip| clip.as_ref().is_some_and(|clip| clip.object.is_some())))
         };
-        let skip: Vec<bool> = (0..energies.len()).map(|column| show.column_auto(column).skip || three_d(column)).collect();
+        // a column that would change no layer (all its clips on layers playing by another Autopilot) is no fire
+        let skip: Vec<bool> = (0..energies.len())
+            .map(|column| show.column_auto(column).skip || three_d(column) || !self.classic_reaches(show, column))
+            .collect();
         let fired: Vec<(usize, u64)> = self.autopilot.fired.iter().map(|(column, phrase, _)| (*column, *phrase)).collect();
         let ap = &self.autopilot;
         let choosing = Choosing {

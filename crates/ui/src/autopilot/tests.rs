@@ -477,6 +477,25 @@ fn classic_plans_at_bar_15_of_16_and_fires_on_the_line_whatever_launch_says_and_
     );
 }
 
+/// A column whose clips all lie on layers Classic leaves alone would "land" and change nothing: never chosen.
+#[test]
+fn classic_never_plans_a_column_that_would_change_no_layer() {
+    let mut harness = classic_app();
+    let every = || Some(engine::OwnAutopilot { every: 128, ..Default::default() });
+    edit_show(&mut harness, |show| show.layers.iter_mut().for_each(|layer| layer.autopilot = every()));
+    at_beat(&mut harness, 56.0);
+    assert_eq!(planned_column(&harness), None, "every layer plays by its own");
+    assert_eq!(harness.state().autopilot.classic.note.as_deref(), Some("Stays: no column to fire"));
+    // the base layer back in Classic's hands: only a column with a clip there is a fire
+    edit_show(&mut harness, |show| show.layers[0].autopilot = None);
+    // a phrase that stayed plans again in the next
+    at_beat(&mut harness, 64.0);
+    at_beat(&mut harness, 120.0);
+    let column = planned_column(&harness).expect("a column the base layer has a clip in");
+    assert!(show(&harness).layers[0].clips[column].is_some(), "{column}");
+    assert_eq!(harness.state().own_paused(&show(&harness), 0), None);
+}
+
 /// Any whole number of bars, or seconds at the tempo playing (user, 2026-12-18: 6, 24 or 25 bars, or by time).
 #[test]
 fn a_phrase_of_25_bars_or_of_seconds_lands_where_it_ends() {

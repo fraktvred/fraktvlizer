@@ -50,7 +50,8 @@ fn playable(layer: &Layer, column: usize) -> bool {
 
 /// The inspector's Autopilot rows for a clip, layer or group: what comes next (`off` names None: "Off", or
 /// "Layer's" for a clip), then after how long.
-pub fn own_rows(ui: &mut eframe::egui::Ui, own: &mut Option<OwnAutopilot>, off: &str, width: f32) {
+/// `paused` is said under them while the setting is overridden (`App::own_paused`), so a row never reads as running when it is not.
+pub fn own_rows(ui: &mut eframe::egui::Ui, own: &mut Option<OwnAutopilot>, off: &str, width: f32, paused: Option<&str>) {
     use crate::info::Hint;
     let shown = own.map_or(off, |own| own.next.name());
     let mut picked = None;
@@ -72,6 +73,9 @@ pub fn own_rows(ui: &mut eframe::egui::Ui, own: &mut Option<OwnAutopilot>, off: 
     }
     if let Some(own) = own {
         length_row(ui, "After", &mut own.every, &mut own.seconds, width).hint(ui, "own-after");
+        if let Some(paused) = paused {
+            crate::widgets::note(ui, paused);
+        }
     }
 }
 
@@ -104,7 +108,7 @@ impl App {
     /// layer Jam plays on while Jam is shown or its Autopilot plays: its picks would take the clip's setting along.
     pub(super) fn autopilot_own(&mut self, show: &mut Show, beat: f64) {
         let bpm = engine::lock(&self.tempo).bpm as f64;
-        let jam_layer = (self.jam.on || self.autopilot.on[1]).then(|| self.jam_layer(show));
+        let jam_layer = self.jam_holds_layer(show);
         let (mut seen, mut stepped) = (Vec::new(), false);
         for index in 0..show.layers.len() {
             let layer = &show.layers[index];
@@ -163,11 +167,29 @@ impl App {
         if !ours {
             return Vec::new();
         }
-        let jams = self.jam_plays_unseen().then(|| self.jam_layer(show));
+        (0..show.layers.len()).filter(|index| self.classic_leaves(show, *index)).map(|index| (index, show.layers[index].playing)).collect()
+    }
+
+    /// Whether Classic's column fires leave layer `index` alone: it goes by an Autopilot of its own, or Jam
+    /// autopilot plays it unseen. The one rule for the fire, its choice, the slots' outline, the Next panel and Preview.
+    pub(crate) fn classic_leaves(&self, show: &Show, index: usize) -> bool {
+        goes_its_own_way(show, index) || (self.jam_plays_unseen() && self.jam_layer(show) == index)
+    }
+
+    /// The layer Jam holds, which no own Autopilot steps: while Jam is shown or its Autopilot plays.
+    fn jam_holds_layer(&self, show: &Show) -> Option<usize> {
+        (self.jam.on || self.autopilot.on[1]).then(|| self.jam_layer(show))
+    }
+
+    /// What the inspector says under layer `index`'s own Autopilot rows while Jam holds that layer.
+    pub(crate) fn own_paused(&self, show: &Show, index: usize) -> Option<&'static str> {
+        (self.jam_holds_layer(show) == Some(index)).then_some("Paused: Jam plays on this layer.")
+    }
+
+    /// Whether Classic's fire of `column` changes anything: a layer it reaches has a clip there.
+    pub(crate) fn classic_reaches(&self, show: &Show, column: usize) -> bool {
         (0..show.layers.len())
-            .filter(|index| goes_its_own_way(show, *index) || jams == Some(*index))
-            .map(|index| (index, show.layers[index].playing))
-            .collect()
+            .any(|index| !self.classic_leaves(show, index) && show.layers[index].clips.get(column).is_some_and(Option::is_some))
     }
 
     /// The layers and groups with an Autopilot of their own, for the top bar's chip: (name, layer or group index, is a group).

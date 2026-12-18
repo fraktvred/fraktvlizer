@@ -216,10 +216,12 @@ impl App {
                 self.wanted.borrow_mut().clips.push((tile.tile, tile.clip.clone()));
                 self.shown_picture((output::CLIP_SLOT, tile.tile))
             }
-            // shortcut: the lowest layer's clip of the column stands for the column, which no picture composites; draw
-            // the column alone if the layers above change it too much
+            // shortcut: the lowest changing layer's clip of the column stands for the column, which no picture
+            // composites; draw the column alone if the layers above change it too much
             Planned::Column(column) => {
-                let layer = show.layers.iter().position(|layer| layer.clips.get(column.column).is_some_and(Option::is_some))?;
+                let layer = (0..show.layers.len()).find(|index| {
+                    !self.classic_leaves(show, *index) && show.layers[*index].clips.get(column.column).is_some_and(Option::is_some)
+                })?;
                 self.picture(ui, (layer, column.column), rect)
             }
         };
@@ -246,10 +248,8 @@ impl App {
             ui.painter().text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, left, body(12.0), MUTE);
             ui.painter().text(Pos2::new(rect.right(), rect.center().y), Align2::RIGHT_CENTER, right, body(12.0), colour);
         };
-        let jams = self.jam_plays_unseen().then(|| self.jam_layer(show));
         for (index, layer) in show.layers.iter().enumerate().rev() {
-            // a layer with an Autopilot of its own, or Jam autopilot's, plays on by it (`autopilot_keeps`)
-            let own = own::goes_its_own_way(show, index) || jams == Some(index);
+            let own = self.classic_leaves(show, index);
             let clip = layer.clips.get(planned.column).and_then(Option::as_ref).filter(|_| !own);
             row(
                 ui,

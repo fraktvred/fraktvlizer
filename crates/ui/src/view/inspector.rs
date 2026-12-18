@@ -460,6 +460,7 @@ impl App {
         let width = ui.available_width();
         let mut band = self.depth_band();
         let shown = self.inspected_column(show, selected);
+        let paused = self.own_paused(show, selected);
         let layer = &mut show.layers[selected];
         let top = ui.cursor().top();
         if let Some((column, clip)) =
@@ -706,7 +707,7 @@ impl App {
                 }
             }
             crate::transitions::clip_row(ui, &mut clip.transition, layer.transition, width);
-            crate::autopilot::own_rows(ui, &mut clip.autopilot, "Layer's", width);
+            crate::autopilot::own_rows(ui, &mut clip.autopilot, "Layer's", width, paused);
             chain(
                 ui,
                 "Clip effects",
@@ -736,7 +737,7 @@ impl App {
         if let Some(edit) = crate::transitions::layer_block(ui, &layer.transition, layer.side, width, mixed) {
             edit.apply(&mut layer.transition, &mut layer.side);
         }
-        crate::autopilot::own_rows(ui, &mut layer.autopilot, "Off", width);
+        crate::autopilot::own_rows(ui, &mut layer.autopilot, "Off", width, paused);
         chain(
             ui,
             "Layer effects",

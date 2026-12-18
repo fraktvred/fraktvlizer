@@ -480,7 +480,7 @@ impl App {
         ui.add_space(6.0);
         crate::view::blend_picker(ui, "Blend", &mut group.blend, Vec2::new(width, ROW));
         param_percent(ui, "group-opacity", "Opacity", &mut group.opacity, 1.0, &signals, width, Default::default());
-        crate::autopilot::own_rows(ui, &mut group.autopilot, "Off", width);
+        crate::autopilot::own_rows(ui, &mut group.autopilot, "Off", width, None);
         let (mut spots, mut mapped) = (Vec::new(), None);
         // shortcut: group parameters are not mapping targets (group indices change as groups come and go); give groups ids if that is
         // wanted

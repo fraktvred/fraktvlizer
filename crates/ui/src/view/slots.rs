@@ -166,7 +166,7 @@ impl App {
         let lane = &show.layers[layer];
         let painter = ui.painter();
         // the column Autopilot fires next
-        let planned = self.autopilot_column() == Some(column);
+        let planned = self.autopilot_column() == Some(column) && !self.classic_leaves(show, layer);
         let Some(clip) = &lane.clips[column] else {
             painter.rect_filled(rect, 0.0, if planned { focus_band() } else { SLOT });
             if landing.is_some() || file_over {
