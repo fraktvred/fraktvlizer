@@ -564,15 +564,17 @@ impl App {
                 },
             );
         }
-        // the playhead and cue points are the running player's: a picked video that doesn't play has none
-        if let Some(title) = layer
-            .live()
-            .filter(|_| shown == layer.playing)
-            .filter(|clip| clip.video.as_deref().is_some_and(|path| !engine::is_still(path)))
-            .map(|clip| clip.title().to_string())
+        // the playing video is the running player's (with a playhead); a picked one that doesn't play is its column's
+        let not_playing = shown.filter(|column| layer.playing != Some(*column));
+        let video = match not_playing {
+            Some(column) => layer.clips.get(column).and_then(Option::as_ref),
+            None => layer.live(),
+        };
+        if let Some(title) =
+            video.filter(|clip| clip.video.as_deref().is_some_and(|path| !engine::is_still(path))).map(|clip| clip.title().to_string())
         {
             section_named(ui, "Video", &title);
-            self.video_block(ui, layer, &signals, width, spots);
+            self.video_block(ui, layer, not_playing, &signals, width, spots);
         }
         if let Some((column, clip)) = shown.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))) {
             let title = clip.title().to_string();

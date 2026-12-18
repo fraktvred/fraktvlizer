@@ -100,31 +100,39 @@ impl App {
         }
     }
 
-    /// The inspector's video section for the clip `layer` draws now. The cue points go into
-    /// `spots` for Map mode: a set one jumps, an empty one is set.
+    /// The inspector's video section for the clip `layer` draws now, or with `picked` for the clip
+    /// in that column, which doesn't play: its settings without the playhead, scrubbing or Set here,
+    /// which need a running player. The cue points go into `spots` for Map mode: a set one jumps,
+    /// an empty one is set.
     pub fn video_block(
         &mut self,
         ui: &mut Ui,
         layer: &mut Layer,
+        picked: Option<usize>,
         now: &Signals,
         width: f32,
         spots: &mut Vec<(egui::Rect, crate::controls::Target)>,
     ) {
         let clock = layer.clock.unwrap_or(Clock::new(now));
-        let Some(path) = layer.live().and_then(|clip| clip.video.clone()) else { return };
-        let duration = self.duration(&path);
-        let Some(clip) = live_mut(layer) else { return };
-        let (position, _) = clip.transport.position(&clock, duration, now);
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33)); // the playhead moves
-        ui.label(egui::RichText::new(format!("{} / {}", time(position), duration.map_or("–".into(), time))).font(mono(11.0)).color(DIM));
-        let jumped = match duration {
-            Some(length) => scrub_strip(ui, &mut clip.transport, position, length, width),
-            None => {
-                note(ui, "Reading the file’s length…");
-                None
-            }
+        let clip = match picked {
+            Some(column) => layer.clips.get_mut(column).and_then(Option::as_mut),
+            None => live_mut(layer),
         };
-        note(ui, "Drag the white handles for in and out, the violet line to scrub. Orange marks are cue points.");
+        let Some(clip) = clip else { return };
+        let Some(path) = clip.video.clone() else { return };
+        let duration = self.duration(&path);
+        let position = picked.is_none().then(|| clip.transport.position(&clock, duration, now).0);
+        let mut jumped = None;
+        if let Some(position) = position {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33)); // the playhead moves
+            let label = format!("{} / {}", time(position), duration.map_or("–".into(), time));
+            ui.label(egui::RichText::new(label).font(mono(11.0)).color(DIM));
+            match duration {
+                Some(length) => jumped = scrub_strip(ui, &mut clip.transport, position, length, width),
+                None => note(ui, "Reading the file’s length…"),
+            }
+            note(ui, "Drag the white handles for in and out, the violet line to scrub. Orange marks are cue points.");
+        }
         let transport = &mut clip.transport;
         section(ui, "Playback");
         let picked = Direction::ALL.iter().position(|d| *d == transport.direction).unwrap_or(1);
@@ -222,7 +230,12 @@ impl App {
                             }
                         }
                         None => {
-                            let button = Button::new(&format!("Set {name} here")).quiet().width(half).show(ui).hint_with(ui, || {
+                            let button = Button::new(&format!("Set {name} here"))
+                                .quiet()
+                                .enabled(position.is_some())
+                                .width(half)
+                                .show(ui)
+                                .hint_with(ui, || {
                                 Info::new(format!("Cue {name}"), "Not set yet; sets it where the clip is now.")
                                     .key("Click", "Set here")
                                     .key(format!("⇧⌥{name}"), "Set here")
@@ -236,7 +249,7 @@ impl App {
                 }
             });
         }
-        if let Some(cue) = set_here {
+        if let (Some(cue), Some(position)) = (set_here, position) {
             transport.cues[cue] = Some(position);
         }
         section(ui, "File");

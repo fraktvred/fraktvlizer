@@ -481,9 +481,11 @@ impl App {
             _ => {
                 self.pick_clip(at);
                 self.selected = at.0;
+                // the inspector shows one layer's clip, not the several layers' common values
+                self.also_selected.clear();
             }
         }
-        (self.inspect, self.cut) = (Inspect::Layer, true);
+        self.inspect = Inspect::Layer;
     }
 
     /// ⌘X ⌘C ⌘V ⌘D on `slots`: the picked clips, or those a clip's menu acts on. Paste puts the

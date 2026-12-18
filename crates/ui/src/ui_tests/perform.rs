@@ -545,6 +545,7 @@ fn render_the_deck_states() {
         {
             let state = harness.state_mut();
             state.clip_picked = Some((2, 0));
+            state.also_picked = vec![(2, 1), (3, 0)];
             state.selected = 1;
             state.also_selected = vec![2];
             state.queued = vec![(f64::INFINITY, Fire::Clip((3, 1)))];
