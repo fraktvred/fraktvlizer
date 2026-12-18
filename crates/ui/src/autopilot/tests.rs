@@ -517,6 +517,52 @@ fn jams_autopilot_counts_from_a_hand_edit_or_fire_on_its_layer() {
     assert_eq!((jam.plan.is_none(), jam.phrase_from), (true, 80.0), "a hand fire on its layer counts from there too");
 }
 
+/// Both running, lengths in step: a hand fire on another layer moves Classic off Jam's line, and each
+/// landing brings it back, so they land on one beat again (user, 2026-12-18); 16 against 25 bars
+/// stay each on its own.
+#[test]
+fn both_autopilots_come_back_to_one_phrase_line() {
+    for (classic, jams, joins) in [(16, 16, true), (8, 32, true), (16, 25, false)] {
+        let (mut harness, layer) = jam_app();
+        let other = (0..show(&harness).layers.len())
+            .find(|at| *at != layer && show(&harness).layers[*at].clips.iter().any(Option::is_some))
+            .expect("another layer with a clip");
+        let state = harness.state_mut();
+        (state.jam.on, state.selected, state.autopilot.on) = (false, other, [true, true]);
+        (state.prefs.autopilot.every_classic, state.prefs.autopilot.every_jam) = (classic, jams);
+        at_beat(&mut harness, 0.0);
+        // bar 5: a clip fired by hand on another layer than Jam's counts Classic from there
+        at_beat(&mut harness, 16.0);
+        let mut now = show(&harness);
+        let column = now.layers[other].clips.iter().position(Option::is_some).expect("a clip");
+        harness.state_mut().fire(crate::clips::Fire::Clip((other, column)), &mut now, true);
+        assert_eq!(harness.state().autopilot.classic.phrase_from, 16.0, "{classic}/{jams}: counted from the hand fire");
+        // three landings each later, wherever they fell
+        for beat in (17..=(3 * 4 * classic.max(jams)) as usize).step_by(4) {
+            at_beat(&mut harness, beat as f64);
+        }
+        let ap = &harness.state().autopilot;
+        let apart = (ap.jam.phrase_from - ap.classic.phrase_from).rem_euclid(4.0 * classic.min(jams) as f64);
+        assert_eq!(apart == 0.0, joins, "{classic}/{jams}: Jam from {}, Classic from {}", ap.jam.phrase_from, ap.classic.phrase_from);
+        if classic == jams {
+            assert_eq!(ap.jam.phrase_from, ap.classic.phrase_from, "equal lengths land on one beat");
+        }
+    }
+}
+
+/// The inspector drawn on Jam autopilot's layer, nothing touched: it plans and lands as before, so
+/// drawing alone never reads as a hand edit.
+#[test]
+fn jams_autopilot_lands_with_its_layer_in_the_inspector() {
+    let (mut harness, layer) = jam_app();
+    harness.state_mut().jam.on = false;
+    assert_eq!(harness.state().selected, layer);
+    at_beat(&mut harness, 24.0);
+    let plan = planned_tile(&harness).expect("Jam plans");
+    at_beat(&mut harness, 32.0);
+    assert_eq!(live(&harness, layer), plan.clip, "the plan landed");
+}
+
 /// Jam autopilot's layer deleted while it plays unseen: it turns itself off, never jumps to another.
 #[test]
 fn jams_autopilot_stops_when_its_layer_goes() {
@@ -637,8 +683,7 @@ fn classics_column_leaves_jam_autopilots_layer_to_it() {
     let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
     let state = harness.state_mut();
     (state.jam.on, state.selected, state.autopilot.on) = (false, other, [true, true]);
-    // both count from bar 1
-    at_beat(&mut harness, 0.0);
+    // Classic starts at bar 15 and joins Jam's line, both landing at 64
     at_beat(&mut harness, 57.0);
     let column = planned_column(&harness).expect("Classic plans");
     let jams = planned_tile(&harness).expect("Jam plans").clip;

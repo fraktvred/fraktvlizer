@@ -243,7 +243,7 @@ impl App {
         if self.autopilot.classic.waiting {
             if section != Section::Breakdown || !self.prefs.autopilot.catch_drops {
                 self.autopilot.classic.waiting = false;
-                self.autopilot.classic.restart(beat);
+                self.autopilot_restart_on_line(false, beat);
             }
             return;
         }
@@ -341,6 +341,7 @@ impl App {
             return;
         };
         let Planned::Column(planned) = &plan.what else { return };
+        let from = self.autopilot_line(false, plan.at, false);
         // a fire of Autopilot's is no hand launch in Jam's log
         self.jam.night.not_by_hand = true;
         let seconds = self.start.elapsed().as_secs_f64();
@@ -353,7 +354,7 @@ impl App {
             ap.walk = walked((ap.walk.0.max(1), ap.walk.1 || ap.walk.0 == 0));
         }
         let run = &mut ap.classic;
-        run.phrase_from = plan.at;
+        run.phrase_from = from;
         run.stayed = 0;
         run.forget_phrase();
         run.note = Some(format!("Column {} landed", planned.column + 1));

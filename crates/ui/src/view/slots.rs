@@ -402,7 +402,14 @@ impl App {
             }
             Drag::Media(path) => clips::replace_source(show, at, Clip::video(std::path::Path::new(path))),
             Drag::Effect(name) => match show.layers.get_mut(at.0).and_then(|layer| layer.clips.get_mut(at.1)?.as_mut()) {
-                Some(clip) => add_effect(&mut clip.effects, name),
+                Some(clip) => {
+                    add_effect(&mut clip.effects, name);
+                    // an effect added by hand to the clip Jam autopilot plays counts as the inspector's edits do
+                    let jams = self.autopilot.on[1] && self.jam_layer(show) == at.0 && show.layers[at.0].playing == Some(at.1);
+                    if jams && !self.autopilot.jam.hold {
+                        self.autopilot_hand(true, show);
+                    }
+                }
                 None => {
                     if let Some(clip) = Clip::effect(name) {
                         clips::put(show, at, clip);

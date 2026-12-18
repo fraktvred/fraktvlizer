@@ -434,8 +434,8 @@ impl App {
             };
             if self.autopilot.run(jam).mode != Some(layer) {
                 self.autopilot_unplan(jam, show);
+                self.autopilot_restart_on_line(jam, beat);
                 let run = self.autopilot.run_mut(jam);
-                run.restart(beat);
                 (run.mode, run.waiting) = (Some(layer), false);
                 if jam {
                     self.autopilot.time_set = None;
@@ -501,8 +501,8 @@ impl App {
         let ap = &mut self.autopilot;
         ap.on[jam as usize] = !ap.on[jam as usize];
         let on = ap.on[jam as usize];
-        let run = ap.run_mut(jam);
-        run.restart(beat);
+        self.autopilot_restart_on_line(jam, beat);
+        let run = self.autopilot.run_mut(jam);
         (run.hold, run.waiting, run.stayed, run.streak, run.note, run.mode) = (false, false, 0, 0, None, None);
         self.jam_log(crate::jam::log::Event::Autopilot { on });
         let does = if jam {
@@ -558,8 +558,8 @@ impl App {
             run.held_bar = held;
             run.note = Some(format!("Held at bar {held}"));
         } else {
-            run.restart(beat);
             run.note = None;
+            self.autopilot_restart_on_line(jam, beat);
         }
     }
 
@@ -670,6 +670,43 @@ impl App {
         // a pick made while waiting for the drop is the user's drop
         (run.waiting, run.stayed, run.hold) = (false, 0, false);
         run.note = Some("Counting from yours".into());
+    }
+
+    /// Where Jam's (`jam`) or Classic's phrase starting at bar line `at` starts on the other run's line,
+    /// so with lengths in step both land on the same bars (user, 2026-12-18: a look and a column a bar
+    /// apart read as two changes), its line counted in the shorter length. After a landing (`soon` false)
+    /// the phrase ends on the grid point nearest its own length, so it is half a step shorter or longer
+    /// and may start ahead of the beat; a run starting (`soon`) ends on the first grid point at least
+    /// `SETTLE` bars on, its first phrase shorter. `at` itself while the other is off, held or waiting, or a
+    /// length is in seconds or not a whole multiple of the other (16 and 25 bars stay apart, else a
+    /// phrase would be cut every time).
+    pub(crate) fn autopilot_line(&self, jam: bool, at: f64, soon: bool) -> f64 {
+        let other = self.autopilot.run(!jam);
+        if !self.autopilot.on[!jam as usize] || other.hold || other.waiting {
+            return at;
+        }
+        let prefs = &self.prefs.autopilot;
+        let (classic, jams) = ((prefs.every_classic, prefs.seconds_classic), (prefs.every_jam, prefs.seconds_jam));
+        if classic.1 || jams.1 {
+            return at;
+        }
+        let (shorter, longer) = (classic.0.min(jams.0).max(1), classic.0.max(jams.0));
+        if !longer.is_multiple_of(shorter) {
+            return at;
+        }
+        // the phrase's end goes on the grid; its own length is a whole number of steps, so its start does too
+        let (step, mine) = (shorter as f64 * bar(), if jam { jams.0 } else { classic.0 } as f64 * bar());
+        let steps = |beat: f64| (beat - other.phrase_from) / step;
+        let end = if soon { steps(at + SETTLE as f64 * bar()).ceil() } else { steps(at + mine).round() };
+        other.phrase_from + end * step - mine
+    }
+
+    /// A new phrase for Jam's (`jam`) or Classic's from the bar `beat` is in, on the other's line.
+    pub(crate) fn autopilot_restart_on_line(&mut self, jam: bool, beat: f64) {
+        let from = self.autopilot_line(jam, bar_line(beat), true);
+        let run = self.autopilot.run_mut(jam);
+        run.restart(beat);
+        run.phrase_from = from;
     }
 
     /// Before the inspector draws layer `selected`: the clip Jam autopilot plays there, to tell a hand edit

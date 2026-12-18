@@ -222,7 +222,7 @@ impl App {
             // the music moved on without a drop: count again from here
             if section != Section::Breakdown || !self.prefs.autopilot.catch_drops {
                 self.autopilot.jam.waiting = false;
-                self.autopilot.jam.restart(beat);
+                self.autopilot_restart_on_line(true, beat);
             }
             return;
         }
@@ -584,6 +584,7 @@ impl App {
     /// section, the drift and kind counts, and a new phrase from its line.
     pub(crate) fn autopilot_landed(&mut self, before: Option<&Clip>, after: &Clip, plan: Plan) {
         let Planned::Tile(planned) = &plan.what else { return };
+        let from = self.autopilot_line(true, plan.at, false);
         let ap = &mut self.autopilot;
         ap.landed = true;
         let kept = before
@@ -598,7 +599,7 @@ impl App {
         ap.kinds.drain(..extra);
         ap.phrase += 1;
         let run = &mut ap.jam;
-        run.phrase_from = plan.at;
+        run.phrase_from = from;
         run.landed_at = Some(plan.at);
         run.stayed = 0;
         run.forget_phrase();
