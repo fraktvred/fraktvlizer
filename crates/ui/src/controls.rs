@@ -183,7 +183,7 @@ impl Mapping {
 }
 
 /// The live keys the app ships with: name, key (as `keys::source_name` names it), target.
-pub const BUILTINS: [(&str, &str, Target); 40] = [
+pub const BUILTINS: [(&str, &str, Target); 41] = [
     ("blackout", "B", Target::BlackoutToggle),
     ("tap", "T", Target::Tap),
     ("column-1", "1", Target::Column(0)),
@@ -225,6 +225,7 @@ pub const BUILTINS: [(&str, &str, Target); 40] = [
     ("autopilot-skip", "K", Target::Autopilot(AutopilotControl::Skip)),
     // S is also Output's snap: a context key goes to its owner first, as F does with Jam's Favourite
     ("strobe", "S", Target::StrobeToggle),
+    ("flash", "W", Target::Flash),
     ("lights-dark", "Shift+B", Target::Lights(LightsControl::Dark)),
 ];
 

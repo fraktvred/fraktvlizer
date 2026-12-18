@@ -55,6 +55,8 @@ pub enum Target {
     StrobeToggle,
     /// The strobe's speed, as the Strobe effect's Rate (`Master::strobe_rate`).
     StrobeRate,
+    /// The strobe's colour over the whole frame while the input is held (`Master::flash`).
+    Flash,
     /// Stop every layer.
     StopAll,
     /// Hue (`channel` 0), Saturation (1) or Brightness (2) of a picked colour, one variant for every place
@@ -234,6 +236,7 @@ impl Target {
             Target::Blackout,
             Target::StrobeToggle,
             Target::StrobeRate,
+            Target::Flash,
             Target::Tap,
             Target::AutoTempo,
             Target::Bpm,
@@ -428,6 +431,7 @@ impl Target {
             Target::Crossfader => "Composition › crossfader".into(),
             Target::Cue { .. } => self.short(),
             Target::Blackout => "Composition › blackout (while held)".into(),
+            Target::Flash => "Master › flash (while held)".into(),
             Target::StrobeRate => "Composition › strobe speed".into(),
             Target::Tap => "Tempo › tap".into(),
             Target::Gate(gate) => format!("Envelope › gate {}", gate + 1),
@@ -447,6 +451,7 @@ impl Target {
             Target::Stop(layer) => format!("Stop layer {}", layer + 1),
             Target::BlackoutToggle => "Blackout".into(),
             Target::Blackout => "Blackout (held)".into(),
+            Target::Flash => "Flash (held)".into(),
             Target::StrobeToggle => "Strobe".into(),
             Target::StrobeRate => "Strobe speed".into(),
             Target::Tap => "Tap".into(),
@@ -536,6 +541,7 @@ impl Target {
             Target::MasterOpacity
             | Target::MasterSpeed
             | Target::Blackout
+            | Target::Flash
             | Target::Tap
             | Target::BlackoutToggle
             | Target::StrobeToggle
@@ -697,6 +703,7 @@ impl Target {
             | Target::MasterOpacity
             | Target::MasterSpeed
             | Target::Blackout
+            | Target::Flash
             | Target::Tap
             | Target::StrobeRate
             | Target::StopAll
@@ -723,6 +730,7 @@ impl Target {
         }
         match *self {
             Target::Blackout => on(show.master.blackout),
+            Target::Flash => on(show.master.flash),
             // `level` goes through `own_value`, which fills a short placement list: a read must not edit
             Target::ObjectValue { object, child: None, param } if param < engine::PLACEMENT.len() => {
                 Some(show.objects.get(object)?.placement(param).value)
@@ -794,6 +802,7 @@ impl Target {
             Target::MasterSpeed => show.master.speed = value * 2.0, // the Speed slider's range
             Target::Crossfader => show.crossfader.position = value,
             Target::Blackout => show.master.blackout = pressed,
+            Target::Flash => show.master.flash = pressed,
             Target::BlackoutToggle => {
                 if pressed {
                     show.master.blackout = !show.master.blackout;

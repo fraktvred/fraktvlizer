@@ -441,6 +441,12 @@ pub const TEXTS: &[Text] = &[
         "Flashes every output and the lights with the beat, in its colour from Settings › Show. Autopilot strobes drops.",
         &[("S", "On / off"), ("Hold S", "While held")],
     ),
+    (
+        "flash",
+        "Flash",
+        "Fills every output and the lights with the strobe's colour while held. Blackout wins over it.",
+        &[("Hold W", "Flash")],
+    ),
     ("strobe-rate", "Strobe speed", "How many times a beat the *Strobe* blinks.", &[("Drag", "Change"), ("Double-click", "Reset")]),
     (
         "preview",
@@ -1454,6 +1460,7 @@ pub const CHANGES_OUTPUT: &[&str] = &[
     "speed-half",
     "blackout",
     "strobe",
+    "flash",
     "strobe-rate",
     "xfade",
     "jam",
@@ -1469,6 +1476,7 @@ pub const CHANGES_OUTPUT: &[&str] = &[
     "3d-move-object",
     "more-dark",
     "more-strobe-chip",
+    "more-flash-chip",
     "more-freeze-chip",
     "fps-cap",
 ];

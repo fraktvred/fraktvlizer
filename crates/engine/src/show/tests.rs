@@ -38,6 +38,10 @@ fn the_strobe_is_live_and_its_speed_is_saved() {
     // 8 a beat at 1: at most half of each cycle, so it still blinks
     assert_eq!(shows(&Master { strobe_rate: 1.0, ..master.clone() }, &[0.01, 0.07, 0.13], 128.0), [Flash, Picture, Flash]);
     assert_eq!(Master::default().strobe_shows(0.0, 120.0), Picture, "off");
+    // a held flash covers every beat, between the strobe's flashes and over black too
+    let held = Master { flash: true, ..black.clone() };
+    assert_eq!(shows(&held, &[0.05, 0.3], 120.0), [Flash, Flash]);
+    assert_eq!(shows(&Master { flash: true, ..Master::default() }, &[0.3], 120.0), [Flash]);
     let mut nan = Show { master: Master { strobe_rate: f32::NAN, ..Master::default() }, ..Show::new() };
     nan.master.strobe_colour.hue.value = f32::NAN;
     nan.mend();
@@ -494,9 +498,10 @@ fn set_every_live_field(show: &mut Show) {
         blackout,
         strobe,
         strobe_auto,
+        flash,
         freeze,
     } = &mut show.master;
-    (*blackout, *strobe, *strobe_auto, *freeze) = (true, true, true, true);
+    (*blackout, *strobe, *strobe_auto, *flash, *freeze) = (true, true, true, true, true);
     for group in &mut show.groups {
         let Group { id: _, name: _, blend: _, opacity: _, effects: _, bypass: _, folded: _, autopilot: _, solo } = group;
         *solo = true;

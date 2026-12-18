@@ -281,6 +281,10 @@ pub(super) fn bare(schema: &str) -> String {
                 if map.get("description").is_some_and(|d| d.is_string()) {
                     map.remove("description");
                 }
+                // the root's "title" names the type and checks nothing (2026-12-18, the flash passed the cap)
+                if map.get("title").is_some_and(|title| title.is_string()) {
+                    map.remove("title");
+                }
                 // integers' widths ("uint", "uint32") too, since the envelope's fields passed the cap
                 // (2026-11-22); their "minimum" still holds them off negative numbers
                 let width = |format: &str| ["float", "double", "uint", "uint8", "uint16", "uint32", "uint64"].contains(&format);

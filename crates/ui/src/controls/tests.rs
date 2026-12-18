@@ -298,6 +298,35 @@ fn a_mapped_strobe_pad_taps_on_and_off_and_strobes_while_held() {
     assert!(!press(&mut app, 0.0), "held: off as it is let go");
 }
 
+/// W flashes while held and stops when let go; a release lost to a text field or another window is
+/// caught once no key is down, and a pad's hold is left alone.
+#[test]
+fn the_flash_key_flashes_while_held_and_a_lost_release_lets_go() {
+    let mut app = crate::test_app(crate::Workspace::Perform);
+    let w = Source::Key("W".into());
+    let pad = Source::Note { channel: 10, number: 38 };
+    assert!(app.mappings.iter().any(|m| m.source.as_ref() == Some(&w) && m.target == Target::Flash), "W is built in");
+    app.mappings.push(Mapping::new(Some(pad.clone()), Target::Flash));
+    let mut show = Show::demo();
+    let before = show.saved_part();
+    app.control(Event::new(w.clone(), 1.0), &mut show);
+    assert!(show.master.flash);
+    assert_eq!(show.saved_part(), before, "live state, not the show");
+    app.control(Event::new(w.clone(), 0.0), &mut show);
+    assert!(!show.master.flash, "let go");
+    let ctx = egui::Context::default();
+    ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    app.control(Event::new(w.clone(), 1.0), &mut show);
+    app.release_lost_flash(&ctx, &mut show);
+    assert!(!show.master.flash, "no key is down: its release was lost");
+    app.control(Event::new(w, 1.0), &mut show);
+    assert!(show.master.flash, "a new press flashes again");
+    app.control(Event::new(Source::Key("W".into()), 0.0), &mut show);
+    app.control(Event::new(pad, 1.0), &mut show);
+    app.release_lost_flash(&ctx, &mut show);
+    assert!(show.master.flash, "a pad's hold is no key's");
+}
+
 /// Every switch the mapping table shows as on or off flips once per press, or a fader moving above half
 /// would flip it at every step; the strobe's alone takes its own edges. And what a controller is told a
 /// show switch holds is what the table shows.

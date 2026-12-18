@@ -229,6 +229,27 @@ impl App {
 
     /// Let go of every envelope gate no mapping holds any more (its row deleted or relearnt, another
     /// mappings file loaded while a pad was down), or nothing could ever release it.
+    /// Let go of a flash a key holds once no key is down or the window lost the focus: its release
+    /// never comes while a text field has the keys (`App::keys` returns early) or another window has
+    /// them, and a frame left white is the worst a lost release can do. A pad's or note's hold stays.
+    pub fn release_lost_flash(&mut self, ctx: &egui::Context, show: &mut Show) {
+        if !show.master.flash || ctx.input(|input| input.focused && !input.keys_down.is_empty()) {
+            return;
+        }
+        let held_by_key =
+            |mapping: &&crate::controls::Mapping| mapping.target == Target::Flash && matches!(mapping.source, Some(Source::Key(_)));
+        let keys: Vec<Source> = self.mappings.iter().filter(held_by_key).filter_map(|mapping| mapping.source.clone()).collect();
+        let mut released = false;
+        for key in keys {
+            if let Some((value, _)) = self.input_values.get_mut(&key).filter(|(value, _)| *value > 0.5) {
+                (*value, released) = (0.0, true);
+            }
+        }
+        if released {
+            show.master.flash = false;
+        }
+    }
+
     pub fn release_lost_gates(&mut self) {
         for gate in 0..engine::GATES {
             if !self.mappings.iter().any(|m| m.target == Target::Gate(gate) && m.source.is_some()) {

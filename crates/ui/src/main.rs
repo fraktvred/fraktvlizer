@@ -818,6 +818,7 @@ impl App {
             self.controlled_at = ui.input(|input| input.time);
             self.control(event, &mut edit.show);
         }
+        self.release_lost_flash(ui.ctx(), &mut edit.show);
         self.companion_act(&mut edit.show);
         self.agent_answers(ui.ctx(), &mut edit.show, &mut edit.setup);
         self.imports_done(&mut edit.show);

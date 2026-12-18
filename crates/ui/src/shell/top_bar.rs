@@ -135,6 +135,7 @@ impl App {
                 recording.as_deref(),
                 editing.then_some("EDITING ON OUTPUT"),
                 (show.master.strobe || show.master.strobe_auto).then_some("STROBE"),
+                show.master.flash.then_some("FLASH"),
                 show.master.freeze.then_some("FROZEN"),
             ]
             .into_iter()
@@ -290,6 +291,10 @@ impl App {
             let strobing = show.master.strobe || show.master.strobe_auto;
             if strobing && Button::new("STROBE").chip().show(ui).hint(ui, "more-strobe-chip").clicked() {
                 (show.master.strobe, show.master.strobe_auto) = (false, false);
+            }
+            // a flash outlives its hold only when the release was lost; the chip lets it go
+            if show.master.flash && Button::new("FLASH").chip().show(ui).hint(ui, "more-flash-chip").clicked() {
+                show.master.flash = false;
             }
             if show.master.freeze && Button::new("FROZEN").chip().show(ui).hint(ui, "more-freeze-chip").clicked() {
                 show.master.freeze = false;

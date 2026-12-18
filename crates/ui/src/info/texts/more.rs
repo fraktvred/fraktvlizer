@@ -57,6 +57,7 @@ pub const TEXTS: &[Text] = &[
         "Flashes every output with the beat, by hand or Autopilot's on a drop.",
         &[("Click", "Turn off"), ("S", "Toggle")],
     ),
+    ("more-flash-chip", "Flash", "Every output and the lights show the strobe's colour while it is held.", &[("Click", "Let go")]),
     ("more-freeze-chip", "Frozen", "Every output holds its last picture. Blackout still goes black.", &[("Click", "Play on")]),
     (
         "more-show-mode",

@@ -268,6 +268,10 @@ pub struct Master {
     /// Between flashes black, a stroboscope in the dark; else the picture.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strobe_over_black: bool,
+    /// The flash (W, user 2026-12-18): the strobe's colour over the whole frame while held, beside
+    /// the strobe's flashes on the beat. Live, as `strobe`.
+    #[serde(skip)]
+    pub flash: bool,
     /// The output holds its last picture while set (the fps menu's Freeze, user 2026-12-03). Live,
     /// not saved, as `blackout`: a show must never open frozen.
     #[serde(skip)]
@@ -318,6 +322,9 @@ impl Master {
     /// `FLASH_SECONDS`. Autopilot's burst alone slows down a step at a time until it keeps to
     /// `MOST_FLASHES` a second, with a tenth to spare as the 3D Strobe has (frames land late or early).
     pub fn strobe_shows(&self, beat: f32, bpm: f32) -> StrobeShows {
+        if self.flash {
+            return StrobeShows::Flash;
+        }
         if !self.strobe && !self.strobe_auto {
             return StrobeShows::Picture;
         }
@@ -350,6 +357,7 @@ impl Default for Master {
             strobe_rate: strobe_rate(),
             strobe_colour: white(),
             strobe_over_black: false,
+            flash: false,
             freeze: false,
         }
     }
@@ -1207,7 +1215,8 @@ impl Show {
     /// when, solo and blackout. What undo and the Agent compare, so firing a clip is no edit.
     pub fn saved_part(&self) -> Show {
         let mut saved = self.clone();
-        (saved.master.blackout, saved.master.strobe, saved.master.strobe_auto, saved.master.freeze) = (false, false, false, false);
+        (saved.master.blackout, saved.master.strobe, saved.master.strobe_auto, saved.master.freeze, saved.master.flash) =
+            (false, false, false, false, false);
         saved.lights_on.clear();
         for layer in &mut saved.layers {
             (layer.playing, layer.solo, layer.held, layer.fade, layer.clock) = (None, false, None, None, None);
@@ -1253,8 +1262,8 @@ impl Show {
     /// `match_layers`; a layer whose slot no longer has the clip it played stays stopped.
     pub fn with_live_from(mut self, live: &Show) -> Show {
         let master = &live.master;
-        (self.master.blackout, self.master.strobe, self.master.strobe_auto, self.master.freeze) =
-            (master.blackout, master.strobe, master.strobe_auto, master.freeze);
+        (self.master.blackout, self.master.strobe, self.master.strobe_auto, self.master.freeze, self.master.flash) =
+            (master.blackout, master.strobe, master.strobe_auto, master.freeze, master.flash);
         self.lights_on.clone_from(&live.lights_on);
         let groups = self.match_groups(live);
         for (group, from) in self.groups.iter_mut().zip(groups) {

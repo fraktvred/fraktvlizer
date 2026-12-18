@@ -101,6 +101,7 @@ fn changes(a: &Show, b: &Show, autopilot: bool) -> Vec<Event> {
     for (control, was, now) in [
         ("Blackout", switch(was.blackout), switch(now.blackout)),
         ("Strobe", switch(was.strobe), switch(now.strobe)),
+        ("Flash", switch(was.flash), switch(now.flash)),
         ("Strobe rate", was.strobe_rate, now.strobe_rate),
         ("Master", was.opacity, now.opacity),
         ("Speed", was.speed, now.speed),
