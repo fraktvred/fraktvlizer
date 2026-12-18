@@ -87,10 +87,10 @@ pub(crate) fn swapped(was: Option<&[(bool, f32)]>, chosen: Vec<(bool, f32)>, hel
 }
 
 impl App {
-    /// The look the tiles start from: what the selected layer plays (`jam_start` when that is no
+    /// The look the tiles start from: what Jam's layer plays (`jam_start` when that is no
     /// generator clip).
     pub(crate) fn jam_base(&self, show: &Show) -> Clip {
-        base(show, self.selected).cloned().unwrap_or_else(|| self.jam_start(show).0)
+        base(show, self.jam_layer(show)).cloned().unwrap_or_else(|| self.jam_start(show).0)
     }
 
     /// Where the tiles start on a layer that plays no generator clip, and from what, in words: the
@@ -98,7 +98,7 @@ impl App {
     /// generator. Never Solid or Gradient: an empty layer gave three flat white tiles of the armed
     /// Solid (2026-11-19), and Jam never offers them anyway.
     pub(crate) fn jam_start(&self, show: &Show) -> (Clip, &'static str) {
-        let id = show.layers.get(self.selected).map(|layer| layer.id);
+        let id = show.layers.get(self.jam_layer(show)).map(|layer| layer.id);
         if let Some((_, clip)) = self.jam.played.iter().find(|(layer, _)| Some(*layer) == id) {
             return (clip.clone(), "the last look Jam played on it");
         }
@@ -193,7 +193,7 @@ impl App {
                     })
                     .unzip()
             };
-            let planned = match &self.autopilot.plan {
+            let planned = match &self.autopilot.jam.plan {
                 Some(crate::autopilot::Plan { what: crate::autopilot::Planned::Tile(plan), .. }) if plan.seed == seed => Some(plan.tile),
                 _ => None,
             };
@@ -211,7 +211,7 @@ impl App {
         }
         let redraws = self.jam_reredraw();
         // the live look first: Autopilot judges each tile against it (`autopilot::jam::checks`)
-        let live = show.layers.get(self.selected).and_then(|layer| layer.live()).cloned();
+        let live = show.layers.get(self.jam_layer(show)).and_then(|layer| layer.live()).cloned();
         let tiles = self.jam_tiles(show);
         // each tile's other draw beside it while it may still swap
         let others: Vec<Clip> = match (&draws, &self.jam.steered) {
@@ -224,7 +224,10 @@ impl App {
         // and, last, the further draws Autopilot chooses among
         let extras = self.autopilot_to_measure(show);
         // a tile just redrawn by hand before the pairs: the user is looking at it
-        self.wanted.get_mut().measure = live.into_iter().chain(redraws).chain(pairs).chain(extras).collect();
+        // first, before Classic's clips (`autopilot_measure`), which wait while both Autopilots run
+        let wanted = self.wanted.get_mut();
+        let classic = std::mem::take(&mut wanted.measure);
+        wanted.measure = live.into_iter().chain(redraws).chain(pairs).chain(extras).chain(classic).collect();
     }
 
     /// Steer the tiles by the profile, or leave them to the rules alone (the profile's Off); it learns either way.
@@ -258,7 +261,7 @@ impl App {
         let tiles = self.jam_round(show);
         let from = tiles.get(tile).filter(|variant| variant.clip == clip).map(|variant| (variant.kind, variant.vibe));
         // a pick by hand replaces whatever Autopilot planned
-        self.autopilot_unplan(show);
+        self.autopilot_unplan(true, show);
         if now || show.launch == Launch::Off {
             return self.jam_land(show, tile, clip, &label, from, None);
         }
@@ -299,7 +302,7 @@ impl App {
             return;
         }
         if let Some((at, tile, clip, label, from)) = self.jam.queued.take() {
-            let auto = self.autopilot.plan.clone().filter(|_| self.autopilot_planned(at, tile, &clip));
+            let auto = self.autopilot.jam.plan.clone().filter(|_| self.autopilot_planned(at, tile, &clip));
             self.jam_land(show, tile, clip, &label, from, auto);
         }
     }
@@ -311,8 +314,9 @@ impl App {
         self.jam.queued = None;
         let section = auto.as_ref().map_or_else(|| self.autopilot.section(), |plan| plan.section);
         self.autopilot_time(show, section);
-        let before = base(show, self.selected).cloned();
-        let name = show.layers.get(self.selected).map(|layer| layer.name.clone()).unwrap_or_default();
+        let layer = self.jam_layer(show);
+        let before = base(show, layer).cloned();
+        let name = show.layers.get(layer).map(|layer| layer.name.clone()).unwrap_or_default();
         // as `land` puts it there: without a Transition of its own
         let after = Clip { transition: None, ..clip.clone() };
         let changed = features(&self.jam_base(show), &clip, from.map(|(kind, _)| kind), from.map(|(_, vibe)| vibe), self.jam.heat);
@@ -324,7 +328,7 @@ impl App {
         };
         // what the look was and became, for Autopilot's drift guard
         let landed = (before.clone(), after.clone());
-        match land(show, self.selected, clip, &self.signals()) {
+        match land(show, layer, clip, &self.signals()) {
             Ok(()) => {
                 self.jam_log(picked);
                 let jam = &self.jam;
@@ -346,7 +350,7 @@ impl App {
                 self.jam.turn(self.taste.profile.homes(), room, show);
                 self.jam.rerolled = None;
                 // what the next tiles start from if the layer plays nothing Jam can vary from now on
-                if let (Some(layer), Some(worked)) = (show.layers.get(self.selected), base(show, self.selected).cloned().or(before)) {
+                if let (Some(layer), Some(worked)) = (show.layers.get(layer), base(show, layer).cloned().or(before)) {
                     let id = layer.id;
                     self.jam.played.retain(|(had, _)| *had != id);
                     self.jam.played.push((id, Clip { name: None, ..worked }));
@@ -357,7 +361,7 @@ impl App {
                         self.say(Ok(format!("Autopilot on {name}, tile {}: {label}", tile + 1)));
                     }
                     None => {
-                        self.autopilot_hand(show);
+                        self.autopilot_hand(true, show);
                         self.say(Ok(format!("Jam on {name}: {label}")));
                     }
                 }
@@ -524,9 +528,9 @@ impl App {
             return ". The output did not change.";
         }
         self.autopilot_next(show, true);
-        if self.autopilot.plan.is_some() {
+        if self.autopilot.jam.plan.is_some() {
             ". Autopilot moves on soon."
-        } else if self.autopilot.rerolled {
+        } else if self.autopilot.jam.rerolled {
             ". Autopilot rerolled and moves on once the new tiles are measured."
         } else {
             "."
@@ -664,10 +668,14 @@ impl App {
         self.say(Ok(format!("{said}. The output did not change.")));
     }
 
-    /// Drop the look waiting for its beat; true if it was the user's pick (not Autopilot's plan),
-    /// which the user should hear went.
+    /// Drop the user's pick waiting for its beat; true if there was one, which the user should hear went.
     pub(crate) fn jam_drop_queued(&mut self) -> bool {
-        self.jam.queued.take().is_some_and(|(at, tile, clip, ..)| !self.autopilot_planned(at, tile, &clip))
+        // Autopilot's plan stays: it lands on Jam's layer whichever mode is shown, and a layer change drops it in `autopilot_step`
+        let mine = self.jam.queued.as_ref().is_some_and(|(at, tile, clip, ..)| !self.autopilot_planned(*at, *tile, clip));
+        if mine {
+            self.jam.queued = None;
+        }
+        mine
     }
 
     /// New tiles around the same look; held tiles stay. The new round strays further than Heat and
@@ -734,7 +742,7 @@ impl App {
         let from = self.jam.seed;
         self.jam.top = self.jam.top.max(from);
         if picked {
-            self.autopilot_hand(show);
+            self.autopilot_hand(true, show);
         }
         // a Back over a pick is how the profile hears it was left at once; over a Reroll it says nothing of the pick
         if picked {

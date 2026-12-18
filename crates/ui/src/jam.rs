@@ -434,6 +434,9 @@ pub type Offered = Option<(Kind, Vibe)>;
 /// Jam's state. None of it is in the show: Heat and the locks are how this night is played.
 pub struct Jam {
     pub on: bool,
+    /// The id of the layer Jam played on while last shown: Jam autopilot plays on there while Classic
+    /// shows, whatever layer is picked (user, 2026-12-18). By id, so a layer moved meanwhile is followed.
+    pub layer: Option<u32>,
     /// How far the tiles stray from the live look, 0..1.
     pub heat: f32,
     /// How colourful a look the tiles go for, -1..1: below 0 black and white patterns and paler
@@ -545,6 +548,7 @@ impl Default for Jam {
     fn default() -> Self {
         Jam {
             on: false,
+            layer: None,
             heat: 0.35,
             colour: COLOUR,
             light: 0.0,
@@ -732,6 +736,15 @@ pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
         }
     }
     names
+}
+
+impl crate::App {
+    /// The layer Jam plays on: the selected one while Jam shows, else the one it played on last
+    /// (`Jam::layer`), so Jam autopilot never moves to a layer picked in Classic.
+    pub(crate) fn jam_layer(&self, show: &Show) -> usize {
+        let last = || self.jam.layer.and_then(|id| show.layers.iter().position(|layer| layer.id == id));
+        if self.jam.on { self.selected } else { last().unwrap_or(self.selected) }
+    }
 }
 
 /// The look Jam works from: the generator or media clip the layer plays, if it plays one.

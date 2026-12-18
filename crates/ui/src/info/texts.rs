@@ -148,7 +148,7 @@ pub const TEXTS: &[Text] = &[
     (
         "autopilot-jam",
         "Jam autopilot",
-        "Picks a Jam tile on the phrase while Jam is shown. Classic's Autopilot is a switch of its own.",
+        "Picks a Jam tile on the phrase for Jam's layer, in Classic too. Classic's Autopilot is a switch of its own.",
         &[("⇧A", "On / off in the mode shown"), ("N", "Next now"), ("H", "Hold")],
     ),
     ("autoevery", "Every", "How long a phrase lasts, in bars or seconds: Autopilot plans two bars before its end and lands there.", &[]),

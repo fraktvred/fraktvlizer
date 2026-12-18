@@ -12,7 +12,7 @@ fn jam_app() -> (Harness<'static, App>, usize) {
     let state = harness.state_mut();
     (state.jam.on, state.selected) = (true, layer);
     state.autopilot.clock = Some(0.0);
-    state.autopilot.on = [true, true];
+    state.autopilot.on = [false, true];
     state.autopilot.sections.force(Section::Chill, false);
     edit_show(&mut harness, |show| show.launch = crate::clips::Launch::Off);
     (harness, layer)
@@ -24,7 +24,7 @@ fn at_beat(harness: &mut Harness<App>, beat: f64) {
 }
 
 fn planned_tile(harness: &Harness<App>) -> Option<TilePlan> {
-    match &harness.state().autopilot.plan {
+    match &harness.state().autopilot.jam.plan {
         Some(Plan { what: Planned::Tile(tile), .. }) => Some((**tile).clone()),
         _ => None,
     }
@@ -51,7 +51,7 @@ fn the_plan_shows_at_bar_7_of_8_and_lands_on_the_phrase_line_outside_the_undo_hi
     assert_eq!(live(&harness, layer), before, "not before the line");
     at_beat(&mut harness, 32.0);
     assert_eq!(live(&harness, layer), plan.clip, "the planned look landed");
-    let ap = &harness.state().autopilot;
+    let ap = &harness.state().autopilot.jam;
     assert_eq!((ap.phrase_from, ap.plan.is_none()), (32.0, true), "a new phrase from the line");
     assert_eq!(harness.state().edits.history.depth(), undo, "the auto pick is no undo step");
     // Back still returns the look before it
@@ -71,10 +71,10 @@ fn down_and_wrong_vibe_on_an_auto_pick_land_another_tile_two_bars_after_the_last
     at_beat(&mut harness, 32.0);
     let landed = live(&harness, layer);
     at_beat(&mut harness, 34.5);
-    assert!(harness.state().autopilot.plan.is_none(), "nothing planned mid-phrase");
+    assert!(harness.state().autopilot.jam.plan.is_none(), "nothing planned mid-phrase");
     harness.key_press(eframe::egui::Key::ArrowDown);
     harness.run_steps(2);
-    let plan = harness.state().autopilot.plan.clone().expect("↓ plans at once");
+    let plan = harness.state().autopilot.jam.plan.clone().expect("↓ plans at once");
     assert_eq!(plan.at, 40.0, "two bars after the look landed on 32, not the next bar line");
     at_beat(&mut harness, 40.0);
     assert_ne!(live(&harness, layer), landed);
@@ -82,20 +82,20 @@ fn down_and_wrong_vibe_on_an_auto_pick_land_another_tile_two_bars_after_the_last
     at_beat(&mut harness, 49.0);
     harness.key_press(eframe::egui::Key::ArrowDown);
     harness.run_steps(2);
-    assert_eq!(harness.state().autopilot.plan.as_ref().map(|plan| plan.at), Some(52.0));
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().map(|plan| plan.at), Some(52.0));
     at_beat(&mut harness, 52.0);
     // ⇧↓ on the new auto pick does the same; ↑ leaves Autopilot be
     at_beat(&mut harness, 53.0);
     harness.key_press(eframe::egui::Key::ArrowUp);
     harness.run_steps(2);
-    assert!(harness.state().autopilot.plan.is_none());
+    assert!(harness.state().autopilot.jam.plan.is_none());
     harness.key_press_modifiers(eframe::egui::Modifiers::SHIFT, eframe::egui::Key::ArrowDown);
     harness.run_steps(2);
-    assert_eq!(harness.state().autopilot.plan.as_ref().map(|plan| plan.at), Some(60.0));
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().map(|plan| plan.at), Some(60.0));
     // Next now is not held back
     harness.key_press(eframe::egui::Key::N);
     harness.run_steps(2);
-    assert_eq!(harness.state().autopilot.plan.as_ref().map(|plan| plan.at), Some(56.0));
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().map(|plan| plan.at), Some(56.0));
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn a_hand_pick_restarts_the_phrase_and_clears_the_plan() {
     *harness.state().show.lock().unwrap() = std::sync::Arc::new(now);
     harness.run_steps(2);
     assert_eq!(live(&harness, layer), tile.clip);
-    let ap = &harness.state().autopilot;
+    let ap = &harness.state().autopilot.jam;
     assert_eq!((ap.phrase_from, ap.plan.is_none()), (24.0, true), "counting from the bar of the hand pick");
 }
 
@@ -152,19 +152,19 @@ fn a_breakdown_pick_is_made_dark_then_it_waits_and_the_kick_back_lands_a_bright_
     assert_eq!(harness.state().jam_tiles(&show(&harness))[plan.tile].clip, plan.clip, "the tile shows what lands");
     at_beat(&mut harness, 32.0);
     assert_eq!(harness.state().jam.light, -0.5, "Light stays the music's while the Breakdown lasts");
-    assert!(harness.state().autopilot.waiting, "one Breakdown pick, then it waits");
+    assert!(harness.state().autopilot.jam.waiting, "one Breakdown pick, then it waits");
     at_beat(&mut harness, 60.0);
     assert!(planned_tile(&harness).is_none(), "the count stops while it waits");
     harness.state_mut().autopilot.sections.force(Section::Drop, true);
     at_beat(&mut harness, 61.0);
     let plan = planned_tile(&harness).expect("the drop is planned at once");
-    assert_eq!((plan.vibe, harness.state().autopilot.plan.as_ref().unwrap().at), (Vibe::Drop, 64.0), "a Drop tile on the next bar");
+    assert_eq!((plan.vibe, harness.state().autopilot.jam.plan.as_ref().unwrap().at), (Vibe::Drop, 64.0), "a Drop tile on the next bar");
     assert_eq!(harness.state().jam.light, 0.3, "the caught drop is drawn brighter");
     at_beat(&mut harness, 64.0);
     // but for the last digits: the show rounds a landed look's colours a hair (2026-11-18, the first Drop tile with
     // own colours here, once two new generators changed the draws)
     assert!(crate::favourites::same_look(&live(&harness, layer), &plan.clip), "the Drop tile landed");
-    assert_eq!(harness.state().autopilot.phrase_from, 64.0);
+    assert_eq!(harness.state().autopilot.jam.phrase_from, 64.0);
 }
 
 /// A near-black live look is climbed out of: the round is drawn at Light 0.5 even with Light in
@@ -192,12 +192,12 @@ fn out_of_a_black_look_the_round_is_drawn_brighter_and_the_users_light_comes_bac
         at_beat(&mut harness, 1.0 + 0.5 * at as f64);
         assert!(planned_tile(&harness).is_none(), "nothing black is planned");
     }
-    assert!(harness.state().autopilot.rerolls > 2, "it keeps rolling");
+    assert!(harness.state().autopilot.jam.rerolls > 2, "it keeps rolling");
     assert_eq!(harness.state().jam.light, 0.5, "the round out of black is drawn brighter");
     measure_tiles(&mut harness, lit);
     at_beat(&mut harness, 3.5);
     assert!(planned_tile(&harness).is_some(), "a lit round is planned");
-    assert_eq!(harness.state().autopilot.plan.as_ref().unwrap().at, 4.0, "for the next bar line");
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().unwrap().at, 4.0, "for the next bar line");
     at_beat(&mut harness, 4.0);
     assert_eq!(harness.state().jam.light, 0.1, "the user's Light back once it landed");
     assert!(!harness.state().prefs.autopilot.light_from_music, "and Light still theirs");
@@ -212,7 +212,7 @@ fn a_drop_caught_out_of_chill_lands_on_the_next_bar_once() {
     harness.state_mut().autopilot.sections.force(Section::Drop, true);
     at_beat(&mut harness, 9.0);
     let plan = planned_tile(&harness).expect("planned as it was caught");
-    assert_eq!((plan.vibe, harness.state().autopilot.plan.as_ref().unwrap().at), (Vibe::Drop, 12.0));
+    assert_eq!((plan.vibe, harness.state().autopilot.jam.plan.as_ref().unwrap().at), (Vibe::Drop, 12.0));
     at_beat(&mut harness, 12.0);
     // the show rounds colours a hair, so the look is compared without them
     let (now, kinds) = (live(&harness, layer), |clip: &Clip| clip.effects.iter().map(|effect| effect.kind.clone()).collect::<Vec<_>>());
@@ -243,7 +243,7 @@ fn the_end_of_a_drop_lands_a_new_look_two_bars_on() {
     harness.state_mut().autopilot.sections.force(Section::Breakdown, false);
     at_beat(&mut harness, 9.0);
     planned_tile(&harness).expect("planned as the drop ends");
-    assert_eq!(harness.state().autopilot.plan.as_ref().unwrap().at, 16.0);
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().unwrap().at, 16.0);
 }
 
 /// The drop caught again before the look for its end landed was a fill: nothing lands, the drop
@@ -374,11 +374,11 @@ fn when_every_candidate_fails_it_rerolls_once_off_the_trail_then_lands_the_best(
     at_beat(&mut harness, 24.0);
     assert!(planned_tile(&harness).is_none() && harness.state().jam.seed != seed, "rerolled instead of planning");
     assert_eq!(harness.state().jam.trail.len(), trail, "an Autopilot Reroll is not on Back's trail");
-    assert_eq!(harness.state().autopilot.rerolls, 1);
+    assert_eq!(harness.state().autopilot.jam.rerolls, 1);
     measure_all(&mut harness);
     harness.state_mut().autopilot.pointer_on_tiles = true;
     at_beat(&mut harness, 25.0);
-    assert_eq!(harness.state().autopilot.rerolls, 1, "no Reroll under the user's hand");
+    assert_eq!(harness.state().autopilot.jam.rerolls, 1, "no Reroll under the user's hand");
     let plan = planned_tile(&harness).expect("the best that failed only on closeness");
     let why = &plan.why;
     assert!(why.how == "best" && why.passing == 0 && why.fails == ["too close"], "{why:?}");
@@ -419,20 +419,20 @@ fn n_and_h_do_nothing_while_autopilot_is_off_and_hold_freezes_the_count() {
     harness.state_mut().autopilot.on = [false, false];
     harness.key_press(eframe::egui::Key::H);
     harness.run_steps(2);
-    assert!(!harness.state().autopilot.hold);
-    harness.state_mut().autopilot.on = [true, true];
+    assert!(!harness.state().autopilot.jam.hold);
+    harness.state_mut().autopilot.on = [false, true];
     harness.run_steps(1);
     harness.key_press(eframe::egui::Key::H);
     harness.run_steps(2);
-    assert!(harness.state().autopilot.hold);
+    assert!(harness.state().autopilot.jam.hold);
     at_beat(&mut harness, 40.0);
     assert!(planned_tile(&harness).is_none(), "nothing lands while held");
     harness.key_press(eframe::egui::Key::H);
     harness.run_steps(2);
-    assert_eq!(harness.state().autopilot.phrase_from, 40.0, "letting go starts a new phrase");
+    assert_eq!(harness.state().autopilot.jam.phrase_from, 40.0, "letting go starts a new phrase");
     harness.key_press(eframe::egui::Key::N);
     harness.run_steps(2);
-    assert_eq!(harness.state().autopilot.plan.as_ref().map(|plan| plan.at), Some(44.0), "Next now lands on the next bar line");
+    assert_eq!(harness.state().autopilot.jam.plan.as_ref().map(|plan| plan.at), Some(44.0), "Next now lands on the next bar line");
 }
 
 /// The app in Classic with Autopilot on at beat 0 in a Chill, Launch on the beat.
@@ -440,7 +440,7 @@ fn classic_app() -> Harness<'static, App> {
     let mut harness = whole_app(crate::Workspace::Perform);
     let state = harness.state_mut();
     state.autopilot.clock = Some(0.0);
-    state.autopilot.on = [true, true];
+    state.autopilot.on = [true, false];
     state.autopilot.sections.force(Section::Chill, false);
     edit_show(&mut harness, |show| show.launch = crate::clips::Launch::Beat);
     harness
@@ -471,7 +471,10 @@ fn classic_plans_at_bar_15_of_16_and_fires_on_the_line_whatever_launch_says_and_
         assert_eq!(now.playing, if filled { Some(column) } else { was.playing }, "layer {layer}: an empty cell keeps what it plays");
     }
     let ap = &harness.state().autopilot;
-    assert_eq!((ap.phrase_from, ap.plan.is_none(), ap.fired.last().map(|(column, ..)| *column)), (64.0, true, Some(column)));
+    assert_eq!(
+        (ap.classic.phrase_from, ap.classic.plan.is_none(), ap.fired.last().map(|(column, ..)| *column)),
+        (64.0, true, Some(column))
+    );
 }
 
 /// Any whole number of bars, or seconds at the tempo playing (user, 2026-12-18: 6, 24 or 25 bars, or by time).
@@ -485,7 +488,7 @@ fn a_phrase_of_25_bars_or_of_seconds_lands_where_it_ends() {
     let column = planned_column(&harness).expect("planned two bars before the end");
     assert!(harness.state().queued.contains(&(100.0, crate::clips::Fire::Column(column))), "on the 25th bar's end");
     at_beat(&mut harness, 100.0);
-    assert_eq!(harness.state().autopilot.phrase_from, 100.0);
+    assert_eq!(harness.state().autopilot.classic.phrase_from, 100.0);
 
     let mut harness = classic_app();
     let bpm = engine::lock(&harness.state().tempo).bpm as f64;
@@ -495,7 +498,7 @@ fn a_phrase_of_25_bars_or_of_seconds_lands_where_it_ends() {
     at_beat(&mut harness, end - 2.0 * bar());
     let column = planned_column(&harness).expect("planned two bars before 30 s");
     assert!(harness.state().queued.contains(&(end, crate::clips::Fire::Column(column))), "30 s at {bpm} bpm");
-    assert_eq!(harness.state().autopilot_every_words(), "30 s");
+    assert_eq!(harness.state().autopilot_every_words(false), "30 s");
 }
 
 /// Autopilot's fires are no hand launches in Jam's log (`jam/night.rs`).
@@ -518,21 +521,43 @@ fn classics_fires_are_not_logged_as_the_hands() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Jam autopilot plays on its layer while Classic is shown, whatever layer is picked there (user, 2026-12-18).
 #[test]
-fn jams_autopilot_leaves_classic_alone_when_the_user_looks_at_the_deck() {
+fn jams_autopilot_plays_on_its_layer_while_classic_is_shown() {
     let (mut harness, layer) = jam_app();
-    harness.state_mut().autopilot.on = [false, true];
     at_beat(&mut harness, 24.0);
-    assert!(planned_tile(&harness).is_some(), "Jam plans");
-    harness.state_mut().jam.on = false;
+    let plan = planned_tile(&harness).expect("Jam plans");
+    let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
+    let state = harness.state_mut();
+    (state.jam.on, state.selected) = (false, other);
+    let before = show(&harness).layers[other].clone();
+    at_beat(&mut harness, 32.0);
+    assert_eq!(live(&harness, layer), plan.clip, "the plan landed on Jam's layer");
+    let after = &show(&harness).layers[other];
+    assert_eq!((after.playing, after.transition), (before.playing, before.transition), "the layer picked in Classic is untouched");
+    at_beat(&mut harness, 56.0);
+    assert!(planned_tile(&harness).is_some(), "and it plans the next");
+}
+
+/// Both Autopilots play at once: Classic's column fires on every layer but the one Jam autopilot plays.
+#[test]
+fn classics_column_leaves_jam_autopilots_layer_to_it() {
+    let (mut harness, layer) = jam_app();
+    let state = harness.state_mut();
+    (state.jam.on, state.autopilot.on) = (false, [true, true]);
+    // both count from bar 1
+    at_beat(&mut harness, 0.0);
+    at_beat(&mut harness, 57.0);
+    let column = planned_column(&harness).expect("Classic plans");
+    let jams = planned_tile(&harness).expect("Jam plans").clip;
     let before = show(&harness);
-    at_beat(&mut harness, 72.0);
-    let state = harness.state();
-    assert!(!state.autopilot_on() && state.autopilot.plan.is_none() && state.jam.queued.is_none(), "Jam's plan went");
-    assert_eq!(show(&harness).layers[layer].playing, before.layers[layer].playing, "no column fired");
-    assert_eq!(live(&harness, layer), before.layers[layer].clips[before.layers[layer].playing.unwrap()].clone().unwrap());
-    harness.state_mut().jam.on = true;
-    assert!(harness.state().autopilot_on(), "Jam's stays on");
+    at_beat(&mut harness, 64.0);
+    let after = show(&harness);
+    assert_eq!(live(&harness, layer), jams, "Jam's pick, not the column");
+    for (at, (was, now)) in before.layers.iter().zip(&after.layers).enumerate().filter(|(at, _)| *at != layer) {
+        let filled = was.clips.get(column).is_some_and(Option::is_some);
+        assert_eq!(now.playing, if filled { Some(column) } else { was.playing }, "layer {at}");
+    }
 }
 
 /// The first layer with two or more clips, and its filled columns.
@@ -633,18 +658,22 @@ fn a_groups_own_autopilot_steps_on_past_a_column_its_first_layer_has_no_clip_in(
     assert_eq!(playing(&harness), [Some(2), Some(2)], "on to column 3 a bar later");
 }
 
-/// Each mode's button is its own switch (user, 2026-12-18): Jam's turned on from Classic waits for Jam.
+/// Each mode's button is its own switch (user, 2026-12-18): Jam's turned on from Classic plays on the
+/// layer picked there and leaves Classic's off.
 #[test]
-fn jams_autopilot_switched_on_from_classic_leaves_classics_alone() {
-    let mut harness = classic_app();
-    harness.state_mut().autopilot.on = [false, false];
+fn jams_autopilot_switched_on_from_classic_plays_on_the_picked_layer() {
+    let (mut harness, layer) = jam_app();
+    let state = harness.state_mut();
+    (state.jam.on, state.jam.layer, state.autopilot.on) = (false, None, [false, false]);
     let mut now = show(&harness);
     harness.state_mut().autopilot_switch(true, &mut now);
     let state = harness.state();
     assert_eq!(state.autopilot.on, [false, true]);
     assert!(!state.autopilot_on(), "Classic is shown, and its own is still off");
+    assert_eq!(state.jam_layer(&now), layer);
     at_beat(&mut harness, 64.0);
     assert_eq!(planned_column(&harness), None, "nothing fires in Classic");
+    assert!(harness.state().autopilot.jam.phrase_from > 0.0, "Jam's counts on");
 }
 
 #[test]
@@ -654,7 +683,7 @@ fn a_hand_fired_column_restarts_the_phrase() {
     assert!(planned_column(&harness).is_some());
     let mut now = show(&harness);
     harness.state_mut().fire(crate::clips::Fire::Column(2), &mut now, true);
-    let ap = &harness.state().autopilot;
+    let ap = &harness.state().autopilot.classic;
     assert_eq!((ap.phrase_from, ap.plan.is_none()), (56.0, true), "counting from the bar it was fired in");
     assert!(!harness.state().queued.iter().any(|(at, _)| *at == 64.0), "the planned fire is gone");
 }
@@ -671,15 +700,15 @@ fn a_breakdown_column_waits_and_the_kick_back_fires_the_highest_energy_column_on
     at_beat(&mut harness, 56.0);
     assert_eq!(planned_column(&harness), Some(1), "the lowest energy");
     at_beat(&mut harness, 64.0);
-    assert!(harness.state().autopilot.waiting);
+    assert!(harness.state().autopilot.classic.waiting);
     at_beat(&mut harness, 130.0);
     assert_eq!(planned_column(&harness), None, "the count stops while it waits");
     harness.state_mut().autopilot.sections.force(Section::Drop, true);
     at_beat(&mut harness, 133.0);
-    assert_eq!((planned_column(&harness), harness.state().autopilot.plan.as_ref().map(|plan| plan.at)), (Some(2), Some(136.0)));
+    assert_eq!((planned_column(&harness), harness.state().autopilot.classic.plan.as_ref().map(|plan| plan.at)), (Some(2), Some(136.0)));
     at_beat(&mut harness, 136.0);
     assert_eq!(show(&harness).layers[0].playing, Some(2));
-    assert_eq!(harness.state().autopilot.phrase_from, 136.0);
+    assert_eq!(harness.state().autopilot.classic.phrase_from, 136.0);
 }
 
 #[test]
@@ -739,7 +768,7 @@ fn a_caught_drop_strobes_for_a_bar_as_its_look_lands() {
     harness.state_mut().autopilot.sections.force(Section::Chill, false);
     at_beat(&mut harness, 90.0);
     at_beat(&mut harness, 110.0);
-    assert!(!harness.state().autopilot.drop_ended);
+    assert!(!harness.state().autopilot.jam.drop_ended);
     harness.state_mut().autopilot.sections.force(Section::Drop, true);
     at_beat(&mut harness, 113.0);
     at_beat(&mut harness, 116.0);
@@ -853,7 +882,7 @@ fn autopilot_on_a_script() {
             harness.state_mut().autopilot.sections.force(section, false);
         }
         let state = harness.state();
-        let plan = state.autopilot.plan.clone();
+        let plan = state.autopilot.run(!classic).plan.clone();
         if plan != said.0 {
             match &plan {
                 Some(Plan { at, what: Planned::Tile(tile), caught, .. }) => {

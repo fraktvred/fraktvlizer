@@ -394,9 +394,19 @@ impl App {
 
     /// Fire a clip or a column: at once with Launch off or `now` (⇧), else on the next beat or bar.
     pub fn fire(&mut self, fire: Fire, show: &mut Show, now: bool) {
-        // fired by hand: Autopilot's plan goes and its phrase counts from here
+        // fired by hand: Autopilot's plan goes and its phrase counts from here, Jam autopilot's too
+        // where the fire reaches the layer it plays on unseen
         if !self.jam.on {
-            self.autopilot_hand(show);
+            self.autopilot_hand(false, show);
+            let jams = self.jam_layer(show);
+            let reaches = match fire {
+                Fire::Clip((layer, _)) => layer == jams,
+                Fire::Column(_) => true,
+                Fire::GroupColumn(group, _) => show.layers.get(jams).is_some_and(|layer| layer.group == Some(group)),
+            };
+            if self.jam_plays_unseen() && reaches {
+                self.autopilot_hand(true, show);
+            }
         }
         if now || show.launch == Launch::Off {
             return fire.apply(show);

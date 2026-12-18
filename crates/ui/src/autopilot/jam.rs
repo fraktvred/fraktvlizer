@@ -177,51 +177,52 @@ impl App {
     /// Jam's part of a frame: watch for hands, catch the drop, plan, roll the phrase.
     pub(super) fn autopilot_jam(&mut self, show: &mut Show, beat: f64) {
         self.autopilot_watch_hands(show);
-        // out of Perform nothing draws the tiles, which is what has them measured
-        if self.workspace != crate::Workspace::Perform {
+        // out of Perform's Jam nothing draws the tiles, which is what has them measured
+        if self.workspace != crate::Workspace::Perform || !self.jam.on {
             self.jam.hovered = None;
             self.jam_steer(show);
         }
         // a layer playing a video, patch or text clip is not Jam's: said once, and it waits
-        let plays = show.layers.get(self.selected).and_then(|layer| layer.live()).is_some();
-        if plays && base(show, self.selected).is_none() {
+        let layer = self.jam_layer(show);
+        let plays = show.layers.get(layer).and_then(|layer| layer.live()).is_some();
+        if plays && base(show, layer).is_none() {
             if !std::mem::replace(&mut self.autopilot.said_cannot, true) {
                 self.refuse("Autopilot waits: Jam can't play this layer's clip (a video, patch or text)");
             }
             return;
         }
         self.autopilot.said_cannot = false;
-        if self.autopilot.hold {
+        if self.autopilot.jam.hold {
             return;
         }
         let section = self.autopilot.heard_now();
-        let was = std::mem::replace(&mut self.autopilot.heard, section);
+        let was = std::mem::replace(&mut self.autopilot.jam.heard, section);
         // the drop: the bass back for two beats after 3 bars or more without it, or the mix back
         // after a fill the reader took for the drop's end; caught once, out of any other section
         let catching = self.prefs.autopilot.catch_drops && self.autopilot.sections.caught() && was != Section::Drop;
-        self.autopilot_strobe_on_drop(was, self.autopilot.settled(bar_line(beat) + bar()));
+        self.autopilot_strobe_on_drop(true, was, self.autopilot.jam.settled(bar_line(beat) + bar()));
         // the drop came back before the look for its end landed: a fill, so the drop look plays on
-        if catching && self.autopilot.drop_ended {
-            self.autopilot_unplan(show);
-            self.autopilot.forget_phrase();
-            self.autopilot.waiting = false;
+        if catching && self.autopilot.jam.drop_ended {
+            self.autopilot_unplan(true, show);
+            self.autopilot.jam.forget_phrase();
+            self.autopilot.jam.waiting = false;
             self.autopilot_sync_hands();
             return;
         }
-        if catching && !self.autopilot.plan.as_ref().is_some_and(|plan| plan.caught) {
-            self.autopilot_unplan(show);
-            self.autopilot.forget_phrase();
-            self.autopilot.waiting = false;
-            let at = self.autopilot.settled(bar_line(beat) + bar());
+        if catching && !self.autopilot.jam.plan.as_ref().is_some_and(|plan| plan.caught) {
+            self.autopilot_unplan(true, show);
+            self.autopilot.jam.forget_phrase();
+            self.autopilot.jam.waiting = false;
+            let at = self.autopilot.jam.settled(bar_line(beat) + bar());
             self.autopilot_plan_tile(show, at, true);
             self.autopilot_sync_hands();
             return;
         }
-        if self.autopilot.waiting {
+        if self.autopilot.jam.waiting {
             // the music moved on without a drop: count again from here
             if section != Section::Breakdown || !self.prefs.autopilot.catch_drops {
-                self.autopilot.waiting = false;
-                self.autopilot.restart(beat);
+                self.autopilot.jam.waiting = false;
+                self.autopilot.jam.restart(beat);
             }
             return;
         }
@@ -229,45 +230,45 @@ impl App {
         // bar later than the next bar line, so a fill the reader took for the end can be caught again
         // first (`drop_ended`; 2026-11-22: Drop, Breakdown and Drop looks landed within 4 s)
         if was == Section::Drop && section != Section::Drop {
-            self.autopilot_unplan(show);
-            self.autopilot.forget_phrase();
-            (self.autopilot.soon, self.autopilot.drop_ended) = (true, true);
+            self.autopilot_unplan(true, show);
+            self.autopilot.jam.forget_phrase();
+            (self.autopilot.jam.soon, self.autopilot.jam.drop_ended) = (true, true);
         }
-        let every = self.autopilot_phrase();
-        let end = self.autopilot.phrase_end(every);
+        let every = self.autopilot_phrase(true);
+        let end = self.autopilot.jam.phrase_end(every);
         // a plan still to land (a caught drop, Next now) keeps its phrase until it does
-        if beat >= end && self.autopilot.plan.is_none() {
+        if beat >= end && self.autopilot.jam.plan.is_none() {
             // nothing landed on the line: the next phrase starts there
-            self.autopilot.stayed += 1;
-            self.autopilot.roll_phrase(beat, every);
+            self.autopilot.jam.stayed += 1;
+            self.autopilot.jam.roll_phrase(beat, every);
         }
-        let end = self.autopilot.phrase_end(every);
+        let end = self.autopilot.jam.phrase_end(every);
         // the plan stands only while its tile still shows its look (Heat, Colour, a lock, a Reroll …)
-        if let Some(Plan { what: Planned::Tile(planned), caught, .. }) = &self.autopilot.plan
+        if let Some(Plan { what: Planned::Tile(planned), caught, .. }) = &self.autopilot.jam.plan
             && !planned.older
         {
             let caught = *caught;
             let shows = self.jam_tiles(show).get(planned.tile).is_some_and(|tile| tile.clip == planned.clip);
             if !shows {
-                let at = self.autopilot.plan.as_ref().map_or(end, |plan| plan.at);
-                self.autopilot_unplan(show);
+                let at = self.autopilot.jam.plan.as_ref().map_or(end, |plan| plan.at);
+                self.autopilot_unplan(true, show);
                 self.autopilot_plan_tile(show, at, caught);
             }
         }
         // out of black, or out of a drop, the next look comes on the next bar line
         let climbing = self.autopilot_live_look(show).is_some_and(|look| look.light < CLIMB_UNDER);
-        let soon = self.autopilot.soon || climbing;
-        let ap = &self.autopilot;
+        let soon = self.autopilot.jam.soon || climbing;
+        let run = &self.autopilot.jam;
         // a pick the user queued by hand goes first
-        let planning = ap.plan.is_none() && !ap.stays && (soon || ap.plans_now(beat, every)) && self.jam.queued.is_none();
+        let planning = run.plan.is_none() && !run.stays && (soon || run.plans_now(beat, every)) && self.jam.queued.is_none();
         if planning {
-            let bars = if self.autopilot.drop_ended { 2.0 } else { 1.0 };
-            let at = if soon { self.autopilot.settled(bar_line(beat) + bars * bar()).min(end) } else { end };
+            let bars = if run.drop_ended { 2.0 } else { 1.0 };
+            let at = if soon { run.settled(bar_line(beat) + bars * bar()).min(end) } else { end };
             // an Autopilot Reroll waits for its tiles to be measured, but never past the last bar's start;
             // out of black always, as an unmeasured tile can't fail Dark
             let measured = self.jam_tiles(show).iter().all(|tile| self.autopilot_look(&tile.clip).is_some());
-            if measured || (!climbing && (!self.autopilot.rerolled || beat >= at - bar())) {
-                self.autopilot.rerolled = false;
+            if measured || (!climbing && (!self.autopilot.jam.rerolled || beat >= at - bar())) {
+                self.autopilot.jam.rerolled = false;
                 self.autopilot_plan_tile(show, at, false);
             }
         }
@@ -304,7 +305,7 @@ impl App {
     /// among tiles not measured yet; wait for them if the `Auto` lines show those picks matter.
     pub(crate) fn autopilot_to_measure(&self, show: &Show) -> Vec<Clip> {
         let section = self.autopilot.section();
-        let Some(vibe) = vibe_of(section).filter(|_| self.jam.on && self.autopilot_on()) else { return Vec::new() };
+        let Some(vibe) = vibe_of(section).filter(|_| self.autopilot.on[1]) else { return Vec::new() };
         let coming = self.autopilot_coming(show).unwrap_or_default();
         let extras = self.autopilot_extras(show, vibe, self.autopilot_mood_for(section));
         coming.into_iter().chain(extras.into_iter().map(|(_, extra)| extra.clip)).collect()
@@ -348,7 +349,7 @@ impl App {
 
     /// The measured look the selected layer plays (Jam's base look while nothing plays).
     fn autopilot_live_look(&self, show: &Show) -> Option<Look> {
-        match show.layers.get(self.selected).and_then(|layer| layer.live()) {
+        match show.layers.get(self.jam_layer(show)).and_then(|layer| layer.live()) {
             Some(live) => self.autopilot_look(live),
             None => self.autopilot_look(&self.jam_base(show)),
         }
@@ -472,7 +473,7 @@ impl App {
         if climbing && !tiles.iter().all(|tile| plays_media(&tile.clip) || self.autopilot_look(&tile.clip).is_some()) {
             return;
         }
-        let live = show.layers.get(self.selected).and_then(|layer| layer.live()).map(plain).unwrap_or_else(|| self.jam_base(show));
+        let live = show.layers.get(self.jam_layer(show)).and_then(|layer| layer.live()).map(plain).unwrap_or_else(|| self.jam_base(show));
         let extras = vibe_of(section)
             .map_or_else(Vec::new, |vibe| self.autopilot_extras(show, vibe, [self.jam.heat, self.jam.colour, self.jam.light]));
         let now = self.start.elapsed().as_secs_f64();
@@ -487,21 +488,21 @@ impl App {
             refused: &self.autopilot.refused,
             held: &held,
             lately: &|source| self.autopilot.played_lately(source, now),
-            streak: self.autopilot.streak,
+            streak: self.autopilot.jam.streak,
             kinds: &self.autopilot.kinds,
-            stayed: self.autopilot.stayed,
-            best: self.autopilot.best.as_ref().map(|(best, ..)| *best),
+            stayed: self.autopilot.jam.stayed,
+            best: self.autopilot.jam.best.as_ref().map(|(best, ..)| *best),
             section,
             caught,
             climbing,
-            morph: show.layers.get(self.selected).is_some_and(|layer| layer.transition.kind == TransitionKind::Morph),
+            morph: show.layers.get(self.jam_layer(show)).is_some_and(|layer| layer.transition.kind == TransitionKind::Morph),
             profile: &self.taste.profile,
             heat: self.jam.heat,
             seed: self.jam.seed,
             at,
         });
         if picked.best.is_some() {
-            self.autopilot.best = picked.best;
+            self.autopilot.jam.best = picked.best;
         }
         // the further draws that were candidates: one planned shows on its tile
         let extras: Vec<(usize, Variant)> =
@@ -509,18 +510,19 @@ impl App {
         let planned = if picked.drawn.is_some() {
             picked.drawn
         // nothing on offer at all (every tile skipped, held or the live look) rerolls too, within the phrase's limit
-        } else if (self.autopilot.rerolls < REROLLS || (climbing && !picked.failed.is_empty())) && !caught && !self.autopilot_hands_on() {
+        } else if (self.autopilot.jam.rerolls < REROLLS || (climbing && !picked.failed.is_empty())) && !caught && !self.autopilot_hands_on()
+        {
             return self.autopilot_reroll(show, section, picked.failed);
         } else {
-            self.autopilot.best.take().map(|(_, mut plan, _)| {
+            self.autopilot.jam.best.take().map(|(_, mut plan, _)| {
                 plan.older = plan.seed != self.jam.seed;
                 plan
             })
         };
         let Some(mut planned) = planned else {
-            let ap = &mut self.autopilot;
-            ap.stays = true;
-            ap.note = Some("Stays: nothing fit".into());
+            let run = &mut self.autopilot.jam;
+            run.stays = true;
+            run.note = Some("Stays: nothing fit".into());
             self.autopilot_light_back();
             return;
         };
@@ -533,8 +535,8 @@ impl App {
             }
         }
         self.jam.queued = Some((at, planned.tile, planned.clip.clone(), planned.label.clone(), Some((planned.kind, planned.vibe))));
-        self.autopilot.note = None;
-        self.autopilot.plan = Some(Plan { at, section, what: Planned::Tile(Box::new(planned)), caught });
+        self.autopilot.jam.note = None;
+        self.autopilot.jam.plan = Some(Plan { at, section, what: Planned::Tile(Box::new(planned)), caught });
     }
 
     /// The pointer is over the tiles, or the user acted in Jam a moment ago: no Autopilot Reroll then.
@@ -549,9 +551,9 @@ impl App {
         self.jam_round(show);
         self.jam_log(log::Event::AutoReroll { seed: self.jam.seed, failed });
         self.jam.turn(self.taste.profile.homes(), self.jam_room(show), show);
-        let ap = &mut self.autopilot;
-        (ap.rerolls, ap.rerolled) = (ap.rerolls + 1, true);
-        ap.note = Some("Rerolled: nothing fit".into());
+        let run = &mut self.autopilot.jam;
+        (run.rerolls, run.rerolled) = (run.rerolls + 1, true);
+        run.note = Some("Rerolled: nothing fit".into());
         let said = vibe_of(section).map_or("the music".to_string(), |vibe| format!("the {}", vibe.name()));
         self.say(Ok(format!("Autopilot rerolled: nothing fit {said}")));
         self.autopilot_sync_hands();
@@ -559,22 +561,23 @@ impl App {
 
     /// Whether the look landing now is Autopilot's plan: the queued tile it put there.
     pub(crate) fn autopilot_planned(&self, at: f64, tile: usize, clip: &Clip) -> bool {
-        matches!(&self.autopilot.plan, Some(Plan { at: when, what: Planned::Tile(planned), .. }) if *when == at && planned.tile == tile && planned.clip == *clip)
+        matches!(&self.autopilot.jam.plan, Some(Plan { at: when, what: Planned::Tile(planned), .. }) if *when == at && planned.tile == tile && planned.clip == *clip)
     }
 
     /// Before any pick lands while Autopilot is on: the layer's transition Time from the music,
     /// never while a fade still runs (section 6). Hand picks too, so a drop caught by hand lands on the beat.
     pub(crate) fn autopilot_time(&mut self, show: &mut Show, section: Section) {
-        if !self.autopilot_on() || !self.prefs.autopilot.time_from_music {
+        if !self.autopilot.on[1] || !self.prefs.autopilot.time_from_music {
             return;
         }
         let Some(length) = time_for(section) else { return };
-        let Some(layer) = show.layers.get_mut(self.selected).filter(|layer| layer.fade.is_none()) else { return };
+        let at = self.jam_layer(show);
+        let Some(layer) = show.layers.get_mut(at).filter(|layer| layer.fade.is_none()) else { return };
         if (layer.transition.length, layer.transition.beats) != (length, true) {
             (layer.transition.length, layer.transition.beats) = (length, true);
             self.autopilot.landed = true;
         }
-        self.autopilot.time_set = Some((self.selected, length));
+        self.autopilot.time_set = Some((at, length));
     }
 
     /// The pick that just landed was Autopilot's: Heat, Colour and Light for the next round by the
@@ -585,7 +588,7 @@ impl App {
         ap.landed = true;
         let kept = before
             .is_some_and(|before| before.effects.iter().map(|effect| &effect.kind).eq(after.effects.iter().map(|effect| &effect.kind)));
-        ap.streak = if kept { ap.streak + 1 } else { 0 };
+        ap.jam.streak = if kept { ap.jam.streak + 1 } else { 0 };
         let now = self.start.elapsed().as_secs_f64();
         ap.played.retain(|(source, at)| *source != after.generator && now - at < RECENT);
         ap.played.push((after.generator.clone(), now));
@@ -593,15 +596,16 @@ impl App {
         ap.kinds.push(planned.kind);
         let extra = ap.kinds.len().saturating_sub(2);
         ap.kinds.drain(..extra);
-        ap.phrase_from = plan.at;
-        ap.landed_at = Some(plan.at);
         ap.phrase += 1;
-        ap.stayed = 0;
-        ap.forget_phrase();
-        ap.note = Some(format!("Tile {} landed", planned.tile + 1));
+        let run = &mut ap.jam;
+        run.phrase_from = plan.at;
+        run.landed_at = Some(plan.at);
+        run.stayed = 0;
+        run.forget_phrase();
+        run.note = Some(format!("Tile {} landed", planned.tile + 1));
         if plan.section == Section::Breakdown {
             // one Breakdown pick, then the count stops until the bass is back
-            ap.waiting = self.prefs.autopilot.catch_drops;
+            run.waiting = self.prefs.autopilot.catch_drops;
         }
         ap.build_heat =
             (plan.section == Section::Build).then(|| ap.build_heat.map_or(BUILD_FROM, |heat| (heat + BUILD_STEP).min(BUILD_TOP)));

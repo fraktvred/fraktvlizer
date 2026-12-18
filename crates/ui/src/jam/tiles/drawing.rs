@@ -345,7 +345,7 @@ impl App {
         painter.rect_filled(Rect::from_center_size(Pos2::new(label.left() + 9.0, label.center().y), Vec2::splat(7.0)), 0.0, colour);
         let mut text = label.shrink(1.0);
         if waits {
-            let when = match self.autopilot.bars_left(self.beat_now()).filter(|_| auto) {
+            let when = match self.autopilot.jam.bars_left(self.beat_now()).filter(|_| auto) {
                 Some(1) => "NEXT 1 bar".to_string(),
                 Some(bars) => format!("NEXT {bars} bars"),
                 None if self.edits.published.0.launch == Launch::Beat => "next beat".into(),

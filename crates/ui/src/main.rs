@@ -915,7 +915,7 @@ impl App {
         // Autopilot steps in this frame, but eframe runs none while the window is covered (an output full screen
         // over it) or minimised, and no preview wakes it then: Autopilot stood still on one look (2026-11-17). The
         // command holds for the next frame only, so it goes with every one.
-        if self.autopilot_on() {
+        if self.autopilot.on.contains(&true) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }

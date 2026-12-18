@@ -225,51 +225,51 @@ impl App {
 
     /// Classic's part of a frame: catch the drop, roll the phrase, keep the plan right, plan.
     pub(super) fn autopilot_classic(&mut self, show: &mut Show, beat: f64) {
-        if self.autopilot.hold {
+        if self.autopilot.classic.hold {
             return;
         }
         let section = self.autopilot.heard_now();
-        let was = std::mem::replace(&mut self.autopilot.heard, section);
+        let was = std::mem::replace(&mut self.autopilot.classic.heard, section);
         // as in Jam: a drop caught out of any other section, once
         let catching = self.prefs.autopilot.catch_drops && self.autopilot.sections.caught() && was != Section::Drop;
-        self.autopilot_strobe_on_drop(was, bar_line(beat) + bar());
-        if catching && !self.autopilot.plan.as_ref().is_some_and(|plan| plan.caught) {
-            self.autopilot_unplan(show);
-            self.autopilot.forget_phrase();
-            self.autopilot.waiting = false;
+        self.autopilot_strobe_on_drop(false, was, bar_line(beat) + bar());
+        if catching && !self.autopilot.classic.plan.as_ref().is_some_and(|plan| plan.caught) {
+            self.autopilot_unplan(false, show);
+            self.autopilot.classic.forget_phrase();
+            self.autopilot.classic.waiting = false;
             self.autopilot_plan_column(show, bar_line(beat) + bar(), true);
             return;
         }
-        if self.autopilot.waiting {
+        if self.autopilot.classic.waiting {
             if section != Section::Breakdown || !self.prefs.autopilot.catch_drops {
-                self.autopilot.waiting = false;
-                self.autopilot.restart(beat);
+                self.autopilot.classic.waiting = false;
+                self.autopilot.classic.restart(beat);
             }
             return;
         }
         // as in Jam: the drop is over, the next column fires on the next bar
         if was == Section::Drop && section != Section::Drop {
-            self.autopilot_unplan(show);
-            self.autopilot.forget_phrase();
-            self.autopilot.soon = true;
+            self.autopilot_unplan(false, show);
+            self.autopilot.classic.forget_phrase();
+            self.autopilot.classic.soon = true;
         }
-        let every = self.autopilot_phrase();
-        let end = self.autopilot.phrase_end(every);
+        let every = self.autopilot_phrase(false);
+        let end = self.autopilot.classic.phrase_end(every);
         // a plan still to land (a caught drop, Next now) keeps its phrase until it does
-        if beat >= end && self.autopilot.plan.is_none() {
-            self.autopilot.roll_phrase(beat, every);
+        if beat >= end && self.autopilot.classic.plan.is_none() {
+            self.autopilot.classic.roll_phrase(beat, every);
         }
         // the plan stands while its column still has a clip, is not set to Skip, and its deck shows
-        if let Some(Plan { what: Planned::Column(planned), at, caught, .. }) = &self.autopilot.plan {
+        if let Some(Plan { what: Planned::Column(planned), at, caught, .. }) = &self.autopilot.classic.plan {
             let (column, at, caught) = (planned.column, *at, *caught);
             let filled = show.layers.iter().any(|layer| layer.clips.get(column).is_some_and(Option::is_some));
             if !filled || show.column_auto(column).skip || planned.deck != show.deck {
-                self.autopilot_unplan(show);
+                self.autopilot_unplan(false, show);
                 self.autopilot_plan_column(show, at, caught);
             }
         }
-        let end = self.autopilot.phrase_end(every);
-        let ap = &self.autopilot;
+        let end = self.autopilot.classic.phrase_end(every);
+        let ap = &self.autopilot.classic;
         if ap.plan.is_none() && !ap.stays && (ap.soon || ap.plans_now(beat, every)) {
             let at = if ap.soon { (bar_line(beat) + bar()).min(end) } else { end };
             self.autopilot_plan_column(show, at, false);
@@ -297,7 +297,7 @@ impl App {
             order: self.prefs.autopilot.order,
             section,
             walk: ap.walk.0.max(1),
-            passed: &ap.skipped,
+            passed: &ap.classic.skipped,
             seed: ap.phrase ^ (show.deck as u64) << 32,
         };
         let (column, wanted) = choose(&choosing)?;
@@ -314,16 +314,16 @@ impl App {
     pub(super) fn autopilot_plan_column(&mut self, show: &mut Show, at: f64, caught: bool) {
         let section = if caught { Section::Drop } else { self.autopilot.section() };
         let Some((column, wanted, energy)) = self.autopilot_choose(show, section) else {
-            let ap = &mut self.autopilot;
-            ap.stays = true;
-            ap.note = Some("Stays: no column to fire".into());
+            let run = &mut self.autopilot.classic;
+            run.stays = true;
+            run.note = Some("Stays: no column to fire".into());
             return;
         };
         // straight into the queue, on the line: Launch never moves Autopilot's fire
         self.queued.push((at, Fire::Column(column)));
-        self.autopilot.note = None;
+        self.autopilot.classic.note = None;
         let what = Planned::Column(ColumnPlan { column, wanted, energy, deck: show.deck });
-        self.autopilot.plan = Some(Plan { at, section, what, caught });
+        self.autopilot.classic.plan = Some(Plan { at, section, what, caught });
     }
 
     /// A fire due now: Autopilot's planned column lands as its own (no hand-over), anything else
@@ -331,6 +331,7 @@ impl App {
     pub(crate) fn autopilot_fired(&mut self, at: f64, fire: Fire) {
         let Some(plan) = self
             .autopilot
+            .classic
             .plan
             .clone()
             .filter(|plan| plan.at == at && matches!(&plan.what, Planned::Column(c) if Fire::Column(c.column) == fire))
@@ -346,15 +347,16 @@ impl App {
         ap.fired.push((planned.column, ap.phrase, seconds));
         let extra = ap.fired.len().saturating_sub(256);
         ap.fired.drain(..extra);
-        ap.phrase_from = plan.at;
-        ap.stayed = 0;
-        ap.forget_phrase();
-        ap.note = Some(format!("Column {} landed", planned.column + 1));
         if plan.section == Section::None {
             ap.walk = walked((ap.walk.0.max(1), ap.walk.1 || ap.walk.0 == 0));
         }
+        let run = &mut ap.classic;
+        run.phrase_from = plan.at;
+        run.stayed = 0;
+        run.forget_phrase();
+        run.note = Some(format!("Column {} landed", planned.column + 1));
         if plan.section == Section::Breakdown {
-            ap.waiting = self.prefs.autopilot.catch_drops;
+            run.waiting = self.prefs.autopilot.catch_drops;
         }
         self.say(Ok(format!("Autopilot fired column {} on bar 1 of the phrase", planned.column + 1)));
     }

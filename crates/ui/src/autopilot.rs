@@ -16,6 +16,7 @@ mod classic;
 mod jam;
 mod judge;
 mod own;
+mod run;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ pub use bar::{BAR, length_row};
 pub use classic::{Energies, playing_column};
 pub use judge::Night;
 pub use own::own_rows;
+pub use run::Run;
 
 /// A read of Autopilot's last night from Jam's log, set by its thread when done (None: no night).
 type NightRead = std::sync::Arc<std::sync::OnceLock<Option<Night>>>;
@@ -210,20 +212,11 @@ struct Hands {
 /// Autopilot's live state (`App::autopilot`).
 #[derive(Default)]
 pub struct Autopilot {
-    /// On in Classic, on in Jam (`App::autopilot_on`): one switch for both fired columns in Classic
-    /// while a Jam look played and the user only looked at the deck (user, 2026-11-18).
+    /// On in Classic, on in Jam, each its own button (`App::autopilot_on`).
     pub on: [bool; 2],
-    /// Nothing lands and the count stands still; the music is still read.
-    pub hold: bool,
-    /// The beat the phrase started on, always a bar line.
-    pub phrase_from: f64,
-    pub plan: Option<Plan>,
-    /// Rerolls Autopilot made for this phrase's plan (section 5).
-    pub rerolls: u32,
-    /// Phrases in a row where nothing was good enough and nothing landed.
-    pub stayed: u32,
-    /// Auto picks in a row that kept the effect chain (the drift guard).
-    pub streak: u32,
+    /// Each mode's phrase and plan.
+    pub classic: Run,
+    pub jam: Run,
     pub sections: control::Sections,
     /// The section the user said it is (the bar's section chip), in place of the reader's until a
     /// drop is caught or they put it back (user, 2026-11-24: the reader said Drop on 85% of the
@@ -232,14 +225,6 @@ pub struct Autopilot {
     pub pinned: Option<Section>,
     /// The last whole beat fed to `sections`.
     fed: Option<i64>,
-    /// The Breakdown pick has landed: the count stops until the kick comes back (section 7).
-    pub waiting: bool,
-    /// What the bar says when nothing is counted down: "Stays: nothing fit", "Tile 2 landed" …
-    pub note: Option<String>,
-    /// Nothing fit this phrase, after the Rerolls: nothing is planned until it ends.
-    stays: bool,
-    /// Columns Skip passed over this phrase (Classic; Jam's Skip goes into `refused`).
-    pub skipped: Vec<usize>,
     /// Looks the user said no to (Skip, ↓, Back off Autopilot's own look), as `plain` clips: Autopilot
     /// plans none of them again while the app runs. Before 2026-11-24 a Skip held for its phrase
     /// alone and a Back for nothing, so a look turned down came back a phrase later.
@@ -252,19 +237,6 @@ pub struct Autopilot {
     pub played: Vec<(String, f64)>,
     /// The kinds of the last auto picks, newest last (no kind three times in a row).
     kinds: Vec<Kind>,
-    /// The best candidate of the rounds seen this phrase, with its score and what it failed.
-    best: Option<(f32, TilePlan, Vec<Fail>)>,
-    /// An Autopilot Reroll is waiting for its new tiles to be measured before planning again.
-    pub(crate) rerolled: bool,
-    /// Plan now for the next bar line, not two bars before the phrase's end: the drop just ended.
-    soon: bool,
-    /// The drop ended and its next look has not landed yet: a drop caught again meanwhile was a
-    /// fill, and the drop look plays on (`autopilot_jam`).
-    drop_ended: bool,
-    /// The beat Autopilot's last look landed on: no look of its own lands within `SETTLE` bars of it.
-    landed_at: Option<f64>,
-    /// The section Autopilot read last frame, to tell a drop ending or caught once.
-    heard: Section,
     /// The strobe burst a caught drop asked for (`Master::strobe_auto`).
     strobe_burst: Option<Burst>,
     /// What Autopilot set Heat, Colour, Light and the layer's transition Time to last, to tell a hand change.
@@ -276,8 +248,6 @@ pub struct Autopilot {
     time_set: Option<(usize, f32)>,
     /// A Build's Heat, which climbs each phrase.
     build_heat: Option<f32>,
-    /// The mode and layer played last frame: another one clears the plan.
-    mode: Option<(bool, usize)>,
     /// An auto change reached the show this frame: the undo history takes it as its new start.
     pub landed: bool,
     /// The own Autopilots' counts, a layer's or group's each (`own.rs`).
@@ -295,8 +265,6 @@ pub struct Autopilot {
     walk: (u8, bool),
     /// Classic: each clip's measured look, by clip.
     pub energies: Energies,
-    /// The bar Hold froze the count at, for the bar.
-    pub held_bar: u32,
     /// The settings as last written, so a change is written once.
     prefs_seen: Option<Prefs>,
     /// Settings › Autopilot's last night: when it was asked for (seconds on the app's clock), the
@@ -332,53 +300,13 @@ impl Autopilot {
         self.section()
     }
 
-    /// Where the phrase ends, in beats, for a phrase of `beats`.
-    pub fn phrase_end(&self, beats: f64) -> f64 {
-        self.phrase_from + beats
+    /// Jam's run (`jam`) or Classic's.
+    pub fn run(&self, jam: bool) -> &Run {
+        if jam { &self.jam } else { &self.classic }
     }
 
-    /// A phrase over at `beat`, with nothing planned: the next one starts where the last whole phrase of `beats` ends.
-    fn roll_phrase(&mut self, beat: f64, beats: f64) {
-        self.phrase_from += ((beat - self.phrase_from) / beats).floor() * beats;
-        self.forget_phrase();
-    }
-
-    /// Whether the plan is made now: two bars before the phrase ends (at once in a phrase of two bars or less).
-    fn plans_now(&self, beat: f64, beats: f64) -> bool {
-        beat + 2.0 * bar() >= self.phrase_end(beats)
-    }
-
-    /// The bar of the phrase `beat` is in, from 0.
-    pub fn bar_of(&self, beat: f64) -> u32 {
-        ((beat - self.phrase_from) / bar()).floor().max(0.0) as u32
-    }
-
-    /// Bars until the plan lands, counting the one playing: 1 on its last bar.
-    pub fn bars_left(&self, beat: f64) -> Option<u32> {
-        self.plan.as_ref().map(|plan| ((plan.at - beat) / bar()).ceil().max(1.0) as u32)
-    }
-
-    /// A new phrase from the bar `beat` is in, with nothing planned.
-    fn restart(&mut self, beat: f64) {
-        self.phrase_from = bar_line(beat);
-        self.forget_phrase();
-    }
-
-    /// What a phrase keeps about itself goes, as a new one starts.
-    fn forget_phrase(&mut self) {
-        self.plan = None;
-        self.rerolls = 0;
-        self.skipped.clear();
-        self.best = None;
-        self.stays = false;
-        self.rerolled = false;
-        self.soon = false;
-        self.drop_ended = false;
-    }
-
-    /// The first bar line from `at` on that is `SETTLE` bars past the last look Autopilot landed.
-    pub fn settled(&self, at: f64) -> f64 {
-        self.landed_at.map_or(at, |landed| at.max(bar_line(landed) + SETTLE as f64 * bar()))
+    pub fn run_mut(&mut self, jam: bool) -> &mut Run {
+        if jam { &mut self.jam } else { &mut self.classic }
     }
 }
 
@@ -409,25 +337,24 @@ impl App {
         self.autopilot.on[self.jam.on as usize]
     }
 
-    /// A phrase in the mode playing: how many, and whether they are seconds (else bars).
-    pub(crate) fn autopilot_every(&self) -> (u32, bool) {
+    /// A phrase of Jam's (`jam`) or Classic's: how many, and whether they are seconds (else bars).
+    pub(crate) fn autopilot_every(&self, jam: bool) -> (u32, bool) {
         let prefs = &self.prefs.autopilot;
-        let (every, seconds) =
-            if self.jam.on { (prefs.every_jam, prefs.seconds_jam) } else { (prefs.every_classic, prefs.seconds_classic) };
+        let (every, seconds) = if jam { (prefs.every_jam, prefs.seconds_jam) } else { (prefs.every_classic, prefs.seconds_classic) };
         let range = if seconds { EVERY_SECONDS } else { EVERY };
         (every.clamp(*range.start(), *range.end()), seconds)
     }
 
-    /// A phrase in the mode playing, in beats. shortcut: seconds become beats at the tempo now, so a
-    /// tempo change mid-phrase moves its end; count the phrase on the clock if that is ever off by much.
-    pub(crate) fn autopilot_phrase(&self) -> f64 {
-        let (every, seconds) = self.autopilot_every();
+    /// A phrase of Jam's (`jam`) or Classic's, in beats. shortcut: seconds become beats at the tempo
+    /// now, so a tempo change mid-phrase moves its end; count the phrase on the clock if that is ever off by much.
+    pub(crate) fn autopilot_phrase(&self, jam: bool) -> f64 {
+        let (every, seconds) = self.autopilot_every(jam);
         if seconds { every as f64 * engine::lock(&self.tempo).bpm as f64 / 60.0 } else { every as f64 * bar() }
     }
 
     /// A phrase in words: "8 bars", "1 bar", "25 s".
-    pub(crate) fn autopilot_every_words(&self) -> String {
-        every_words(self.autopilot_every())
+    pub(crate) fn autopilot_every_words(&self, jam: bool) -> String {
+        every_words(self.autopilot_every(jam))
     }
 
     /// Feed the music reader each whole beat that passed. Runs whether Autopilot is on or not.
@@ -473,9 +400,12 @@ impl App {
     pub(crate) fn autopilot_step(&mut self, show: &mut Show, beat: f64) {
         let beat = beat - self.autopilot_listen(beat);
         self.autopilot_strobe(show, beat);
-        // Classic's energies are measured while Autopilot is on or Perform shows the column heads
-        if !self.jam.on && (self.autopilot_on() || self.workspace == crate::Workspace::Perform) {
+        // Classic's energies are measured while its Autopilot is on or Perform shows the column heads
+        if self.autopilot.on[0] || (!self.jam.on && self.workspace == crate::Workspace::Perform) {
             self.autopilot_measure(show);
+        }
+        if self.jam.on {
+            self.jam.layer = show.layers.get(self.selected).map(|layer| layer.id);
         }
         // the bar, the keys, Settings and a hand on Heat, Light or Time change these: written once each
         if self.autopilot.prefs_seen.as_ref() != Some(&self.prefs.autopilot) {
@@ -486,41 +416,60 @@ impl App {
         }
         // clips', layers' and groups' own run whether the mode's Autopilot is on or not
         self.autopilot_own(show, beat);
-        if !self.autopilot_on() {
-            // the other mode's plan, left queued as the user switched over, must not land in this one
-            if self.autopilot.plan.is_some() {
-                self.autopilot_unplan(show);
-                self.autopilot.mode = None;
+        // Classic's and Jam's each play while on, whichever mode is shown (user, 2026-12-18)
+        for jam in [false, true] {
+            if !self.autopilot.on[jam as usize] {
+                continue;
             }
-            return;
+            let layer = if jam {
+                let Some(layer) = self.jam.layer.and_then(|id| show.layers.iter().position(|layer| layer.id == id)) else {
+                    // the layer Jam played on is gone: nothing to play on until Jam is shown again
+                    self.autopilot_switch(true, show);
+                    self.refuse("Jam autopilot off: the layer it played on is gone");
+                    continue;
+                };
+                layer
+            } else {
+                0
+            };
+            if self.autopilot.run(jam).mode != Some(layer) {
+                self.autopilot_unplan(jam, show);
+                let run = self.autopilot.run_mut(jam);
+                run.restart(beat);
+                (run.mode, run.waiting) = (Some(layer), false);
+                if jam {
+                    self.autopilot.time_set = None;
+                }
+            }
+            if jam {
+                self.autopilot_jam(show, beat);
+            } else {
+                self.autopilot_classic(show, beat);
+            }
         }
-        let mode = (self.jam.on, if self.jam.on { self.selected } else { 0 });
-        if self.autopilot.mode != Some(mode) {
-            self.autopilot_unplan(show);
-            self.autopilot.restart(beat);
-            (self.autopilot.mode, self.autopilot.waiting) = (Some(mode), false);
-            self.autopilot.time_set = None;
-        }
-        if self.jam.on {
-            self.autopilot_jam(show, beat);
-        } else {
-            self.autopilot_classic(show, beat);
-        }
+    }
+
+    /// Whether Jam's Autopilot plays on its layer while Classic is shown: Classic's column fires and
+    /// the own Autopilots leave that layer to it.
+    pub(crate) fn jam_plays_unseen(&self) -> bool {
+        self.autopilot.on[1] && !self.jam.on
     }
 
     /// A drop caught out of another section, whose look lands at `at`: strobe from there for
     /// `STROBE_BARS`. Not for a fill (the drop back before the look for its end landed).
-    fn autopilot_strobe_on_drop(&mut self, was: Section, at: f64) {
+    fn autopilot_strobe_on_drop(&mut self, jam: bool, was: Section, at: f64) {
         let ap = &mut self.autopilot;
-        if self.prefs.autopilot.strobe_drops && ap.sections.caught() && was != Section::Drop && !ap.drop_ended {
+        if self.prefs.autopilot.strobe_drops && ap.sections.caught() && was != Section::Drop && !ap.run(jam).drop_ended {
             ap.strobe_burst = Some(Burst { from: at, until: at + STROBE_BARS * bar(), started: false });
         }
     }
 
     /// Once a frame, before anything else of Autopilot's: start or end the burst. It ends at its last
-    /// beat, with Autopilot off or held, its setting off, or the STROBE chip clicked off.
+    /// beat, with both Autopilots off or held, its setting off, or the STROBE chip clicked off.
     fn autopilot_strobe(&mut self, show: &mut Show, beat: f64) {
-        let on = self.autopilot_on() && !self.autopilot.hold && self.prefs.autopilot.strobe_drops;
+        let ap = &self.autopilot;
+        let running = (ap.on[0] && !ap.classic.hold) || (ap.on[1] && !ap.jam.hold);
+        let on = running && self.prefs.autopilot.strobe_drops;
         let Some(burst) = &mut self.autopilot.strobe_burst else { return };
         if !on || beat >= burst.until || (burst.started && !show.master.strobe_auto) {
             show.master.strobe_auto = false;
@@ -536,28 +485,30 @@ impl App {
         self.autopilot_switch(self.jam.on, show);
     }
 
-    /// Turn Jam's Autopilot (`jam`) or Classic's on or off. The mode not shown only keeps the switch: it
-    /// plays from the frame its mode is shown, counting from there.
+    /// Turn Jam's Autopilot (`jam`) or Classic's on or off; it starts counting from the bar it is
+    /// turned on in, and plays whichever mode is shown. Jam's switched on from Classic plays on the
+    /// layer selected there.
     pub(crate) fn autopilot_switch(&mut self, jam: bool, show: &mut Show) {
         let name = if jam { "Jam autopilot" } else { "Autopilot" };
-        if jam != self.jam.on {
-            let on = &mut self.autopilot.on[jam as usize];
-            *on = !*on;
-            let shown = if jam { "Jam" } else { "Classic" };
-            let said = if *on { format!("{name} on: it plays when {shown} is shown") } else { format!("{name} off") };
-            return self.say(Ok(said));
-        }
         let beat = self.beat_now();
-        self.autopilot_unplan(show);
-        let mode = self.jam.on as usize;
+        self.autopilot_unplan(jam, show);
+        if jam && !self.jam.on && !self.autopilot.on[1] {
+            self.jam.layer = show.layers.get(self.selected).map(|layer| layer.id);
+        }
         let ap = &mut self.autopilot;
-        ap.on[mode] = !ap.on[mode];
-        ap.restart(beat);
-        (ap.hold, ap.waiting, ap.stayed, ap.streak, ap.note, ap.mode) = (false, false, 0, 0, None, None);
-        let on = ap.on[mode];
+        ap.on[jam as usize] = !ap.on[jam as usize];
+        let on = ap.on[jam as usize];
+        let run = ap.run_mut(jam);
+        run.restart(beat);
+        (run.hold, run.waiting, run.stayed, run.streak, run.note, run.mode) = (false, false, 0, 0, None, None);
         self.jam_log(crate::jam::log::Event::Autopilot { on });
-        let mode = if self.jam.on { "picks a tile" } else { "fires a column" };
-        self.say(Ok(if on { format!("{name} on: it {mode} every {}", self.autopilot_every_words()) } else { format!("{name} off") }));
+        let does = if jam {
+            let layer = show.layers.get(self.jam_layer(show)).map_or(String::new(), |layer| format!(" on {}", layer.name));
+            format!("picks a tile{layer}")
+        } else {
+            "fires a column".into()
+        };
+        self.say(Ok(if on { format!("{name} on: it {does} every {}", self.autopilot_every_words(jam)) } else { format!("{name} off") }));
     }
 
     /// The Autopilot button of Jam (`jam`) or Classic, lit while that one is on; the mode shown's carries ⇧A.
@@ -593,18 +544,18 @@ impl App {
         if !self.autopilot_on() {
             return;
         }
-        let beat = self.beat_now();
-        self.autopilot_unplan(show);
-        let ap = &mut self.autopilot;
-        let held = ap.bar_of(beat) + 1;
-        ap.hold = !ap.hold;
-        if ap.hold {
-            ap.forget_phrase();
-            ap.held_bar = held;
-            ap.note = Some(format!("Held at bar {held}"));
+        let (jam, beat) = (self.jam.on, self.beat_now());
+        self.autopilot_unplan(jam, show);
+        let run = self.autopilot.run_mut(jam);
+        let held = run.bar_of(beat) + 1;
+        run.hold = !run.hold;
+        if run.hold {
+            run.forget_phrase();
+            run.held_bar = held;
+            run.note = Some(format!("Held at bar {held}"));
         } else {
-            ap.restart(beat);
-            ap.note = None;
+            run.restart(beat);
+            run.note = None;
         }
     }
 
@@ -614,26 +565,27 @@ impl App {
         if !self.autopilot_on() {
             return;
         }
-        let beat = self.beat_now();
-        self.autopilot_unplan(show);
-        let ap = &mut self.autopilot;
-        (ap.hold, ap.waiting) = (false, false);
-        ap.forget_phrase();
+        let (jam, beat) = (self.jam.on, self.beat_now());
+        self.autopilot_unplan(jam, show);
+        let run = self.autopilot.run_mut(jam);
+        (run.hold, run.waiting) = (false, false);
+        run.forget_phrase();
         let next = bar_line(beat) + bar();
-        let at = if settle { ap.settled(next) } else { next };
-        if self.jam.on {
+        let at = if settle { run.settled(next) } else { next };
+        if jam {
             self.autopilot_plan_tile(show, at, false);
         } else {
             self.autopilot_plan_column(show, at, false);
         }
         // nothing fit and it rerolled: the phrase loop plans soon, once the new tiles are measured
         // (2026-11-22: "nothing to play next" was said over a Reroll, and the look came a phrase later)
-        if self.jam.on && self.autopilot.plan.is_none() && self.autopilot.rerolled {
-            self.autopilot.soon = true;
+        let run = self.autopilot.run_mut(jam);
+        if jam && run.plan.is_none() && run.rerolled {
+            run.soon = true;
             return;
         }
-        if self.autopilot.plan.is_none() {
-            let next = if self.jam.on { "Reroll for new tiles" } else { "fill another column on this deck" };
+        if run.plan.is_none() {
+            let next = if jam { "Reroll for new tiles" } else { "fill another column on this deck" };
             self.say(Err(format!("Autopilot has nothing to play next: {next}")));
         }
     }
@@ -671,8 +623,10 @@ impl App {
         if self.autopilot.pinned == pinned {
             return;
         }
-        self.autopilot_unplan(show);
-        self.autopilot.forget_phrase();
+        for jam in [false, true] {
+            self.autopilot_unplan(jam, show);
+            self.autopilot.run_mut(jam).forget_phrase();
+        }
         self.autopilot.pinned = pinned;
         self.say(Ok(match pinned {
             Some(section) => format!("Autopilot plays to a {} until a drop is caught", section.name()),
@@ -680,10 +634,11 @@ impl App {
         }));
     }
 
-    /// Skip the planned tile or column: plan again without it.
+    /// Skip the planned tile or column of the mode shown: plan again without it.
     pub(crate) fn autopilot_skip(&mut self, show: &mut Show) {
-        let Some(plan) = self.autopilot.plan.clone() else { return };
-        self.autopilot_unplan(show);
+        let jam = self.jam.on;
+        let Some(plan) = self.autopilot.run(jam).plan.clone() else { return };
+        self.autopilot_unplan(jam, show);
         match &plan.what {
             Planned::Tile(tile) => {
                 self.autopilot.refuse(&tile.clip);
@@ -693,30 +648,30 @@ impl App {
                 self.say(Ok(format!("Skipped tile {}{learnt}", tile.tile + 1)));
             }
             Planned::Column(column) => {
-                self.autopilot.skipped.push(column.column);
+                self.autopilot.classic.skipped.push(column.column);
                 self.autopilot_plan_column(show, plan.at, plan.caught);
             }
         }
     }
 
-    /// The user played something by hand (a tile, Back, a column, a clip): any plan goes and the
-    /// phrase starts again from that bar, so Autopilot never fights them.
-    pub(crate) fn autopilot_hand(&mut self, show: &mut Show) {
-        if !self.autopilot_on() {
+    /// The user played something by hand in Jam (`jam`: a tile, Back) or Classic (a column, a clip):
+    /// that run's plan goes and its phrase starts again from that bar, so Autopilot never fights them.
+    pub(crate) fn autopilot_hand(&mut self, jam: bool, show: &mut Show) {
+        if !self.autopilot.on[jam as usize] {
             return;
         }
         let beat = self.beat_now();
-        self.autopilot_unplan(show);
-        let ap = &mut self.autopilot;
-        ap.restart(beat);
+        self.autopilot_unplan(jam, show);
+        let run = self.autopilot.run_mut(jam);
+        run.restart(beat);
         // a pick made while waiting for the drop is the user's drop
-        (ap.waiting, ap.stayed, ap.hold) = (false, 0, false);
-        ap.note = Some("Counting from yours".into());
+        (run.waiting, run.stayed, run.hold) = (false, 0, false);
+        run.note = Some("Counting from yours".into());
     }
 
-    /// The plan goes, and with it whatever it queued.
-    pub(crate) fn autopilot_unplan(&mut self, show: &mut Show) {
-        let Some(plan) = self.autopilot.plan.take() else { return };
+    /// The plan of Jam's run (`jam`) or Classic's goes, and with it whatever it queued.
+    pub(crate) fn autopilot_unplan(&mut self, jam: bool, show: &mut Show) {
+        let Some(plan) = self.autopilot.run_mut(jam).plan.take() else { return };
         match plan.what {
             Planned::Tile(tile) => {
                 if self
@@ -736,26 +691,26 @@ impl App {
 
     /// The column Autopilot plans to fire, in Classic.
     pub(crate) fn autopilot_column(&self) -> Option<usize> {
-        match &self.autopilot.plan {
+        match &self.autopilot.classic.plan {
             Some(Plan { what: Planned::Column(column), .. }) if !self.jam.on => Some(column.column),
             _ => None,
         }
     }
 
-    /// The top bar's readout while Autopilot is on: what comes when.
-    pub(crate) fn autopilot_readout(&self, beat: f64) -> String {
-        let ap = &self.autopilot;
-        if ap.hold {
+    /// The top bar's readout while Jam's (`jam`) or Classic's Autopilot is on: what comes when.
+    pub(crate) fn autopilot_readout(&self, jam: bool, beat: f64) -> String {
+        let run = self.autopilot.run(jam);
+        if run.hold {
             return "held".into();
         }
-        if ap.waiting {
+        if run.waiting {
             return "waits".into();
         }
-        match ap.bars_left(beat) {
+        match run.bars_left(beat) {
             Some(1) => "next bar".into(),
             Some(bars) => format!("{bars} bars"),
             None => {
-                let left = (ap.phrase_end(self.autopilot_phrase()) - beat) / bar();
+                let left = (run.phrase_end(self.autopilot_phrase(jam)) - beat) / bar();
                 format!("{} bars", left.ceil().max(1.0) as u32)
             }
         }

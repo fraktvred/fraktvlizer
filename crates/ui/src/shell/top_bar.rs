@@ -111,8 +111,11 @@ impl App {
                 let tempo = engine::lock(&self.tempo);
                 (tempo.bpm, tempo.beat(now), tempo.auto)
             };
-            let name = if self.jam.on { "Jam autopilot" } else { "Autopilot" };
-            let autopilot = self.autopilot_on().then(|| format!("{name} {}", self.autopilot_readout(beat as f64)));
+            // a chip for each running, whichever mode is shown (user, 2026-12-18: both play at once)
+            let chip = |jam: bool, name: &str| {
+                self.autopilot.on[jam as usize].then(|| format!("{name} {}", self.autopilot_readout(jam, beat as f64)))
+            };
+            let autopilots = [chip(false, "Autopilot"), chip(true, "Jam autopilot")];
             let owning = self.own_autopilots(show).len();
             let own = (owning > 0).then(|| format!("Own autopilot {owning}"));
             let recording = self.recording_now().map(|(time, _)| format!("REC {time}"));
@@ -122,7 +125,8 @@ impl App {
             };
             let lights_chips = self.lights_chips();
             let chips: Vec<Option<&str>> = [
-                autopilot.as_deref(),
+                autopilots[0].as_deref(),
+                autopilots[1].as_deref(),
                 own.as_deref(),
                 setup.test_pattern.then_some("TEST PATTERN"),
                 setup.identify.then_some("IDENTIFY"),
@@ -200,12 +204,14 @@ impl App {
                 self.launch_picker(ui, show);
             }
             // Autopilot plays on in every workspace, so what it does next stays in sight
-            if let Some(said) = &autopilot {
-                let readout = Button::new(said).on(true).show(ui).hint(ui, "autopilot");
-                if !self.map_spot(ui, readout.rect, crate::controls::Target::Autopilot(crate::controls::AutopilotControl::Toggle), show)
-                    && readout.clicked()
-                {
-                    self.autopilot_toggle(show);
+            for (jam, said) in [false, true].into_iter().zip(&autopilots) {
+                let Some(said) = said else { continue };
+                let readout = Button::new(said).on(true).show(ui).hint(ui, if jam { "autopilot-jam" } else { "autopilot" });
+                // only the mode shown's is the mapped Toggle's spot: the Toggle acts on that one
+                let mapped = jam == self.jam.on
+                    && self.map_spot(ui, readout.rect, crate::controls::Target::Autopilot(crate::controls::AutopilotControl::Toggle), show);
+                if !mapped && readout.clicked() {
+                    self.autopilot_switch(jam, show);
                 }
                 // the count moves with the beat, which nothing else redraws for
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));

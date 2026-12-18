@@ -101,10 +101,10 @@ impl Autopilot {
 
 impl App {
     /// Once a frame: step every layer and group whose own Autopilot's length has passed. Never the
-    /// layer Jam plays on while Jam is shown: its picks would take the clip's setting along.
+    /// layer Jam plays on while Jam is shown or its Autopilot plays: its picks would take the clip's setting along.
     pub(super) fn autopilot_own(&mut self, show: &mut Show, beat: f64) {
         let bpm = engine::lock(&self.tempo).bpm as f64;
-        let jam_layer = self.jam.on.then_some(self.selected);
+        let jam_layer = (self.jam.on || self.autopilot.on[1]).then(|| self.jam_layer(show));
         let (mut seen, mut stepped) = (Vec::new(), false);
         for index in 0..show.layers.len() {
             let layer = &show.layers[index];
@@ -157,13 +157,17 @@ impl App {
     }
 
     /// Before a queued fire lands: where it is Classic's planned column, what the layers that go their own
-    /// way play, to be put back after it (`launch_queued`).
+    /// way play (and Jam autopilot's layer while Classic shows), to be put back after it (`launch_queued`).
     pub(crate) fn autopilot_keeps(&self, at: f64, fire: Fire, show: &Show) -> Vec<(usize, Option<usize>)> {
-        let ours = matches!(&self.autopilot.plan, Some(Plan { at: when, what: Planned::Column(c), .. }) if *when == at && Fire::Column(c.column) == fire);
+        let ours = matches!(&self.autopilot.classic.plan, Some(Plan { at: when, what: Planned::Column(c), .. }) if *when == at && Fire::Column(c.column) == fire);
         if !ours {
             return Vec::new();
         }
-        (0..show.layers.len()).filter(|index| goes_its_own_way(show, *index)).map(|index| (index, show.layers[index].playing)).collect()
+        let jams = self.jam_plays_unseen().then(|| self.jam_layer(show));
+        (0..show.layers.len())
+            .filter(|index| goes_its_own_way(show, *index) || jams == Some(*index))
+            .map(|index| (index, show.layers[index].playing))
+            .collect()
     }
 
     /// The layers and groups with an Autopilot of their own, for the top bar's chip: (name, layer or group index, is a group).

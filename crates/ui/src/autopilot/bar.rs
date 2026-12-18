@@ -66,14 +66,14 @@ impl App {
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(controls).layout(egui::Layout::left_to_right(egui::Align::Center)));
         row.spacing_mut().item_spacing.x = 4.0;
         let jam = self.jam.on;
-        let (mut every, mut seconds) = self.autopilot_every();
+        let (mut every, mut seconds) = self.autopilot_every(jam);
         let every_box = length_row(&mut row, "Every", &mut every, &mut seconds, 140.0).hint(ui, "autoevery");
         self.map_spot(ui, every_box.rect, Target::Autopilot(AutopilotControl::Every), show);
-        if (every, seconds) != self.autopilot_every() {
+        if (every, seconds) != self.autopilot_every(jam) {
             self.autopilot_set_every(every, seconds);
         }
         // the track: a segment a bar, or by its share of the phrase where that is longer than the track holds
-        let segments = (self.autopilot_phrase() / bar()).ceil().max(1.0) as u32;
+        let segments = (self.autopilot_phrase(jam) / bar()).ceil().max(1.0) as u32;
         let per = segments.div_ceil(MOST_SEGMENTS).max(1);
         let shown = segments.div_ceil(per);
         let catch = Button::new("Catch drops").toggle(self.prefs.autopilot.catch_drops).show(&mut row).hint(ui, "autocatch");
@@ -130,7 +130,7 @@ impl App {
         } else {
             // a narrow deck gives the words the room: the track shrinks first
             let track = TRACK.min(well.width() - 150.0).max(40.0);
-            let ap = &self.autopilot;
+            let ap = self.autopilot.run(self.jam.on);
             let bar_now = if ap.hold { ap.held_bar } else { ap.bar_of(beat) + 1 };
             let lit = bar_now.min(segments).div_ceil(per);
             let gap = if shown > 16 { 1.0 } else { 2.0 };
@@ -152,7 +152,7 @@ impl App {
         response.hint(ui, "autostatus");
         let mut right = ui.new_child(egui::UiBuilder::new().max_rect(buttons).layout(egui::Layout::right_to_left(egui::Align::Center)));
         right.spacing_mut().item_spacing.x = 4.0;
-        let hold = Button::new("Hold").key("H").toggle(self.autopilot.hold).show(&mut right).hint(ui, "autohold");
+        let hold = Button::new("Hold").key("H").toggle(self.autopilot.run(self.jam.on).hold).show(&mut right).hint(ui, "autohold");
         if !self.map_spot(ui, hold.rect, Target::Autopilot(AutopilotControl::Hold), show) && hold.clicked() {
             self.autopilot_hold(show);
         }
@@ -161,7 +161,7 @@ impl App {
             self.autopilot_next(show, false);
         }
         // with nothing planned, Skip is faint text with no box: a faded box beside the well read as a stray divider
-        let planned = self.autopilot.plan.is_some();
+        let planned = self.autopilot.run(self.jam.on).plan.is_some();
         let skip = Button::new("Skip").key("K");
         let skip = if planned { skip } else { skip.quiet().enabled(false) };
         let skip = skip.show(&mut right).hint(ui, "autoskip");
@@ -173,8 +173,8 @@ impl App {
 
     /// What the bar's well says, in which colour, and whether Autopilot waits for the drop (the bass back).
     fn autopilot_status(&self, beat: f64) -> (String, Color32, bool) {
-        let ap = &self.autopilot;
         let jam = self.jam.on;
+        let ap = self.autopilot.run(jam);
         if ap.hold {
             return (ap.note.clone().unwrap_or_else(|| "Held".into()), MUTE, false);
         }
@@ -198,7 +198,7 @@ impl App {
             let landed = note.ends_with("landed") || note.starts_with("Counting");
             return (note.clone(), if landed { focus() } else { FG }, false);
         }
-        let left = ((ap.phrase_end(self.autopilot_phrase()) - beat) / bar()).ceil().max(1.0) as u32;
+        let left = ((ap.phrase_end(self.autopilot_phrase(jam)) - beat) / bar()).ceil().max(1.0) as u32;
         let what = if jam { "Pick" } else { "Next column" };
         (format!("{what} {}", when(left)), FG, false)
     }
@@ -206,8 +206,9 @@ impl App {
     /// The Preview monitor while a plan exists: the look Autopilot lands next, outlined dashed in
     /// violet. Its caption, or None to show the cue as usual.
     pub(crate) fn autopilot_preview(&mut self, ui: &Ui, show: &Show, rect: Rect) -> Option<String> {
-        let plan = self.autopilot.plan.clone()?;
-        let when = match self.autopilot.bars_left(self.beat_now()) {
+        let run = self.autopilot.run(self.jam.on);
+        let plan = run.plan.clone()?;
+        let when = match run.bars_left(self.beat_now()) {
             Some(1) | None => "next bar".to_string(),
             Some(bars) => format!("in {bars} bars"),
         };
@@ -234,8 +235,8 @@ impl App {
     /// Under the monitors in Classic while a column is planned: what each layer will play, then why
     /// that column (section 13).
     pub(crate) fn autopilot_next_panel(&mut self, ui: &mut Ui, show: &Show) {
-        let Some(Plan { what: Planned::Column(planned), section, .. }) = self.autopilot.plan.clone() else { return };
-        let when = match self.autopilot.bars_left(self.beat_now()) {
+        let Some(Plan { what: Planned::Column(planned), section, .. }) = self.autopilot.classic.plan.clone() else { return };
+        let when = match self.autopilot.classic.bars_left(self.beat_now()) {
             Some(1) | None => "next bar".to_string(),
             Some(bars) => format!("in {bars} bars"),
         };
@@ -246,9 +247,10 @@ impl App {
             ui.painter().text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, left, body(12.0), MUTE);
             ui.painter().text(Pos2::new(rect.right(), rect.center().y), Align2::RIGHT_CENTER, right, body(12.0), colour);
         };
+        let jams = self.jam_plays_unseen().then(|| self.jam_layer(show));
         for (index, layer) in show.layers.iter().enumerate().rev() {
-            // a layer with an Autopilot of its own plays on by it (`autopilot_keeps`)
-            let own = own::goes_its_own_way(show, index);
+            // a layer with an Autopilot of its own, or Jam autopilot's, plays on by it (`autopilot_keeps`)
+            let own = own::goes_its_own_way(show, index) || jams == Some(index);
             let clip = layer.clips.get(planned.column).and_then(Option::as_ref).filter(|_| !own);
             row(
                 ui,
