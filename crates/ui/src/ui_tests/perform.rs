@@ -57,6 +57,15 @@ fn a_group_row_fires_its_own_column() {
     harness.run_steps(2);
     let playing: Vec<_> = show(&harness).layers.iter().map(|layer| layer.playing).collect();
     assert_eq!(playing[..3], [Some(3), Some(3), None]);
+    // a key mapped to a group's column fires it the same way
+    use crate::controls::{Mapping, Target};
+    let target = Target::GroupColumn { group: 0, column: 3 };
+    harness.state_mut().mappings.push(Mapping::new(Some(control::Source::Key("Q".into())), target));
+    edit_show(&mut harness, |show| show.layers.iter_mut().for_each(|layer| layer.playing = None));
+    harness.key_press(Key::Q);
+    harness.run_steps(2);
+    let playing: Vec<_> = show(&harness).layers.iter().map(|layer| layer.playing).collect();
+    assert_eq!(playing[..3], [Some(3), Some(3), None]);
 }
 
 /// Several picked clips dragged together say what happens to all of them: "stops playing" where any

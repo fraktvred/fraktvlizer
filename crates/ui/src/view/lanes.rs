@@ -269,10 +269,22 @@ impl App {
         }
         let name = &show.groups[group].name;
         reachable(ui, &response, || WidgetInfo::labeled(Role::Button, filled, format!("Fire column {} in {name}", column + 1)));
-        if response.hint(ui, "group-column").clicked() && filled && !self.map_mode {
+        let response = response.hint(ui, "group-column");
+        let target = Target::GroupColumn { group, column };
+        if self.map_spot(ui, rect, target, show) {
+            return;
+        }
+        if response.clicked() && filled {
             let now = ui.input(|input| input.modifiers.shift);
             self.fire(fire, show, now);
         }
+        menu::context(&response, |ui| {
+            if menu::item(ui, "Fire column in group", "Click", "Plays the group's clips in it; layers outside the group play on.") {
+                self.fire(fire, show, false);
+            }
+            menu::separator(ui);
+            self.map_item(ui, target, show);
+        });
     }
 
     pub(crate) fn column_button(&mut self, ui: &mut Ui, show: &mut Show, column: usize, rect: Rect) {

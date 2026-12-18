@@ -129,6 +129,12 @@ impl App {
             Target::Column(column) if pressed && show.launch != crate::clips::Launch::Off => {
                 self.fire(crate::clips::Fire::Column(column), show, false)
             }
+            Target::GroupColumn { group, column } => {
+                if pressed {
+                    let now = show.launch == crate::clips::Launch::Off;
+                    self.fire(crate::clips::Fire::GroupColumn(group, column), show, now);
+                }
+            }
             Target::Cue { cue, set } => {
                 if pressed {
                     self.cue_point(show, cue, set);

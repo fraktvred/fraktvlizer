@@ -115,6 +115,11 @@ pub enum Target {
     GroupSolo(usize),
     /// Turn a group's Bypass on or off.
     GroupBypass(usize),
+    /// Fire a column inside one group only (its row's fire button); waits for Launch as a column does.
+    GroupColumn {
+        group: usize,
+        column: usize,
+    },
     /// A value of a 3D source (`Show::objects`, by place): of its child at row `child`, or with
     /// None its own Placement. Mappings follow objects and children by id (`App::follow_objects`).
     ObjectValue {
@@ -253,7 +258,9 @@ impl Target {
         for (effect, content) in show.effects.iter().enumerate() {
             all.extend((0..content.params.len()).map(|param| Target::CompositionEffect { effect, param }));
         }
-        all.extend((0..show.layers.iter().map(|layer| layer.clips.len()).max().unwrap_or(0)).map(Target::Column));
+        let columns = show.layers.iter().map(|layer| layer.clips.len()).max().unwrap_or(0);
+        all.extend((0..columns).map(Target::Column));
+        all.extend((0..show.groups.len()).flat_map(|group| (0..columns).map(move |column| Target::GroupColumn { group, column })));
         for (object, content) in show.objects.iter().enumerate() {
             all.extend((0..content.own_values()).map(|param| Target::ObjectValue { object, child: None, param }));
             for (child, content) in content.children.iter().enumerate() {
@@ -342,6 +349,7 @@ impl Target {
             Target::Bpm => "Tempo › BPM".into(),
             Target::GroupSolo(g) => format!("{} › solo", group(g)),
             Target::GroupBypass(g) => format!("{} › bypass", group(g)),
+            Target::GroupColumn { group: g, column } => format!("{} › column {} › fire", group(g), column + 1),
             Target::Jam(control) => format!("Jam › {}", control.name()),
             Target::Capture(control) => format!("Capture › {}", control.name()),
             Target::Autopilot(control) => format!("Autopilot › {}", control.name()),
@@ -455,6 +463,7 @@ impl Target {
             Target::Bpm => "BPM".into(),
             Target::GroupSolo(group) => format!("Solo group {}", group + 1),
             Target::GroupBypass(group) => format!("Bypass group {}", group + 1),
+            Target::GroupColumn { group, column } => format!("Group {} › col {}", group + 1, column + 1),
             // "Jam good pick" broke over three rows on the ↑ key cap; "pick" already says Jam
             Target::Jam(JamControl::Good) => "Good pick".into(),
             Target::Jam(JamControl::Bad) => "Bad pick".into(),
@@ -522,6 +531,7 @@ impl Target {
             Target::Column(column) => places.column = Some(column),
             Target::Colour { layer, column, .. } => (places.layer, places.column) = (layer.as_mut(), column.as_mut()),
             Target::GroupSolo(group) | Target::GroupBypass(group) => places.group = Some(group),
+            Target::GroupColumn { group, column } => (places.group, places.column) = (Some(group), Some(column)),
             Target::Deck(deck) => places.deck = Some(deck),
             Target::MasterOpacity
             | Target::MasterSpeed
@@ -677,6 +687,7 @@ impl Target {
             Target::StrobeToggle
             | Target::Clip { .. }
             | Target::Column(_)
+            | Target::GroupColumn { .. }
             | Target::Stop(_)
             | Target::LayerOpacity(_)
             | Target::LayerEffect { .. }
@@ -766,6 +777,11 @@ impl Target {
             Target::Column(column) => {
                 if pressed {
                     show.fire_column(column);
+                }
+            }
+            Target::GroupColumn { group, column } => {
+                if pressed {
+                    crate::clips::Fire::GroupColumn(group, column).apply(show);
                 }
             }
             Target::Stop(layer) => {

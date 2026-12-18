@@ -99,7 +99,7 @@ pub const TEXTS: &[Text] = &[
         "group-column",
         "Group column",
         "Fires the group's clips in this column; layers outside the group play on.",
-        &[("Click", "Fire"), ("⇧-click", "Fire now")],
+        &[("Click", "Fire"), ("⇧-click", "Fire now"), ("Right-click", "Map to control")],
     ),
     ("addlayer", "Add layer", "Adds an empty layer on top. Right-click a layer to insert one elsewhere.", &[("⇧⌘L", "Add layer")]),
     (
