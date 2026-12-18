@@ -46,6 +46,7 @@ pub fn context_caption(name: &str) -> Option<&'static str> {
         "S" => "snaps points in Output",
         "L" => "tidies the patch in Patch",
         "Slash" => "goes to the search in Patch",
+        "M" => "opens the Master panel in Perform",
         _ => return None,
     })
 }
@@ -269,7 +270,7 @@ pub static TYPED_ON_SCREEN: std::sync::atomic::AtomicUsize = std::sync::atomic::
 impl App {
     /// Whether a bare context key belongs to something other than the mappings here and now.
     pub fn owns(&self, ctx: &egui::Context, key: Key) -> bool {
-        if !CONTEXT.contains(&key) && key != Key::Slash {
+        if !CONTEXT.contains(&key) && key != Key::Slash && key != Key::M {
             return false;
         }
         // Esc cancels Learn in every workspace
@@ -288,7 +289,7 @@ impl App {
             Workspace::Perform => match key {
                 Key::Escape => self.map_mode || self.cue.is_some() || self.clip_picked.is_some(),
                 Key::Delete | Key::Backspace => self.clip_picked.is_some(),
-                Key::Slash => true,
+                Key::Slash | Key::M => true,
                 _ => false,
             },
             // the arrows nudge the frame
@@ -647,6 +648,7 @@ fn cap_caption(name: &str) -> &'static str {
         "L" => "Tidy (Patch)",
         "Enter" => "Press focused",
         "Slash" => "Search",
+        "M" => "Master (Perform)",
         "Space" => "Press focused control",
         "Up" | "Down" | "Left" | "Right" => "Nudge",
         _ => "",

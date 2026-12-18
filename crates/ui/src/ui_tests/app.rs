@@ -797,6 +797,24 @@ fn the_keyboard_overview_closes_in_a_small_window() {
     assert!(!harness.state().keyboard);
 }
 
+/// The MASTER lane folds and opens by its name, and M opens the Master panel and goes back to the layer.
+#[test]
+fn the_master_lane_folds_and_m_opens_the_master_panel() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.set_size(Vec2::new(1440.0, 900.0));
+    harness.run_steps(4);
+    assert!(!harness.state().prefs.master_folded, "open at first");
+    harness.get_by_label("Fold the master lane").click();
+    harness.run_steps(2);
+    assert!(harness.state().prefs.master_folded && harness.query_by_label("Open the master lane").is_some());
+    harness.key_press(egui::Key::M);
+    harness.run_steps(2);
+    assert_eq!(harness.state().inspect, crate::view::Inspect::Composition);
+    harness.key_press(egui::Key::M);
+    harness.run_steps(2);
+    assert_eq!(harness.state().inspect, crate::view::Inspect::Layer);
+}
+
 /// In a narrow window the Jam bar's rows wrap: every button stays in the window and none lies over another.
 #[test]
 fn the_jam_bar_wraps_in_a_narrow_window() {

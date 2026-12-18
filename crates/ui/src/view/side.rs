@@ -420,7 +420,7 @@ impl App {
         }
         match self.inspect {
             Inspect::Composition => {
-                let heading = strip_named(ui, "Composition", &show.name, "");
+                let heading = strip_named(ui, "Master", &show.name, "");
                 // the way back to the layer: in Jam the lanes, whose headers pick a layer, are not shown
                 let mut bar = ui.new_child(
                     egui::UiBuilder::new()

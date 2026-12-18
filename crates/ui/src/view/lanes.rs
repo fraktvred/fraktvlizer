@@ -115,6 +115,9 @@ impl App {
             let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), crate::autopilot::BAR), Sense::hover());
             self.autopilot_bar(ui, show, bar);
         }
+        // the MASTER lane over the deck and Jam's tiles alike, outside the deck's scrolling
+        let (master, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), self.master_height(ui.ctx())), Sense::hover());
+        self.master_lane(ui, show, master);
         // the dock is laid out first, at the bottom, so the deck gets exactly what is left
         let full = ui.available_rect_before_wrap();
         // `wide` is the window's width, as the shell stacks by it: this column alone is under

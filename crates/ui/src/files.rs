@@ -137,6 +137,9 @@ pub struct Settings {
     /// Control's mapping table: the BUILT-IN KEYS heading folded (it starts open).
     #[serde(default)]
     pub builtins_folded: bool,
+    /// Perform's MASTER lane folded to one strip (it starts open).
+    #[serde(default)]
+    pub master_folded: bool,
     /// The first output window waits for its display (vsync); off for the least latency.
     pub sync_display: bool,
     /// Where the bass band ends and the high band begins, in Hz (`control::Levels::set_crossovers`).
@@ -242,6 +245,7 @@ impl Default for Settings {
             accent: crate::style::ACCENTS[0].name.into(),
             info_view: InfoView::Rises,
             builtins_folded: false,
+            master_folded: false,
             sync_display: true,
             crossovers: control::CROSSOVERS,
             tap_window: control::TAP_WINDOW as f32,

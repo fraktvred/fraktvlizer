@@ -227,8 +227,6 @@ impl App {
         }
     }
 
-    /// Let go of every envelope gate no mapping holds any more (its row deleted or relearnt, another
-    /// mappings file loaded while a pad was down), or nothing could ever release it.
     /// Let go of a flash a key holds once no key is down or the window lost the focus: its release
     /// never comes while a text field has the keys (`App::keys` returns early) or another window has
     /// them, and a frame left white is the worst a lost release can do. A pad's or note's hold stays.
@@ -250,6 +248,8 @@ impl App {
         }
     }
 
+    /// Let go of every envelope gate no mapping holds any more (its row deleted or relearnt, another
+    /// mappings file loaded while a pad was down), or nothing could ever release it.
     pub fn release_lost_gates(&mut self) {
         for gate in 0..engine::GATES {
             if !self.mappings.iter().any(|m| m.target == Target::Gate(gate) && m.source.is_some()) {

@@ -26,6 +26,7 @@ use output::Setup;
 mod browser;
 mod inspector;
 mod lanes;
+mod master;
 mod side;
 mod slots;
 pub(crate) use browser::*;
@@ -475,14 +476,18 @@ impl App {
         if ui.ctx().text_edit_focused() || crate::colour_picker::popup_open(ui.ctx()) || self.keyboard {
             return;
         }
-        let (delete, escape, find) = ui.input(|input| {
+        let (delete, escape, find, master) = ui.input(|input| {
             (
                 input.modifiers.is_none() && (input.key_pressed(Key::Backspace) || input.key_pressed(Key::Delete)),
                 input.modifiers.is_none() && input.key_pressed(Key::Escape),
                 // "/" is Shift+7 on a German keyboard; Shift+/ elsewhere arrives as "?", not Slash
                 (input.modifiers.is_none() || input.modifiers == egui::Modifiers::SHIFT) && input.key_pressed(Key::Slash),
+                input.modifiers.is_none() && input.key_pressed(Key::M),
             )
         });
+        if master {
+            self.inspect = if self.inspect == Inspect::Composition { Inspect::Layer } else { Inspect::Composition };
+        }
         if delete && self.clip_picked.is_some() {
             self.clear_clips(show, &self.picked_clips());
         }

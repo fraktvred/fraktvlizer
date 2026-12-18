@@ -492,11 +492,53 @@ impl App {
         self.find_plugin(show);
     }
 
-    /// The composition inspector, after the Panels board: name, size, frame rate, background,
-    /// then the composition's effects.
+    /// The Master panel (M, the MASTER lane): the composition's effects first, then the strobe's and
+    /// flash's colour, then the composition's settings (name, size, frame rate, background).
     pub fn composition_inspector(&mut self, ui: &mut Ui, show: &mut Show) {
         let signals = self.signals();
         let width = ui.available_width();
+        let (mut spots, mut mapped) = (Vec::new(), None);
+        let mut band = self.depth_band();
+        crate::view::chain(
+            ui,
+            "Effects",
+            &mut show.effects,
+            &signals,
+            width,
+            Some(&|effect, param| crate::controls::Target::CompositionEffect { effect, param }),
+            &mut spots,
+            &mut mapped,
+            &mut band,
+        );
+        self.ask_depth_band(band);
+        self.find_plugin(show);
+        section(ui, "Strobe and flash");
+        let strobe = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.label(egui::RichText::new("Colour").font(body(12.0)).color(MUTE));
+                let size = Vec2::new(40.0, ROW);
+                let hint = || crate::info::text("set-strobe-colour");
+                let channel = crate::colour_picker::colour_button(
+                    ui,
+                    "master strobe",
+                    &mut show.master.strobe_colour,
+                    &signals,
+                    size,
+                    Offers::ALL,
+                    hint,
+                );
+                let black = show.master.strobe_over_black;
+                if Button::new("Over black").toggle(black).show(ui).hint(ui, "set-strobe-over").clicked() {
+                    show.master.strobe_over_black = !black;
+                }
+                channel
+            })
+            .inner;
+        if let Some(channel) = strobe {
+            mapped = Some(crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: Some(0), channel });
+        }
+        ui.add_space(6.0);
         section(ui, "Settings");
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Name").font(body(12.0)).color(MUTE));
@@ -556,24 +598,9 @@ impl App {
             })
             .inner;
         crate::widgets::note(ui, "Output mappings keep their shape at any size: every position in them is a fraction.");
-        ui.add_space(6.0);
-        let background =
-            background.map(|channel| crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: None, channel });
-        let (mut spots, mut mapped) = (Vec::new(), background);
-        let mut band = self.depth_band();
-        crate::view::chain(
-            ui,
-            "Effects",
-            &mut show.effects,
-            &signals,
-            width,
-            Some(&|effect, param| crate::controls::Target::CompositionEffect { effect, param }),
-            &mut spots,
-            &mut mapped,
-            &mut band,
-        );
-        self.ask_depth_band(band);
-        self.find_plugin(show);
+        if let Some(channel) = background {
+            mapped = Some(crate::controls::Target::Colour { layer: None, column: None, effect: None, colour: None, channel });
+        }
         for (rect, target) in spots {
             self.map_spot(ui, rect, target, show);
         }

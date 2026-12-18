@@ -424,6 +424,25 @@ pub const TEXTS: &[Text] = &[
     ),
     ("comp-close", "Close", "Leaves the composition's settings and effects; the inspector shows the selected layer again.", &[]),
     (
+        "master-lane",
+        "Master",
+        "Folds or opens the master lane: effects over every layer, on every screen and light.",
+        &[("Click", "Fold"), ("M", "Master panel")],
+    ),
+    (
+        "master-cell",
+        "Master effect",
+        "Opens the master chain in the inspector, every value of each effect.",
+        &[("Click", "Open"), ("M", "Master panel")],
+    ),
+    ("master-names", "Master effects", "Opens the master chain in the inspector. Open the lane to set values here.", &[("Click", "Open")]),
+    (
+        "master-add",
+        "Add master effect",
+        "Adds an effect over every layer, as a screen correction or a look over the whole show.",
+        &[("Drag", "Drop an effect on the lane")],
+    ),
+    (
         "compfx",
         "Composition effects",
         "An effect chain over the whole picture: after every layer and group, before output mapping.",
