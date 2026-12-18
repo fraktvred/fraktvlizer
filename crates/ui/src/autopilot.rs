@@ -422,7 +422,7 @@ impl App {
                 continue;
             }
             let layer = if jam {
-                let Some(layer) = self.jam.layer.and_then(|id| show.layers.iter().position(|layer| layer.id == id)) else {
+                let Some(layer) = self.jam_last_layer(show) else {
                     // the layer Jam played on is gone: nothing to play on until Jam is shown again
                     self.autopilot_switch(true, show);
                     self.refuse("Jam autopilot off: the layer it played on is gone");
@@ -459,7 +459,9 @@ impl App {
     /// `STROBE_BARS`. Not for a fill (the drop back before the look for its end landed).
     fn autopilot_strobe_on_drop(&mut self, jam: bool, was: Section, at: f64) {
         let ap = &mut self.autopilot;
-        if self.prefs.autopilot.strobe_drops && ap.sections.caught() && was != Section::Drop && !ap.run(jam).drop_ended {
+        // a fill as Jam's run tells it (Classic's never does) strobes neither, while both run
+        let fill = ap.run(jam).drop_ended || (ap.on[1] && ap.jam.drop_ended);
+        if self.prefs.autopilot.strobe_drops && ap.sections.caught() && was != Section::Drop && !fill {
             ap.strobe_burst = Some(Burst { from: at, until: at + STROBE_BARS * bar(), started: false });
         }
     }
@@ -487,12 +489,13 @@ impl App {
 
     /// Turn Jam's Autopilot (`jam`) or Classic's on or off; it starts counting from the bar it is
     /// turned on in, and plays whichever mode is shown. Jam's switched on from Classic plays on the
-    /// layer selected there.
+    /// layer Jam showed last, else the one selected there.
     pub(crate) fn autopilot_switch(&mut self, jam: bool, show: &mut Show) {
         let name = if jam { "Jam autopilot" } else { "Autopilot" };
         let beat = self.beat_now();
         self.autopilot_unplan(jam, show);
-        if jam && !self.jam.on && !self.autopilot.on[1] {
+        // the layer Jam showed last, else the one selected here
+        if jam && !self.jam.on && !self.autopilot.on[1] && self.jam_last_layer(show).is_none() {
             self.jam.layer = show.layers.get(self.selected).map(|layer| layer.id);
         }
         let ap = &mut self.autopilot;

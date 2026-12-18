@@ -46,7 +46,7 @@ impl App {
             self.night_flush(start);
         } else if differs(base, show) {
             if self.jam.night.pending.is_none() {
-                self.jam.night.pending = Some((base.clone(), log::now(), self.autopilot_on()));
+                self.jam.night.pending = Some((base.clone(), log::now(), self.autopilot.on.contains(&true)));
             }
             self.jam.night.changed_at = time;
         } else if !held && time - self.jam.night.changed_at > SETTLE {
@@ -54,7 +54,7 @@ impl App {
         }
         let dark = engine::lock(&self.lights).dark;
         if dark != std::mem::replace(&mut self.jam.night.dark, dark) {
-            let autopilot = self.autopilot_on();
+            let autopilot = self.autopilot.on.contains(&true);
             self.jam_log(Event::Live { control: "Dark".into(), value: f32::from(u8::from(dark)), autopilot });
         }
         let section = self.autopilot.sections.section();

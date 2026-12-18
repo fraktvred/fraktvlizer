@@ -803,6 +803,14 @@ impl App {
     /// else a generator clip the selected layer plays; else the deck's newest Jam clip; else a new
     /// Jam clip of `jam_base`'s look on the selected layer.
     fn jam_enter(&mut self, show: &mut Show) {
+        // Jam autopilot playing unseen: Jam opens on its layer, to show what it does there
+        if self.jam_plays_unseen()
+            && let Some(layer) = self.jam_last_layer(show)
+        {
+            (self.selected, self.inspect) = (layer, crate::view::Inspect::Layer);
+            self.also_selected.clear();
+            return self.say(Ok(format!("Jam on {}, where Jam autopilot plays", show.layers[layer].name)));
+        }
         let picked = self.clip_picked.and_then(|at| Some((at, clips::clip(show, at)?)));
         let at = match picked {
             Some((at, clip)) if varies(clip).is_some() => Some(at),

@@ -739,11 +739,16 @@ pub(crate) fn brought(base: &Clip, tiles: &[Variant]) -> Vec<&'static str> {
 }
 
 impl crate::App {
-    /// The layer Jam plays on: the selected one while Jam shows, else the one it played on last
-    /// (`Jam::layer`), so Jam autopilot never moves to a layer picked in Classic.
+    /// The layer Jam plays on: the selected one, but while Jam autopilot plays unseen the one it
+    /// played on last (`Jam::layer`), so it never moves to a layer picked in Classic.
     pub(crate) fn jam_layer(&self, show: &Show) -> usize {
-        let last = || self.jam.layer.and_then(|id| show.layers.iter().position(|layer| layer.id == id));
-        if self.jam.on { self.selected } else { last().unwrap_or(self.selected) }
+        let unseen = self.jam_plays_unseen().then(|| self.jam_last_layer(show)).flatten();
+        unseen.unwrap_or(self.selected)
+    }
+
+    /// Where `Jam::layer` is in the show, if it still is.
+    pub(crate) fn jam_last_layer(&self, show: &Show) -> Option<usize> {
+        self.jam.layer.and_then(|id| show.layers.iter().position(|layer| layer.id == id))
     }
 }
 

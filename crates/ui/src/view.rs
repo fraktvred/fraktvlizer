@@ -652,6 +652,8 @@ impl App {
         (self.jam.trail, self.jam.ahead, self.jam.held, self.jam.queued) = (Vec::new(), Vec::new(), Vec::new(), None);
         // layer ids of another show may be this one's
         self.jam.played.clear();
+        // by id too, and another show's ids start again (Jam autopilot then waits for a new layer)
+        self.jam.layer = None;
         self.forget_pictures();
         // the new show's pads that were on come on again (lights desk, Decided 9)
         self.rigging.restore_pads = true;

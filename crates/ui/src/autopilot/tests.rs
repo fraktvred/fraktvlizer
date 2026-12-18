@@ -539,12 +539,32 @@ fn jams_autopilot_plays_on_its_layer_while_classic_is_shown() {
     assert!(planned_tile(&harness).is_some(), "and it plans the next");
 }
 
+/// Jam with its Autopilot off goes by the selected layer, as before; with it playing unseen, Jam opens on its layer.
+#[test]
+fn jam_opens_on_the_selected_layer_unless_its_autopilot_plays_elsewhere() {
+    let (mut harness, layer) = jam_app();
+    let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
+    let state = harness.state_mut();
+    (state.jam.on, state.selected, state.autopilot.on) = (false, other, [false, false]);
+    harness.run_steps(2);
+    assert_eq!(harness.state().jam_layer(&show(&harness)), other, "Autopilot off: the selected layer");
+    harness.state_mut().autopilot.on = [false, true];
+    harness.run_steps(2);
+    assert_eq!(harness.state().jam_layer(&show(&harness)), layer, "playing unseen: its own layer");
+    let mut now = show(&harness);
+    harness.state_mut().jam_control(crate::controls::JamControl::Toggle, 1.0, &mut now);
+    let state = harness.state();
+    assert!(state.jam.on);
+    assert_eq!(state.selected, layer, "Jam opens where its Autopilot plays");
+}
+
 /// Both Autopilots play at once: Classic's column fires on every layer but the one Jam autopilot plays.
 #[test]
 fn classics_column_leaves_jam_autopilots_layer_to_it() {
     let (mut harness, layer) = jam_app();
+    let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
     let state = harness.state_mut();
-    (state.jam.on, state.autopilot.on) = (false, [true, true]);
+    (state.jam.on, state.selected, state.autopilot.on) = (false, other, [true, true]);
     // both count from bar 1
     at_beat(&mut harness, 0.0);
     at_beat(&mut harness, 57.0);
@@ -748,6 +768,15 @@ fn render_autopilot() {
     at_beat(&mut harness, 25.0);
     harness.run_steps(4);
     harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-jam.png")).unwrap();
+    // both running, Classic shown on another layer: a chip for each in the top bar, "stays" for Jam's layer
+    let (mut harness, layer) = jam_app();
+    let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
+    let state = harness.state_mut();
+    (state.jam.on, state.selected, state.autopilot.on) = (false, other, [true, true]);
+    at_beat(&mut harness, 0.0);
+    at_beat(&mut harness, 57.0);
+    harness.run_steps(4);
+    harness.render().expect("a GPU to render with").save(format!("{dir}/autopilot-both.png")).unwrap();
 }
 
 /// A caught drop strobes for a bar from the bar its look lands on, on Autopilot's own flag, never the user's switch;
