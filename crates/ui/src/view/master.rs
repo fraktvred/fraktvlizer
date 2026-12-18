@@ -309,6 +309,13 @@ fn master_cell(
 ) {
     let id = ui.scope_id().with(("master cell", index));
     ui.painter().rect_filled(rect, 0.0, CONTROL);
+    // the whole cell is its handle, as an effect card is: made first, so the lamp, name and value
+    // rows laid over it keep their own presses
+    let handle = ui.interact(rect, id.with("handle"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Grab);
+    handle.dnd_set_drag_payload(MasterCell(index));
+    if handle.clicked() {
+        said.open = true;
+    }
     let inner = rect.shrink2(Vec2::new(7.0, 6.0));
     let head = Rect::from_min_size(inner.min, Vec2::new(inner.width(), VALUE_ROW));
     let lamp_rect = Rect::from_min_size(head.min, Vec2::new(14.0, VALUE_ROW));
@@ -344,17 +351,33 @@ fn master_cell(
     {
         said.moved = Some((from.0, index));
     }
-    if egui::DragAndDrop::payload::<MasterCell>(ui.ctx()).is_some_and(|from| from.0 != index) && ui.rect_contains_pointer(rect) {
-        ui.painter().vline(rect.left() - 1.0, rect.y_range(), Stroke::new(2.0, focus()));
+    let carried = egui::DragAndDrop::payload::<MasterCell>(ui.ctx()).map(|from| from.0);
+    if carried.is_some_and(|from| from != index) && ui.rect_contains_pointer(rect) {
+        // where it lands: before this cell coming from the right, after it coming from the left
+        let x = if carried.is_some_and(|from| from > index) { rect.left() - 1.0 } else { rect.right() + 1.0 };
+        ui.painter().vline(x, rect.y_range(), Stroke::new(2.0, focus()));
     }
-    menu::context(&name, |ui| {
-        if menu::item(ui, "Open in Master", "M", "Every value of the master chain, in the inspector.") {
-            said.open = true;
+    if carried == Some(index) {
+        // the cell carried dims, and its name rides at the pointer
+        ui.painter().rect_filled(rect, 0.0, PANEL.gamma_multiply(0.6));
+        if let Some(pointer) = ui.ctx().pointer_latest_pos() {
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("tag")));
+            let text = painter.layout_no_wrap(effect.kind.clone(), medium(TYPE_TEXT), FG);
+            let tag = Rect::from_min_size(pointer + Vec2::new(12.0, 8.0), text.size() + Vec2::new(14.0, 8.0));
+            painter.rect(tag, 0.0, RAISED, Stroke::new(1.0, LINE_STRONG), StrokeKind::Inside);
+            painter.galley(tag.min + Vec2::new(7.0, 4.0), text, FG);
         }
-        if menu::danger(ui, "Remove", "", "Takes the effect out of the master chain.") {
-            said.remove = Some(index);
-        }
-    });
+    }
+    for response in [&name, &handle] {
+        menu::context(response, |ui| {
+            if menu::item(ui, "Open in Master", "M", "Every value of the master chain, in the inspector.") {
+                said.open = true;
+            }
+            if menu::danger(ui, "Remove", "", "Takes the effect out of the master chain.") {
+                said.remove = Some(index);
+            }
+        });
+    }
     let Some(def) = EFFECTS.iter().find(|def| def.name == effect.kind) else { return };
     // an effect saved with fewer parameters gets the new ones at their defaults, as in the chain
     for (_, default) in def.params.iter().skip(effect.params.len()) {

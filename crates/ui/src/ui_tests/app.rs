@@ -815,6 +815,29 @@ fn the_master_lane_folds_and_m_opens_the_master_panel() {
     assert_eq!(harness.state().inspect, crate::view::Inspect::Layer);
 }
 
+/// A master cell dragged onto another moves its effect there in the chain, as a card does in the inspector.
+#[test]
+fn a_master_cell_dragged_onto_another_moves_in_the_chain() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.set_size(Vec2::new(1440.0, 900.0));
+    edit_show(&mut harness, |show| show.effects = engine::Effect::correction());
+    harness.run_steps(2);
+    let kinds = |harness: &Harness<'_, crate::App>| show(harness).effects.iter().map(|effect| effect.kind.clone()).collect::<Vec<_>>();
+    // by its name, then back by its body under the values, as a hand grabs a card anywhere
+    let grade = harness.get_by_label("Grade").rect();
+    let other = harness.get_by_label("Brightness / contrast").rect();
+    drag(&mut harness, grade.center(), other.center() - grade.center(), Modifiers::NONE);
+    harness.run_steps(2);
+    assert_eq!(kinds(&harness), ["Brightness / contrast", "Grade"]);
+    let grade = harness.get_by_label("Grade").rect();
+    let other = harness.get_by_label("Brightness / contrast").rect();
+    // the cell's foot, below its value rows (6 px margin, a name row, two value rows)
+    let foot = Vec2::new(0.0, 60.0);
+    drag(&mut harness, grade.center() + foot, other.center() - grade.center(), Modifiers::NONE);
+    harness.run_steps(2);
+    assert_eq!(kinds(&harness), ["Grade", "Brightness / contrast"]);
+}
+
 /// Draws Perform with the MASTER lane open, or folded with `FRAKTVLIZER_FOLDED`, to `FRAKTVLIZER_SHOT`.
 #[test]
 #[ignore]
