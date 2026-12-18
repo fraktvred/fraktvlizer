@@ -157,7 +157,7 @@ impl App {
             let setup = engine::lock(&self.setup).clone();
             let lights =
                 self.lights_lamp(show, &setup).map(|lamp| crate::view::side::LightsRow { dark: engine::lock(&self.lights).dark, lamp });
-            composition_panel(&mut composition_ui, show, self.map_mode, lights, self.prefs.master_layer)
+            composition_panel(&mut composition_ui, show, self.map_mode, lights)
         };
         if settings {
             self.inspect = Inspect::Composition;

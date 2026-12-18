@@ -11,13 +11,12 @@ pub(crate) struct LightsRow {
 }
 
 /// Returns the map spots, whether the composition's settings were asked for, and whether Dark was pressed.
-/// Without `master` (Settings › Master layer off) the Effects row is left out: the chain doesn't play.
+/// The master chain is not in it: the MASTER lane is its one place (user, 2026-12-18).
 pub(crate) fn composition_panel(
     ui: &mut Ui,
     show: &mut Show,
     map_mode: bool,
     lights: Option<LightsRow>,
-    master: bool,
 ) -> (Vec<(Rect, Target)>, bool, bool) {
     let rect = strip(ui, "Composition", "");
     let room = crate::widgets::strip_room(ui, rect, crate::widgets::caps_job("Composition"));
@@ -39,7 +38,7 @@ pub(crate) fn composition_panel(
     let settings = ui.interact(link, ui.scope_id().with("composition-settings"), Sense::click());
     summary(if settings.hovered() { FG } else { DIM }).paint(ui.painter(), link.left_center(), Align2::LEFT_CENTER);
     reachable(ui, &settings, || WidgetInfo::labeled(Role::Button, true, "Composition settings"));
-    let mut open = settings.hint(ui, "comp").clicked();
+    let open = settings.hint(ui, "comp").clicked();
     let spots = egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
@@ -75,49 +74,8 @@ pub(crate) fn composition_panel(
                     )
                 })
                 .inner;
-            if master {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let names: Vec<String> = show
-                        .effects
-                        .iter()
-                        .map(|effect| if effect.enabled { effect.kind.clone() } else { format!("{} (off)", effect.kind) })
-                        .collect();
-                    let list = if names.is_empty() { "none".to_string() } else { names.join(" → ") };
-                    let width = ui.available_width() - ROW - 2.0;
-                    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
-                    ui.painter().rect_filled(rect, 0.0, CONTROL);
-                    ui.painter().text(Pos2::new(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, "Effects", body(12.0), MUTE);
-                    ui.painter().with_clip_rect(rect.shrink(1.0)).text(
-                        Pos2::new(rect.right() - 8.0, rect.center().y),
-                        Align2::RIGHT_CENTER,
-                        list,
-                        body(12.0),
-                        if names.is_empty() { MUTE } else { FG },
-                    );
-                    reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, "Composition effects"));
-                    let dropping = response.dnd_hover_payload::<Drag>().is_some_and(|drag| matches!(*drag, Drag::Effect(_)));
-                    if dropping {
-                        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, focus()), StrokeKind::Inside);
-                    }
-                    if let Some(drag) = response.dnd_release_payload::<Drag>()
-                        && let Drag::Effect(name) = &*drag
-                    {
-                        add_effect(&mut show.effects, name);
-                    }
-                    if response.hint(ui, "compfx").clicked() {
-                        open = true;
-                    }
-                    let mut added = None;
-                    let add = Button::new("+").width(ROW).show(ui).hint(ui, "compfx");
-                    reachable(ui, &add, || WidgetInfo::labeled(Role::Button, true, "Add composition effect"));
-                    egui::Popup::menu(&add).width(menu::WIDTH).show(|ui| effect_items(ui, |name| added = Some(name)));
-                    if let Some(name) = added {
-                        add_effect(&mut show.effects, name);
-                    }
-                });
-            }
-            let fader = crate::transitions::crossfader(ui, &mut show.crossfader);
+            // the row the master chain's Effects row left (it is in the MASTER lane now) goes to the fader
+            let fader = crate::transitions::crossfader(ui, &mut show.crossfader, 2.0 * ROW + ui.spacing().item_spacing.y);
             let (strobe, blackout) = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;

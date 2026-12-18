@@ -330,13 +330,13 @@ pub fn incoming(show: &Show, layer: usize, column: usize, now: &Signals) -> Opti
 }
 
 /// The composition's A [fader] B row; double-click centres it, arrows step it while it has focus.
-/// Returns its rect for Map mode.
-pub fn crossfader(ui: &mut Ui, crossfader: &mut Crossfader) -> Rect {
+/// Returns its rect for Map mode. `height`: the dock gives it two rows, an easier target live.
+pub fn crossfader(ui: &mut Ui, crossfader: &mut Crossfader, height: f32) -> Rect {
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.label(egui::RichText::new("A").font(mono(11.0)).color(MUTE));
         let width = ui.available_width() - 8.0 - 12.0 - 8.0 - 34.0;
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
         if response.dragged() {
             let fine = if ui.input(|input| input.modifiers.shift) { 0.1 } else { 1.0 };
             crossfader.position = (crossfader.position + response.drag_delta().x / rect.width() * fine).clamp(0.0, 1.0);
@@ -368,7 +368,7 @@ pub fn crossfader(ui: &mut Ui, crossfader: &mut Crossfader) -> Rect {
         reachable(ui, &response, || WidgetInfo::slider(true, value as f64, "Crossfader"));
         response.hint(ui, "xfade");
         ui.label(egui::RichText::new("B").font(mono(11.0)).color(MUTE));
-        let (number, _) = ui.allocate_exact_size(Vec2::new(34.0, ROW), Sense::hover());
+        let (number, _) = ui.allocate_exact_size(Vec2::new(34.0, height), Sense::hover());
         ui.painter().text(number.right_center(), Align2::RIGHT_CENTER, format!("{:.2}", crossfader.position), mono(11.0), FG);
         rect
     });
