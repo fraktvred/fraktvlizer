@@ -7,19 +7,20 @@ use super::*;
 /// premultiplied by opacity in the composite shader.
 pub(crate) fn blend_state(blend: Blend) -> wgpu::BlendState {
     use wgpu::{BlendFactor as F, BlendOperation as Op};
-    let (src_factor, dst_factor, operation) = match blend {
-        Blend::Normal => (F::One, F::OneMinusSrcAlpha, Op::Add),
+    let (src_factor, dst_factor, operation) = match blend.as_layer() {
+        Blend::Normal | Blend::Cut | Blend::Fade => (F::One, F::OneMinusSrcAlpha, Op::Add),
         Blend::Add => (F::One, F::Zero, Op::Add),
         Blend::Screen => (F::OneMinusDst, F::One, Op::Add),
         Blend::Multiply => (F::Dst, F::Zero, Op::Add),
-        Blend::Lighten => (F::One, F::One, Op::Max),
+        Blend::Lighten | Blend::Merge => (F::One, F::One, Op::Max),
         // its source is faded towards white (mode 1), so at opacity 0 it is min(below, white): the picture under it
         Blend::Darken => (F::One, F::One, Op::Min),
         Blend::Subtract => (F::One, F::Zero, Op::Add),
         Blend::LumaKey => (F::One, F::OneMinusSrcAlpha, Op::Add),
         Blend::Mask => (F::Dst, F::Zero, Op::Add),
-        // drawn by BELOW_FRAGMENT without blending (Add and Subtract too, above)
-        Blend::Overlay | Blend::Difference => (F::One, F::Zero, Op::Add),
+        // drawn by BELOW_FRAGMENT or TRANSITION_FRAGMENT without blending (Add and Subtract too, above)
+        Blend::Overlay | Blend::Difference | Blend::Displace => (F::One, F::Zero, Op::Add),
+        Blend::Zoom | Blend::Luma | Blend::Dissolve | Blend::Melt | Blend::Liquid | Blend::Morph => (F::One, F::Zero, Op::Add),
     };
     let component = wgpu::BlendComponent { src_factor, dst_factor, operation };
     wgpu::BlendState { color: component, alpha: component }
@@ -249,7 +250,7 @@ impl Engine {
                     self.three.stand_in = None;
                     if drew && drew_out {
                         let into = going.under.as_deref().expect("a deeper one drew");
-                        let kind = into.transition.kind.mix().index();
+                        let kind = into.transition.kind.shader_mode();
                         self.step(Step::Transition, plain.transition(into.progress(signals), kind));
                     }
                     drew_out |= drew;
@@ -268,7 +269,7 @@ impl Engine {
             match (drew_out, drew_in) {
                 (false, false) => continue,
                 (true, true) => {
-                    let kind = fade.map_or(0, |fade| fade.transition.kind.mix().index());
+                    let kind = fade.map_or(0, |fade| fade.transition.kind.shader_mode());
                     self.step(Step::Transition, plain.transition(progress, kind));
                 }
                 (false, true) if morphed.is_none() && glided.is_none() => opacity *= progress,
@@ -648,6 +649,7 @@ impl Engine {
 
     /// The pass that blends the layer so far onto `base`.
     pub(crate) fn composite_step(&mut self, blend: Blend, base: Base, opacity: f32) {
+        let blend = blend.as_layer();
         self.step(Step::Composite(blend, base), self.frame.opacity(opacity).blend(blend));
     }
 

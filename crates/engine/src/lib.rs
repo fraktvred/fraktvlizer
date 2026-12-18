@@ -119,16 +119,16 @@ pub use rhythm::Rhythm;
 pub use shader_check::*;
 pub use shapes::{Order, ShapeEffect, ShapeKind};
 pub use show::{
-    AutoNext, Blend, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE,
-    Master, Modulation, NEVER, NEVER_GATE, OwnAutopilot, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source,
-    StrobeShows, fit_in_f32, fix_random_seed, spectrum_hz, write_whole,
+    AutoNext, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE, Master,
+    Modulation, NEVER, NEVER_GATE, OwnAutopilot, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source, StrobeShows,
+    fit_in_f32, fix_random_seed, spectrum_hz, write_whole,
 };
 use steps::*;
 pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};
 pub use text::{Advance, Align, Flash, Font, Motion, TEXT_PARAMS, TOKENS, Text, until_seconds};
 pub use three::not_drawn;
 pub use timing::Timing;
-pub use transition::{Crossfade, Crossfader, Fade, MOST_UNDER, Side, Transition, TransitionKind, morph, morph_object};
+pub use transition::{Blend, Crossfade, Crossfader, Fade, MOST_UNDER, Side, Transition, TransitionKind, morph, morph_object};
 pub use transport::{AtEnd, Clock, Direction, Transport};
 use values::{MOST_VALUES, Values};
 pub use video::{probe, still};

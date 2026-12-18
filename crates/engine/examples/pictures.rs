@@ -105,7 +105,7 @@ fn subjects(show_file: Option<&Path>) -> Vec<Subject> {
         let clip = Clip { patch: Some(patch), ..Clip::new(&name) };
         all.push(Subject { folder: "patch", name: name.clone(), show: alone(playing(clip, &name)), moments: moments.clone() });
     }
-    for kind in TransitionKind::ALL.into_iter().filter(|kind| *kind != TransitionKind::Cut) {
+    for kind in TransitionKind::TRANSITIONS.into_iter().filter(|kind| *kind != TransitionKind::Cut) {
         let mut layer = playing(Clip::new("Rings"), "Rings");
         let transition = Transition { kind, length: 4.0, beats: true };
         layer.fade = Some(Fade::new(Some(Clip::new("Tunnel")), transition, &Signals::default()));

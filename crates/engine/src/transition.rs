@@ -4,77 +4,195 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Clip, Colour, EFFECTS, Effect, GENERATORS, Modulation, Object, Param, Signals};
 
-/// The look of a change. Cut is no transition at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum TransitionKind {
-    #[default]
+/// How two pictures mix: a layer onto what is below it (`Layer::blend`, `Group::blend`) and the clip
+/// going out into the one coming in (`Transition::kind`). One list for both (user, 2026-12-18), so
+/// every blend is a transition and every transition a blend; it is also one enum in the Agent's
+/// schema, which had no room for the names twice. The few with no meaning on one side are left out
+/// of that side's picker and mended to their twin (`as_layer`, `as_transition`).
+///
+/// As a transition a blend mode keeps Merge's timing: the old picture whole, then the two mixed by
+/// the mode at the middle, then the new one whole. As a layer blend a transition's look is that
+/// transition stopped where the opacity says: 0 the picture below, 1 the layer.
+///
+/// The variants carry `//` comments, not doc comments: a documented variant makes schemars write
+/// each one as an object of its own, and the Agent's schema has no room for that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum Blend {
+    Normal,
+    // the two pictures added; as a transition a flash where they cross
+    Add,
+    Screen,
+    Multiply,
+    // as a transition it is Merge
+    Lighten,
+    // as a transition each picture comes from (or goes to) the lighter of the two, so the change
+    // goes through what is lit in both
+    Darken,
+    Overlay,
+    Difference,
+    Subtract,
+    LumaKey,
+    Mask,
+    // the picture below seen through the layer as through glass: pushed along the slope of the
+    // layer's brightness, the layer itself not shown (Resolume's Displace)
+    Displace,
+    // no transition at all; Normal on a layer
     Cut,
-    /// Wipe and Slide were dropped (2026-11-15); shows that saved them fade.
+    // Wipe and Slide were dropped (2026-11-15); shows that saved them fade. Normal on a layer
     #[serde(alias = "Wipe", alias = "Slide")]
     Fade,
     Zoom,
     Luma,
     Dissolve,
-    /// Both pictures at full strength while they cross, the lighter one showing: shapes lie over
-    /// each other where a Fade would dim both to grey.
+    // both pictures at full strength while they cross, the lighter one showing: shapes lie over
+    // each other where a Fade would dim both to grey. Lighten on a layer
     Merge,
-    /// Merge's timing, the two pictures added: a flash where they cross.
-    Add,
-    /// Merge's timing, the difference showing: where the pictures agree it goes black.
-    Difference,
-    /// Merge's timing, the darker showing: the change goes through what is lit in both.
-    Darken,
-    /// Merge, with each picture pulled along the edges of the other, so shapes flow into each other.
+    // Merge, with each picture pulled along the edges of the other, so shapes flow into each other
     Melt,
-    /// The new picture comes in as soft blobs, its bright parts first.
+    // the new picture comes in as soft blobs, its bright parts first
     Liquid,
-    /// No mix of two pictures: the values glide from the old clip's to the new one's (`morph`).
-    /// Where the clips differ in more than values it is a Melt.
+    // no mix of two pictures: the values glide from the old clip's to the new one's (`morph`);
+    // where the clips differ in more than values it is a Melt, on a layer too
     Morph,
 }
 
-impl TransitionKind {
-    /// In the pickers' order; the index is the transition shader's `u.mode` (Morph, which mixes
-    /// nothing, is drawn as a Melt where it cannot glide: `mix`).
-    pub const ALL: [TransitionKind; 12] = [
-        TransitionKind::Cut,
-        TransitionKind::Fade,
-        TransitionKind::Zoom,
-        TransitionKind::Luma,
-        TransitionKind::Dissolve,
-        TransitionKind::Merge,
-        TransitionKind::Add,
-        TransitionKind::Difference,
-        TransitionKind::Darken,
-        TransitionKind::Melt,
-        TransitionKind::Liquid,
-        TransitionKind::Morph,
+/// What the transition code calls a `Blend`: the same list.
+pub type TransitionKind = Blend;
+
+impl Blend {
+    /// The layer and group blend pickers' order: the blend modes, then the transitions' looks.
+    pub const LAYER_BLENDS: [Blend; 17] = [
+        Blend::Normal,
+        Blend::Add,
+        Blend::Screen,
+        Blend::Multiply,
+        Blend::Lighten,
+        Blend::Darken,
+        Blend::Overlay,
+        Blend::Difference,
+        Blend::Subtract,
+        Blend::LumaKey,
+        Blend::Mask,
+        Blend::Displace,
+        Blend::Zoom,
+        Blend::Luma,
+        Blend::Dissolve,
+        Blend::Melt,
+        Blend::Liquid,
     ];
 
+    /// The transition pickers' order: the transitions, then the blend modes.
+    pub const TRANSITIONS: [Blend; 19] = [
+        Blend::Cut,
+        Blend::Fade,
+        Blend::Zoom,
+        Blend::Luma,
+        Blend::Dissolve,
+        Blend::Merge,
+        Blend::Melt,
+        Blend::Liquid,
+        Blend::Morph,
+        Blend::Add,
+        Blend::Screen,
+        Blend::Multiply,
+        Blend::Darken,
+        Blend::Overlay,
+        Blend::Difference,
+        Blend::Subtract,
+        Blend::LumaKey,
+        Blend::Mask,
+        Blend::Displace,
+    ];
+
+    /// What the pickers call it.
     pub fn name(self) -> &'static str {
         match self {
-            TransitionKind::Cut => "Cut",
-            TransitionKind::Fade => "Fade",
-            TransitionKind::Zoom => "Zoom",
-            TransitionKind::Luma => "Luma",
-            TransitionKind::Dissolve => "Dissolve",
-            TransitionKind::Merge => "Merge",
-            TransitionKind::Add => "Add",
-            TransitionKind::Difference => "Difference",
-            TransitionKind::Darken => "Darken",
-            TransitionKind::Melt => "Melt",
-            TransitionKind::Liquid => "Liquid",
-            TransitionKind::Morph => "Morph",
+            Blend::Normal => "Normal",
+            Blend::Add => "Add",
+            Blend::Screen => "Screen",
+            Blend::Multiply => "Multiply",
+            Blend::Lighten => "Lighten",
+            Blend::Darken => "Darken",
+            Blend::Overlay => "Overlay",
+            Blend::Difference => "Difference",
+            Blend::Subtract => "Subtract",
+            Blend::LumaKey => "Luma key",
+            Blend::Mask => "Mask",
+            Blend::Displace => "Displace",
+            Blend::Cut => "Cut",
+            Blend::Fade => "Fade",
+            Blend::Zoom => "Zoom",
+            Blend::Luma => "Luma",
+            Blend::Dissolve => "Dissolve",
+            Blend::Merge => "Merge",
+            Blend::Melt => "Melt",
+            Blend::Liquid => "Liquid",
+            Blend::Morph => "Morph",
         }
     }
 
-    pub fn index(self) -> usize {
-        TransitionKind::ALL.iter().position(|kind| *kind == self).unwrap_or(0)
+    /// The one a layer draws with: the twin of those `LAYER_BLENDS` leaves out.
+    pub fn as_layer(self) -> Blend {
+        match self {
+            Blend::Cut | Blend::Fade => Blend::Normal,
+            Blend::Merge => Blend::Lighten,
+            Blend::Morph => Blend::Melt,
+            other => other,
+        }
+    }
+
+    /// The one a transition draws with: the twin of those `TRANSITIONS` leaves out.
+    pub fn as_transition(self) -> Blend {
+        match self {
+            Blend::Normal => Blend::Fade,
+            Blend::Lighten => Blend::Merge,
+            other => other,
+        }
+    }
+
+    /// Whether a layer's composite reads the picture below in its shader: fixed-function blending
+    /// cannot do these, because they depend on what is below in a way no factor expresses.
+    pub fn reads_below(self) -> bool {
+        // Add and Subtract too, so they clip as 8 bits did (`BELOW_FRAGMENT`); the transitions' looks
+        // are drawn by the transition shader (`draws_as_transition`)
+        matches!(self.as_layer(), Blend::Overlay | Blend::Difference | Blend::Add | Blend::Subtract | Blend::Displace)
+            || self.draws_as_transition()
+    }
+
+    /// Whether a layer with this blend is drawn by `TRANSITION_FRAGMENT`, the picture below going out.
+    pub fn draws_as_transition(self) -> bool {
+        matches!(self.as_layer(), Blend::Zoom | Blend::Luma | Blend::Dissolve | Blend::Melt | Blend::Liquid)
     }
 
     /// The kind that mixes the two pictures when both are drawn.
-    pub fn mix(self) -> TransitionKind {
-        if self == TransitionKind::Morph { TransitionKind::Melt } else { self }
+    pub fn mix(self) -> Blend {
+        if self == Blend::Morph { Blend::Melt } else { self.as_transition() }
+    }
+
+    /// The transition shader's `u.mode` for this kind (`TRANSITION_FRAGMENT`). Fixed numbers, not
+    /// a place in a picker's list, so reordering a picker never changes a picture. Morph, which mixes
+    /// nothing, is drawn as a Melt where it cannot glide (`mix`).
+    pub fn shader_mode(self) -> u32 {
+        match self.mix() {
+            Blend::Cut => 0,
+            Blend::Fade | Blend::Normal => 1,
+            Blend::Zoom => 2,
+            Blend::Luma => 3,
+            Blend::Dissolve => 4,
+            Blend::Merge | Blend::Lighten => 5,
+            Blend::Add => 6,
+            Blend::Difference => 7,
+            Blend::Darken => 8,
+            Blend::Melt | Blend::Morph => 9,
+            Blend::Liquid => 10,
+            Blend::Screen => 12,
+            Blend::Multiply => 13,
+            Blend::Overlay => 14,
+            Blend::Subtract => 15,
+            Blend::LumaKey => 16,
+            Blend::Mask => 17,
+            Blend::Displace => 18,
+        }
     }
 }
 

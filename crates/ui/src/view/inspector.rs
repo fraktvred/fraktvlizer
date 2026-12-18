@@ -344,14 +344,48 @@ pub fn blend_picker(ui: &mut Ui, label: &str, blend: &mut Blend, size: Vec2) {
 pub fn blend_choice(ui: &mut Ui, label: &str, current: Option<Blend>, size: Vec2) -> Option<Blend> {
     let mut picked = None;
     picker_sized(ui, label, current.map_or("Mixed", |blend| blend.name()), size, true, |ui| {
-        for option in Blend::ALL {
+        for option in Blend::LAYER_BLENDS {
             if menu::choice(ui, option.name(), "", Some(option) == current) {
                 picked = Some(option);
             }
         }
     })
-    .hint(ui, "blend");
+    .hint_with(ui, || blend_info(current));
     picked
+}
+
+/// The blend pickers' Info View: what the mode in use does (None: the picked layers differ). The
+/// list in one text does not fit the box, as with the transitions (`transitions::kind_info`).
+pub fn blend_info(current: Option<Blend>) -> crate::info::Info {
+    let base = crate::info::text("blend");
+    let now = current.map_or("The picked layers differ.".to_string(), |blend| format!("*{}*: {}.", blend.name(), blend_about(blend)));
+    crate::info::Info { body: format!("{}\n{now}", base.body), ..base }
+}
+
+/// What a layer blend does, in a few words.
+pub fn blend_about(blend: Blend) -> &'static str {
+    match blend.as_layer() {
+        Blend::Normal => "the layer over what is below, by its opacity",
+        Blend::Add => "both added, lighter where they cross",
+        Blend::Screen => "a softer Add that never burns out",
+        Blend::Multiply => "only what is lit in both",
+        Blend::Lighten => "the lighter of the two",
+        Blend::Darken => "the darker of the two",
+        Blend::Overlay => "the layer sets the contrast of what is below",
+        Blend::Difference => "black where the two agree",
+        Blend::Subtract => "the layer taken from what is below",
+        Blend::LumaKey => "dark parts of the layer are see-through",
+        Blend::Mask => "what is below shows where the layer is bright",
+        Blend::Displace => "what is below bends round the layer's edges, which stays unseen",
+        // a transition stopped where the opacity is: 0 what is below, 1 the layer
+        Blend::Zoom => "the Zoom transition, run by the opacity",
+        Blend::Luma => "the Luma transition, run by the opacity",
+        Blend::Dissolve => "the Dissolve transition, run by the opacity",
+        Blend::Melt => "the Melt transition, run by the opacity",
+        Blend::Liquid => "the Liquid transition, run by the opacity",
+        // never left after `as_layer`
+        Blend::Cut | Blend::Fade | Blend::Merge | Blend::Morph => "",
+    }
 }
 
 impl App {

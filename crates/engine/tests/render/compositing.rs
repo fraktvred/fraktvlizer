@@ -59,7 +59,7 @@ fn pictures_are_drawn_into_their_cells_of_one_atlas() {
 fn an_invisible_layer_changes_nothing() {
     let mut e = engine();
     let grey = || layer("Solid", Blend::Normal, 0.5);
-    for blend in Blend::ALL {
+    for blend in Blend::LAYER_BLENDS {
         near(centre(&mut e, vec![grey(), layer("Solid", blend, 0.0)]), 128);
         let mut faded = show(vec![grey(), Layer { side: Some(engine::Side::B), ..layer("Solid", blend, 1.0) }]);
         faded.crossfader.position = 0.0;
@@ -126,6 +126,15 @@ fn blend_modes_combine_layers() {
     near(centre(&mut e, vec![grey(), black(Blend::LumaKey)]), 128);
     near(centre(&mut e, vec![grey(), layer("Solid", Blend::Mask, 1.0)]), 128);
     near(centre(&mut e, vec![grey(), black(Blend::Mask)]), 0);
+    // Displace shows only what is below: a flat layer pushes nothing
+    near(centre(&mut e, vec![grey(), layer("Solid", Blend::Displace, 1.0)]), 128);
+    // a transition's look is that transition stopped at the opacity, the picture below going out
+    near(centre(&mut e, vec![grey(), layer("Solid", Blend::Zoom, 0.5)]), 191); // half way from 0.5 to white
+    near(centre(&mut e, vec![grey(), layer("Solid", Blend::Dissolve, 1.0)]), 255);
+    near(centre(&mut e, vec![grey(), layer("Solid", Blend::Melt, 0.5)]), 255); // both whole, the lighter
+    near(centre(&mut e, vec![grey(), black(Blend::Melt)]), 0);
+    // a twin the layer picker leaves out draws as the layer's blend
+    near(centre(&mut e, vec![grey(), layer("Solid", Blend::Merge, 0.25)]), 128); // Lighten
     // inside a group too: the group's own picture is what is below
     let mut grouped = show(vec![Layer { group: Some(0), ..grey() }, Layer { group: Some(0), ..layer("Solid", Blend::Difference, 1.0) }]);
     grouped.groups.push(engine::Group::new("G"));
@@ -134,6 +143,30 @@ fn blend_modes_combine_layers() {
     let mut stopped = grey();
     stopped.playing = None;
     near(centre(&mut e, vec![stopped, layer("No such generator", Blend::Normal, 1.0)]), 0);
+}
+
+/// Displace pushes the picture below along the layer's edges, as far as the opacity says, and a
+/// see-through part of a layer with a transition's look shows what is below.
+#[test]
+fn displace_moves_the_picture_below_and_transition_looks_keep_it() {
+    let mut e = engine();
+    let mut frame = |layers| {
+        e.render(&show(layers), 0.0, &Signals::default());
+        e.read_preview()
+    };
+    let below = frame(vec![layer("Bars", Blend::Normal, 1.0)]);
+    assert_eq!(frame(vec![layer("Bars", Blend::Normal, 1.0), layer("Rings", Blend::Displace, 0.0)]), below);
+    let pushed = frame(vec![layer("Bars", Blend::Normal, 1.0), layer("Rings", Blend::Displace, 1.0)]);
+    let moved = below.chunks(4).zip(pushed.chunks(4)).filter(|(a, b)| a[0].abs_diff(b[0]) > 8).count();
+    assert!(moved > below.len() / 4 / 20, "only {moved} pixels moved");
+    // a black layer keyed out entirely leaves Bars as it was under a Zoom
+    let mut key = Effect::new("Brightness key").unwrap();
+    key.params[0] = Param::new(0.5);
+    let black = Clip { params: vec![Param::new(0.0); 3], effects: vec![key], ..Clip::new("Solid") };
+    let keyed = Layer { clips: vec![Some(black)], ..layer("Solid", Blend::Zoom, 0.5) };
+    let zoomed = frame(vec![layer("Bars", Blend::Normal, 1.0), keyed]);
+    let off = below.chunks(4).zip(zoomed.chunks(4)).filter(|(a, b)| a[0].abs_diff(b[0]) > 8).count();
+    assert_eq!(off, 0, "pixels changed under a see-through layer");
 }
 
 #[test]

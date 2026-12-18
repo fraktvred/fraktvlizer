@@ -5,8 +5,9 @@
 use crate::{
     BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
     KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
-    PARTICLE_STREAK_DRAW, PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, UNIFORM, UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state,
-    depth_read, depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source, pipeline, shader,
+    PARTICLE_STREAK_DRAW, PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, TRANSITION_FRAGMENT, UNIFORM, UNIFORM_BYTES, VERTEX,
+    WORK_FORMAT, blend_state, depth_read, depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source,
+    pipeline, shader,
 };
 
 /// `depth_at` for the passes of a generator that reads the depth only in its steps (`GeneratorDef::reads_depth`).
@@ -325,12 +326,15 @@ impl Pipelines {
         };
         let below = shader(device, &format!("{VERTEX}{UNIFORM}{SOURCE}{BELOW_FRAGMENT}"));
         let blended = shader(device, &format!("{VERTEX}{UNIFORM}{SOURCE}{COMPOSITE_FRAGMENT}"));
-        let composites = Blend::ALL
+        let as_transition = shader(device, &format!("{VERTEX}{UNIFORM}{SOURCE}{TRANSITION_FRAGMENT}"));
+        let composites = Blend::LAYER_BLENDS
             .iter()
             .map(|blend| {
                 (
                     *blend,
-                    if blend.reads_below() {
+                    if blend.draws_as_transition() {
+                        pipeline(device, &layouts.below, &as_transition, WORK_FORMAT, None)
+                    } else if blend.reads_below() {
                         pipeline(device, &layouts.below, &below, WORK_FORMAT, None)
                     } else {
                         pipeline(device, &layouts.source, &blended, WORK_FORMAT, Some(blend_state(*blend)))
@@ -591,7 +595,7 @@ impl Taken {
     }
 
     pub(crate) fn composite(&self, blend: Blend) -> &wgpu::RenderPipeline {
-        &self.store.composites[&blend]
+        &self.store.composites[&blend.as_layer()]
     }
 
     /// How many pipelines of a kind this engine holds, refused ones included.

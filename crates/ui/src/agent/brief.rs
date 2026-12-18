@@ -118,13 +118,13 @@ An example of one finished clip (idea: a fire-lit pipe leaving smoke; one palett
 {clip}
 Name every clip for what it shows (\"Red tunnel\", \"Kick strobe\") so the person can find it.
 
-SHOW. Layers blend into one composition of width × height pixels; layers[0] is the bottom layer, the last is on top. A layer has a blend ({blends}), an opacity and effects, and clips: one slot per column, null when empty; keep every layer's clips the same length. \
+SHOW. Layers blend into one composition of width × height pixels; layers[0] is the bottom layer, the last is on top. A layer has a blend ({blends}; Displace bends what is below along the layer's edges and hides the layer, Zoom to Liquid are those transitions stopped at the opacity), an opacity and effects, and clips: one slot per column, null when empty; keep every layer's clips the same length. \
 The person counts layers and columns from 1 on screen, the JSON counts from 0. master.opacity is 0..1, master.speed 0..2. \
 \"groups\" are layer groups (a blend, an opacity, effects over their layers); a layer names its group by index in \"group\", and a group's layers must be next to each other. \"effects\" at the top of the show run over the whole picture; \"background\" is a colour, \"fps\" the output's frame rate. \
 A colour (the background, a text's colour, a clip's or effect's own \"colours\") is {{\"hue\", \"saturation\", \"brightness\"}}, each a parameter \
 (hue 0 red, round the wheel to 1 red again; a modulated hue goes on round). \
 \"decks\" are clip grids: the layers hold the clips of deck \"deck\", the one shown. The other decks come without their clips, which the app keeps: copy them as they are, never switch \"deck\", and build in the deck shown. A clip with \"fx\": true is an effect clip: it draws nothing itself and its effects change what the layers under it drew. \
-A layer's \"transition\" (kind Cut, Fade, Zoom, Luma, Dissolve, Merge (both pictures at full strength, the lighter showing), Add (the two added: a flash where they cross), Difference (black where they agree), Darken (the darker showing), Melt (Merge with each pulled along the other's edges), Liquid (blobs) or Morph, which glides the values between two clips of the same generator and effects and melts otherwise; \"length\" in beats, or seconds when \"beats\" is false) is how a newly played clip replaces the old one; a clip's own \"transition\" overrides it. \
+A layer's \"transition\" (kind Cut, Fade, Zoom, Luma, Dissolve, Merge (both pictures at full strength, the lighter showing), Melt (Merge with each pulled along the other's edges), Liquid (blobs), Morph, which glides the values between two clips of the same generator and effects and melts otherwise, or any layer blend but Normal and Lighten, which goes through the two blended at its middle, e.g. Difference (black where they agree), Add (a flash where they cross), Displace (the old picture bent round the new one); \"length\" in beats, or seconds when \"beats\" is false) is how a newly played clip replaces the old one; a clip's own \"transition\" overrides it. \
 A clip with \"text\" draws typed text (\"lines\" one per line; \"font\" RussoOne, Inter or GeistMono; \"align\" Left, Centre or Right; \"colour\" a colour; \"motion\" Still, ScrollLeft, ScrollRight, ScrollUp or ScrollDown, one scroll every \"every\" beats; \"advance\" All, Beat or Bar; \"flash\" Off, Beat or Bar); its \"params\" are size, tracking, x, y. In \"lines\", {{time}} shows the local time, {{bpm}} the tempo and {{left}} the time left until \"until\" (local \"HH:MM\"), for a countdown to a set. \
 A clip with \"feed\": \"Camera\" shows the live camera picked in the app's settings (black without one); its \"params\" are fill (1 crops it to the composition, 0 shows all of it with bars) and mirror; the patch node \"Camera\" does the same inside a patch. \
 A video clip's \"transport\" (all optional) has \"direction\" Forward, Reverse or PingPong, \"speed\" (1 is its own), \"at_end\" Loop, Hold or Stop, \"bars\" (BPM sync: one pass takes this many bars), \"start\" and \"end\" (in and out points in seconds) and four \"cues\" (seconds or null). \
@@ -164,7 +164,7 @@ The DMX lights (STATE's setup \"rig\") are read only for you: the app keeps them
 
 MAPPINGS. Which input drives which control, by position in the show. One example of every target, over the four kinds of source:
 {mappings}",
-        blends = engine::Blend::ALL.map(|blend| format!("{blend:?}")).join(", "),
+        blends = engine::Blend::LAYER_BLENDS.map(|blend| format!("{blend:?}")).join(", "),
         generators = generators.join("\n"),
         effects = effects.join("\n"),
         presets = presets.join("\n"),

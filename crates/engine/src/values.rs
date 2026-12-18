@@ -20,6 +20,11 @@ const _: () = assert!((CENTRE_AT * 4).is_multiple_of(16));
 /// clips until 2026-12-04, which silently left Tunnel lines' thirteenth value (Hole) at 0 on a clip.
 pub(crate) const MOST_VALUES: usize = 16;
 
+/// Added to a transition's `u.mode` where a layer blends with a transition's look
+/// (`Blend::draws_as_transition`): the picture going out is then the one below, and the layer goes
+/// over it before the mix. `TRANSITION_FRAGMENT` names the same number (`as_layer_matches_the_wgsl`).
+pub(crate) const AS_LAYER: f32 = 100.0;
+
 /// One pass's values, as they go into the uniform buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct Values(pub(crate) [f32; UNIFORM_FLOATS]);
@@ -105,7 +110,12 @@ impl Values {
 
     /// `u.mode` of a composite: which branch of its shader the blend takes (`COMPOSITE_FRAGMENT` in `wgsl.rs`).
     pub(crate) fn blend(mut self, blend: Blend) -> Values {
-        self.0[3] = match blend {
+        if blend.draws_as_transition() {
+            // drawn by the transition shader, told it is a layer by the offset (`AS_LAYER` there too)
+            self.0[3] = AS_LAYER + blend.shader_mode() as f32;
+            return self;
+        }
+        self.0[3] = match blend.as_layer() {
             Blend::Multiply | Blend::Darken => 1.0,
             Blend::LumaKey => 2.0,
             Blend::Mask => 3.0,
@@ -113,13 +123,14 @@ impl Values {
             Blend::Difference => 5.0,
             Blend::Add => 6.0,
             Blend::Subtract => 7.0,
+            Blend::Displace => 8.0,
             _ => 0.0,
         };
         self
     }
 
-    /// A transition's pass: how far it is, and which mix (`TransitionKind::index`).
-    pub(crate) fn transition(mut self, progress: f32, kind: usize) -> Values {
+    /// A transition's pass: how far it is, and which mix (`Blend::shader_mode`).
+    pub(crate) fn transition(mut self, progress: f32, kind: u32) -> Values {
         (self.0[2], self.0[3]) = (progress, kind as f32);
         self
     }
@@ -222,6 +233,11 @@ impl Values {
 mod tests {
     use super::*;
 
+    #[test]
+    fn as_layer_matches_the_wgsl() {
+        assert!(TRANSITION_FRAGMENT.contains(&format!("const AS_LAYER: f32 = {AS_LAYER:?};")));
+    }
+
     /// Each kind of pass says what `u.opacity` and `u.mode` are for it, and nothing else moves them.
     #[test]
     fn each_kind_of_pass_names_its_opacity_and_mode() {
@@ -231,6 +247,10 @@ mod tests {
         assert_eq!(read(frame.opacity(0.25).blend(Blend::Difference)), (0.25, 5.0));
         assert_eq!(read(frame.opacity(0.25).blend(Blend::Normal)), (0.25, 0.0));
         assert_eq!(read(frame.transition(0.5, 3)), (0.5, 3.0));
+        assert_eq!(read(frame.opacity(0.25).blend(Blend::Displace)), (0.25, 8.0));
+        assert_eq!(read(frame.opacity(0.25).blend(Blend::Melt)), (0.25, AS_LAYER + 9.0));
+        // a transition's twin draws as its layer blend
+        assert_eq!(read(frame.blend(Blend::Merge)), read(frame.blend(Blend::Lighten)));
         assert_eq!(read(frame.frames(4, 2)), (4.0, 2.0));
         // on a 3D object is in `u.hist.w`, beside the ring's newest frame in `u.mode`
         let ring = frame.on_object(true).frames(4, 2).history_cell([0.5, 0.0, 0.5]);

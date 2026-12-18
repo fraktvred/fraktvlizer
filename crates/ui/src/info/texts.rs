@@ -309,12 +309,7 @@ pub const TEXTS: &[Text] = &[
         "Opens the layer in the inspector. Select several to group them.",
         &[("Click", "Inspect"), ("⇧ Click", "Select range"), ("⌘ Click", "Add to selection"), ("Double-click", "Rename")],
     ),
-    (
-        "blend",
-        "Blend mode",
-        "How the layer mixes onto what is below; *Normal* covers it.\n- *Lighter* Add, Screen, Lighten\n- *Darker* Multiply, Darken, Subtract\n- *Contrast* Overlay, Difference\n- *Cut out* Luma key, Mask",
-        &[],
-    ),
+    ("blend", "Blend mode", "How the layer mixes onto what is below; *Normal* covers it.", &[]),
     (
         "bypass",
         "Bypass",

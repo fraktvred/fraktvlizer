@@ -1058,10 +1058,22 @@ mod tests {
     #[test]
     fn every_transition_text_fits_its_box() {
         let ctx = themed();
-        let kinds = engine::TransitionKind::ALL.into_iter().map(Some).chain([None]);
+        let kinds = engine::TransitionKind::TRANSITIONS.into_iter().map(Some).chain([None]);
         let too_long: Vec<String> = kinds
             .filter(|kind| !fits(&ctx, &crate::transitions::kind_info(*kind), LEFT_BOX, PIN_ROOM))
             .map(|kind| format!("{kind:?}"))
+            .collect();
+        assert!(too_long.is_empty(), "too long for the Info View: {too_long:?}");
+    }
+
+    /// The blend pickers' text fits for every mode, and for layers that differ.
+    #[test]
+    fn every_blend_text_fits_its_box() {
+        let ctx = themed();
+        let blends = engine::Blend::LAYER_BLENDS.into_iter().map(Some).chain([None]);
+        let too_long: Vec<String> = blends
+            .filter(|blend| !fits(&ctx, &crate::view::blend_info(*blend), LEFT_BOX, PIN_ROOM))
+            .map(|blend| format!("{blend:?}"))
             .collect();
         assert!(too_long.is_empty(), "too long for the Info View: {too_long:?}");
     }

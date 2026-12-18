@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::transition::{Crossfader, Fade, Side, Transition};
+use crate::transition::{Blend, Crossfader, Fade, Side, Transition};
 
 mod modulation;
 mod own_autopilot;
@@ -504,6 +504,7 @@ fn finite_or_none(x: &mut Option<f32>) {
 impl crate::Transition {
     fn mend(&mut self) {
         finite(&mut self.length, 0.0);
+        self.kind = self.kind.as_transition();
     }
 }
 
@@ -856,61 +857,6 @@ fn node(uv: vec2f) -> vec3f {
     let r = length(p) * (1.0 - kick * 0.3) * rings - u.time * 0.5;
     return vec3f(smoothstep(0.3, 0.25, abs(fract(r) - 0.5)));
 }";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum Blend {
-    Normal,
-    Add,
-    Screen,
-    Multiply,
-    Lighten,
-    Darken,
-    Overlay,
-    Difference,
-    Subtract,
-    LumaKey,
-    Mask,
-}
-
-impl Blend {
-    pub const ALL: [Blend; 11] = [
-        Blend::Normal,
-        Blend::Add,
-        Blend::Screen,
-        Blend::Multiply,
-        Blend::Lighten,
-        Blend::Darken,
-        Blend::Overlay,
-        Blend::Difference,
-        Blend::Subtract,
-        Blend::LumaKey,
-        Blend::Mask,
-    ];
-
-    /// What the blend pickers call it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Blend::Normal => "Normal",
-            Blend::Add => "Add",
-            Blend::Screen => "Screen",
-            Blend::Multiply => "Multiply",
-            Blend::Lighten => "Lighten",
-            Blend::Darken => "Darken",
-            Blend::Overlay => "Overlay",
-            Blend::Difference => "Difference",
-            Blend::Subtract => "Subtract",
-            Blend::LumaKey => "Luma key",
-            Blend::Mask => "Mask",
-        }
-    }
-
-    /// Whether the composite pass reads the picture below in its shader: fixed-function blending
-    /// cannot do these, because they depend on what is below in a way no factor expresses.
-    pub fn reads_below(self) -> bool {
-        // Add and Subtract too, so they clip as 8 bits did (`BELOW_FRAGMENT`)
-        matches!(self, Blend::Overlay | Blend::Difference | Blend::Add | Blend::Subtract)
-    }
-}
 
 /// Longest side of a composition: the texture limit the app asks the GPU for (`output::Gpu`).
 pub const MAX_SIDE: u32 = 8192;
@@ -1330,6 +1276,7 @@ impl Show {
         let (groups, columns) = (self.groups.len(), self.column_ids.len());
         for layer in &mut self.layers {
             layer.opacity.mend();
+            layer.blend = layer.blend.as_layer();
             layer.effects.iter_mut().for_each(Effect::mend);
             layer.group = layer.group.filter(|group| *group < groups);
             layer.transition.mend();
@@ -1341,6 +1288,7 @@ impl Show {
         }
         for group in &mut self.groups {
             group.opacity.mend();
+            group.blend = group.blend.as_layer();
             group.effects.iter_mut().for_each(Effect::mend);
         }
         self.effects.iter_mut().for_each(Effect::mend);

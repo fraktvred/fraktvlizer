@@ -11,7 +11,7 @@ use eframe::egui::{self, Align2, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
 /// The kind items of a Transition submenu, the current one ticked; the picked kind if any.
 fn kind_items(ui: &mut Ui, current: Option<TransitionKind>) -> Option<TransitionKind> {
     let mut picked = None;
-    for kind in TransitionKind::ALL {
+    for kind in TransitionKind::TRANSITIONS {
         if menu::choice(ui, kind.name(), "", current == Some(kind)) {
             picked = Some(kind);
         }
@@ -19,10 +19,19 @@ fn kind_items(ui: &mut Ui, current: Option<TransitionKind>) -> Option<Transition
     picked
 }
 
-/// What a transition kind does, in a few words for the Info View. All twelve in one text do not fit
+/// What a transition kind does, in a few words for the Info View. All of them in one text do not fit
 /// the box, so the pickers' hover says the one in use (`kind_info`).
 pub fn kind_about(kind: TransitionKind) -> &'static str {
-    match kind {
+    match kind.as_transition() {
+        TransitionKind::Screen => "through both screened together, a soft flash",
+        TransitionKind::Multiply => "through both multiplied: only what is lit in both",
+        TransitionKind::Overlay => "through both overlaid, the old picture's contrast",
+        TransitionKind::Subtract => "through the old picture less the new one",
+        TransitionKind::LumaKey => "through the new picture's bright parts over the old",
+        TransitionKind::Mask => "through the old picture where the new one is bright",
+        TransitionKind::Displace => "the old picture bends round the new one",
+        // never left after `as_transition`
+        TransitionKind::Normal | TransitionKind::Lighten => "",
         TransitionKind::Cut => "the new clip at once",
         TransitionKind::Fade => "crossfades, both dimming halfway",
         TransitionKind::Zoom => "the old picture grows away, the new one settles in",

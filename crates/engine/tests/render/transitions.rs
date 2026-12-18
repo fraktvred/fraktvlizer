@@ -122,18 +122,24 @@ fn morph_melts_where_it_cannot_glide() {
     }
 }
 
-/// Every kind in `TransitionKind::ALL`, white to black, half way through. The `match` has no
-/// catch-all on purpose: a new kind does not compile here until its middle is written down, and
-/// then it is rendered, since the loop goes over `ALL`.
+/// Every kind in `TransitionKind::TRANSITIONS`, white to black, half way through, and the two the picker
+/// leaves out, which draw as their twins. The `match` has no catch-all on purpose: a new kind does not
+/// compile here until its middle is written down, and then it is rendered.
 #[test]
 fn every_transition_kind_has_its_middle_checked() {
     let mut e = engine();
-    for kind in TransitionKind::ALL {
+    for kind in TransitionKind::TRANSITIONS.into_iter().chain([TransitionKind::Normal, TransitionKind::Lighten]) {
         // None: the middle pixel is the kind's noise, which another GPU's float hash may tip,
         // so only the drawing is checked (and the kind still has to be named here)
         let middle = match kind {
             TransitionKind::Cut => Some(0),
-            TransitionKind::Fade => Some(128),
+            TransitionKind::Fade | TransitionKind::Normal => Some(128),
+            TransitionKind::Lighten => Some(255),
+            // the blend modes at the middle are the blend of white (going out) and black
+            TransitionKind::Screen | TransitionKind::Overlay | TransitionKind::Subtract => Some(255),
+            TransitionKind::Multiply | TransitionKind::Mask => Some(0),
+            // black keys nothing in and pushes nothing
+            TransitionKind::LumaKey | TransitionKind::Displace => Some(255),
             TransitionKind::Zoom => Some(128),
             TransitionKind::Luma => Some(255),
             TransitionKind::Dissolve => None,

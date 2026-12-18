@@ -536,12 +536,37 @@ pub(crate) const COMPOSITE_FRAGMENT: &str = "
     return vec4f(c * o, o);
 }";
 
-/// Overlay (mode 4), Difference (5), Add (6) and Subtract (7): the layer and a copy of what is
-/// below, mixed by opacity, written over the base without blending. Add and Subtract were fixed
+/// Displace, as a layer blend and as a transition: `glass_push(uv)` is how far a picture under `tex`
+/// moves at `uv` at full strength, in uv: along the slope of `tex`'s brightness, read near and far so
+/// thin lines bend the space round them too, as through glass. Flat parts, black ones and see-through
+/// ones move nothing. `GLASS_REACH` and `GLASS_PULL` are guesses (2026-12-18, untried).
+macro_rules! glass {
+    () => {
+        "
+const GLASS_REACH: f32 = 0.01;
+const GLASS_PULL: f32 = 0.15;
+fn glass_luma(uv: vec2f) -> f32 { let c = textureSampleLevel(tex, smp, uv, 0.0); return dot(c.rgb * c.a, vec3f(0.2126, 0.7152, 0.0722)); }
+fn glass_slope(uv: vec2f, reach: f32) -> vec2f {
+    let x = vec2f(reach / u.aspect, 0.0);
+    let y = vec2f(0.0, reach);
+    return vec2f(glass_luma(uv + x) - glass_luma(uv - x), glass_luma(uv + y) - glass_luma(uv - y));
+}
+fn glass_push(uv: vec2f) -> vec2f {
+    let slope = clamp(glass_slope(uv, GLASS_REACH) + glass_slope(uv, GLASS_REACH * 4.0), vec2f(-1.0), vec2f(1.0));
+    return slope * vec2f(GLASS_PULL / u.aspect, GLASS_PULL);
+}"
+    };
+}
+
+/// Overlay (mode 4), Difference (5), Add (6), Subtract (7) and Displace (8): the layer and a copy of
+/// what is below, mixed by opacity, written over the base without blending. Add and Subtract were fixed
 /// function; in the float composition they would leave 0..1, which 8 bits clipped, and a layer
 /// or group over them would then look different. So they clip here: at black, and at white
-/// unless one side was brighter already (a boosted picture).
-pub(crate) const BELOW_FRAGMENT: &str = "
+/// unless one side was brighter already (a boosted picture). Displace shows only what is below,
+/// pushed by the layer (`glass_push`) as far as the opacity says.
+pub(crate) const BELOW_FRAGMENT: &str = concat!(
+    glass!(),
+    "
 @group(2) @binding(0) var below_tex: texture_2d<f32>;
 @group(2) @binding(1) var below_smp: sampler;
 @fragment fn fs(v: V) -> @location(0) vec4f {
@@ -551,18 +576,26 @@ pub(crate) const BELOW_FRAGMENT: &str = "
     let b = below.rgb;
     let o = u.opacity * s.a;
     let mode = u32(u.mode + 0.5);
+    if mode == 8u { return textureSampleLevel(below_tex, below_smp, v.uv + glass_push(v.uv) * u.opacity, 0.0); }
     // the alpha as the fixed-function blend gave it, for a group texture
     if mode == 6u { return vec4f(min(b + a * o, max(vec3f(1.0), max(a, b))), min(below.a + o, 1.0)); }
     if mode == 7u { return vec4f(max(b - a * o, vec3f(0.0)), max(below.a - o, 0.0)); }
     var mixed = abs(a - b);
     if mode == 4u { mixed = select(1.0 - 2.0 * (1.0 - a) * (1.0 - b), 2.0 * a * b, b < vec3f(0.5)); }
     return vec4f(mix(b, mixed, o), 1.0);
-}";
+}"
+);
 
 /// A layer's change from the clip going out (`from_tex`, kept by a Keep step) to the one coming in
-/// (`src`): `u.opacity` is the progress, `u.mode` the `TransitionKind` index. Pictures are sampled
-/// outside any branch on `uv`, as WGSL wants for `textureSample`.
-pub(crate) const TRANSITION_FRAGMENT: &str = "
+/// (`src`): `u.opacity` is the progress, `u.mode` the `Blend::shader_mode`. Pictures are sampled
+/// outside any branch on `uv`, as WGSL wants for `textureSample`. Also a layer blend with a
+/// transition's look (`Blend::draws_as_transition`, `u.mode` past `AS_LAYER`): `from_tex` is then what
+/// is below, the layer goes over it before the mix (so its see-through parts show what is below),
+/// and the opacity is the progress.
+pub(crate) const TRANSITION_FRAGMENT: &str = concat!(
+    glass!(),
+    "
+const AS_LAYER: f32 = 100.0;
 @group(2) @binding(0) var from_tex: texture_2d<f32>;
 @group(2) @binding(1) var from_smp: sampler;
 // Melt: how far each way a picture's slope is read (near and far, so thin lines pull on the space around them
@@ -591,8 +624,16 @@ fn tr_slope_to(uv: vec2f, x: vec2f, y: vec2f) -> vec2f {
         tr_luma(textureSampleLevel(tex, smp, uv + y, 0.0).rgb) - tr_luma(textureSampleLevel(tex, smp, uv - y, 0.0).rgb));
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
+    let mixed = tr_mix(v);
+    // a layer blend: where the layer is see-through, what is below stays where it is (a Zoom would move it)
+    let still = textureSample(from_tex, from_smp, v.uv);
+    let cover = textureSample(tex, smp, v.uv).a;
+    return select(mixed, mix(still, mixed, cover), u.mode > AS_LAYER - 0.5);
+}
+fn tr_mix(v: V) -> vec4f {
     let p = u.opacity;
-    let kind = u32(u.mode + 0.5);
+    let layer = u.mode > AS_LAYER - 0.5;
+    let kind = u32(u.mode + 0.5) % u32(AS_LAYER);
     var ua = v.uv;
     var ub = v.uv;
     // Zoom: the old picture grows away while the new one settles from twice its size
@@ -608,7 +649,12 @@ fn tr_slope_to(uv: vec2f, x: vec2f, y: vec2f) -> vec2f {
         ub = v.uv - clamp(going, vec2f(-1.0), vec2f(1.0)) * pull * (1.0 - p);
     }
     let a4 = textureSample(from_tex, from_smp, ua);
-    let b4 = textureSample(tex, smp, ub);
+    let layer4 = textureSample(tex, smp, ub);
+    // a layer blend: the layer over what is below at its own place, as Normal would put it
+    let under = textureSample(from_tex, from_smp, ub);
+    let over_a = layer4.a + under.a * (1.0 - layer4.a);
+    let over = vec4f((layer4.rgb * layer4.a + under.rgb * under.a * (1.0 - layer4.a)) / max(over_a, 1e-4), over_a);
+    let b4 = select(layer4, over, layer);
     // mixed premultiplied and written straight (`tr_out`), so a see-through picture (a 3D clip) stays
     // see-through and an opaque one is not weighted twice by the composite; opaque pairs are as before
     let a = a4.rgb * a4.a;
@@ -626,6 +672,22 @@ fn tr_slope_to(uv: vec2f, x: vec2f, y: vec2f) -> vec2f {
     if kind == 7u { return tr_out(abs(a * wa - b * wb), shown); }
     // Darken: each picture comes from (or goes to) the lighter of the two instead of black, so the darker shows
     if kind == 8u { let top = max(a, b); return tr_out(min(mix(top, a, wa), mix(top, b, wb)), shown); }
+    // the blend modes (12 to 18): Merge's timing, the old picture going into the two blended by the mode
+    // over the first half, that going into the new picture over the second; at the middle the blend alone
+    if kind >= 12u {
+        let key = clamp(tr_luma(b), 0.0, 1.0);
+        var f = b;
+        if kind == 12u { f = min(a + b - a * b, max(vec3f(1.0), max(a, b))); }
+        if kind == 13u { f = a * b; }
+        if kind == 14u { f = select(1.0 - 2.0 * (1.0 - a) * (1.0 - b), 2.0 * a * b, a < vec3f(0.5)); }
+        if kind == 15u { f = max(a - b, vec3f(0.0)); }
+        // Luma key: the new picture where it is bright; Mask: the old one only there
+        if kind == 16u { f = mix(a, b, key); }
+        if kind == 17u { f = a * key; }
+        // Displace: the old picture seen through the new one as through glass
+        if kind == 18u { let g = textureSampleLevel(from_tex, from_smp, v.uv + glass_push(v.uv), 0.0); f = g.rgb * g.a; }
+        return tr_out(mix(mix(a, f, wb), b, 1.0 - wa), shown);
+    }
     var m = p;
     // Luma: the bright parts of the new picture come first
     if kind == 3u { let e = 1.1 - p * 1.2; m = smoothstep(e - 0.1, e + 0.1, dot(b, vec3f(0.2126, 0.7152, 0.0722))); }
@@ -638,7 +700,8 @@ fn tr_slope_to(uv: vec2f, x: vec2f, y: vec2f) -> vec2f {
         m = smoothstep(e - 0.06, e + 0.06, field);
     }
     return tr_out(mix(a, b, m), mix(a4.a, b4.a, m));
-}";
+}"
+);
 
 /// The Text nodes' glyph atlas in group 2 (`text::glyph_atlas`), and `text_glyph(px)`: its coverage at
 /// pixel `px` of the atlas. In every patch's shader, for the Text node (`text::text_node`).
