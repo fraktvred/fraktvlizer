@@ -56,6 +56,16 @@ pub enum Icon {
     Warn,
     /// Open in a window of its own: a box with an arrow leaving its corner.
     Detach,
+    /// File › Open…: a folder.
+    Folder,
+    /// File › Save: an arrow down into a tray.
+    Save,
+    /// File › Media manager…: a picture, a hill and a sun.
+    Picture,
+    /// File › Package show…: a box with its lid.
+    Package,
+    /// Settings…: a cog.
+    Gear,
 }
 
 impl Icon {
@@ -82,7 +92,7 @@ impl Icon {
             Icon::Record => Vec2::new(8.0, 8.0),
             Icon::Camera => Vec2::new(12.0, 11.0),
             Icon::Search => Vec2::new(10.0, 10.0),
-            Icon::Detach => Vec2::new(12.0, 12.0),
+            Icon::Detach | Icon::Folder | Icon::Save | Icon::Picture | Icon::Package | Icon::Gear => Vec2::new(12.0, 12.0),
             Icon::Check => Vec2::new(9.0, 7.0),
             Icon::Warn => Vec2::new(14.0, 14.0),
         }
@@ -122,6 +132,44 @@ impl Icon {
                 painter.add(Shape::line(vec![at(7.0, 1.0), at(11.0, 1.0), at(11.0, 5.0)], line(1.2)));
                 painter.line_segment([at(11.0, 1.0), at(6.0, 6.0)], line(1.2));
                 painter.add(Shape::line(vec![at(9.0, 7.0), at(9.0, 11.0), at(1.0, 11.0), at(1.0, 3.0), at(5.0, 3.0)], line(1.2)));
+            }
+            Icon::Folder => {
+                let outline = [(1.0, 2.0), (4.5, 2.0), (5.8, 3.6), (11.0, 3.6), (11.0, 10.4), (1.0, 10.4)];
+                painter.add(Shape::closed_line(outline.iter().map(|(x, y)| at(*x, *y)).collect(), line(1.2)));
+            }
+            Icon::Save => {
+                painter.line_segment([at(6.0, 1.0), at(6.0, 7.5)], line(1.2));
+                painter.add(Shape::line(vec![at(3.3, 4.9), at(6.0, 7.6), at(8.7, 4.9)], line(1.2)));
+                painter.add(Shape::line(vec![at(1.0, 7.5), at(1.0, 11.0), at(11.0, 11.0), at(11.0, 7.5)], line(1.2)));
+            }
+            Icon::Picture => {
+                painter.rect_stroke(
+                    Rect::from_min_size(at(0.6, 1.6), Vec2::new(10.8, 8.8)),
+                    0.0,
+                    line(1.2),
+                    eframe::egui::StrokeKind::Inside,
+                );
+                painter.add(Shape::line(vec![at(1.2, 9.0), at(4.5, 5.6), at(7.0, 8.0), at(8.5, 6.6), at(10.8, 8.8)], line(1.2)));
+                painter.circle_filled(at(8.3, 4.2), 1.1, colour);
+            }
+            Icon::Package => {
+                painter.rect_stroke(
+                    Rect::from_min_size(at(0.6, 1.4), Vec2::new(10.8, 3.0)),
+                    0.0,
+                    line(1.2),
+                    eframe::egui::StrokeKind::Inside,
+                );
+                painter.add(Shape::line(vec![at(1.6, 4.4), at(1.6, 10.6), at(10.4, 10.6), at(10.4, 4.4)], line(1.2)));
+                painter.line_segment([at(4.5, 6.8), at(7.5, 6.8)], line(1.2));
+            }
+            Icon::Gear => {
+                painter.circle_stroke(at(6.0, 6.0), 3.4, line(1.2));
+                painter.circle_stroke(at(6.0, 6.0), 1.4, line(1.2));
+                for tooth in 0..8 {
+                    let angle = std::f32::consts::TAU * tooth as f32 / 8.0;
+                    let (sin, cos) = angle.sin_cos();
+                    painter.line_segment([at(6.0 + 3.4 * cos, 6.0 + 3.4 * sin), at(6.0 + 5.4 * cos, 6.0 + 5.4 * sin)], line(1.6));
+                }
             }
             Icon::Search => {
                 painter.circle_stroke(at(4.3, 4.3), 3.2, line(1.1));

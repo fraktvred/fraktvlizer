@@ -4,6 +4,7 @@
 //! The recent list and the autosave live in the app's settings folder (`settings_dir`), never next
 //! to the user's files. Tests run without one (`App::settings` is None), so they never touch it.
 use crate::edit::{Cause, Load, Save};
+use crate::icons::Icon;
 use crate::info::Info;
 use crate::{App, menu};
 use eframe::egui::{self, Ui};
@@ -785,7 +786,8 @@ impl App {
 
     pub fn file_menu(&mut self, ui: &mut Ui, show: &mut Show, setup: &mut Setup) {
         let file = name(&self.path);
-        if menu::item(ui, "New show", "⌘N", "Starts an empty show; asks first if there are unsaved changes.") {
+        menu::icons(ui);
+        if menu::item_with(ui, Icon::Plus, "New show", "⌘N", "Starts an empty show; asks first if there are unsaved changes.") {
             self.ask(Ask::New, show);
         }
         if menu::item(
@@ -797,10 +799,16 @@ impl App {
         ) {
             self.ask(Ask::Welcome, show);
         }
-        if menu::item(ui, "Open…", "⌘O", "Opens a show file; asks first if there are unsaved changes.") {
+        if menu::item_with(ui, Icon::Folder, "Open…", "⌘O", "Opens a show file; asks first if there are unsaved changes.") {
             self.pick_show(show);
         }
-        if menu::item(ui, "Save", "⌘S", &format!("Saves to {}, with what plays, and the output setup.", crate::info::literal(&file))) {
+        if menu::item_with(
+            ui,
+            Icon::Save,
+            "Save",
+            "⌘S",
+            &format!("Saves to {}, with what plays, and the output setup.", crate::info::literal(&file)),
+        ) {
             self.ask_save(Save::Here);
         }
         if menu::item(ui, "Save as…", "⇧⌘S", "Saves to a new file and goes on working in that one.") {
@@ -816,16 +824,17 @@ impl App {
             }
         }
         menu::separator(ui);
-        if menu::item(ui, "Media manager…", "⇧⌘M", "Lists every file the show uses; finds and relinks missing ones.") {
+        if menu::item_with(ui, Icon::Picture, "Media manager…", "⇧⌘M", "Lists every file the show uses; finds and relinks missing ones.")
+        {
             self.media_manager = true;
         }
-        if menu::item(ui, "Package show…", "", "Puts the show and its media folder into one zip to hand on.") {
+        if menu::item_with(ui, Icon::Package, "Package show…", "", "Puts the show and its media folder into one zip to hand on.") {
             self.open_package();
         }
         if menu::item(ui, "Composition settings…", "", "Opens the composition inspector: name, size, frame rate, background, effects.") {
             (self.workspace, self.inspect) = (crate::Workspace::Perform, crate::view::Inspect::Composition);
         }
-        menu::submenu(ui, "Windows", "Opens Program or Preview in a window of its own, for a second display.", |ui| {
+        menu::submenu_with(ui, Icon::Detach, "Windows", "Opens Program or Preview in a window of its own, for a second display.", |ui| {
             for view in crate::floating::View::ALL {
                 let shown = self.floating.shows(view);
                 if menu::choice(ui, &format!("{} in a window", view.name()), "", shown) {
@@ -898,7 +907,13 @@ impl App {
             self.workspace = crate::Workspace::Control; // where Load asks
         }
         menu::separator(ui);
-        if menu::item(ui, "Settings…", "⌘,", "Settings of this computer (start, autosave, inputs, Agent model) and of this show.") {
+        if menu::item_with(
+            ui,
+            Icon::Gear,
+            "Settings…",
+            "⌘,",
+            "Settings of this computer (start, autosave, inputs, Agent model) and of this show.",
+        ) {
             self.settings_open = true;
         }
     }

@@ -36,17 +36,42 @@ enum Kind {
 /// the check of the current one.
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    Item,
+    /// An item, with its icon in the menu's icon column (`icons`) if it has one.
+    Item(Option<Icon>),
     Choice,
 }
 
 /// Where the left gutter's check goes and the label starts in a choice row.
 const GUTTER: f32 = 16.0;
+/// The icon column of a menu that has one (`icons`): every row's label starts after it, so labels line up.
+const ICON_GUTTER: f32 = 20.0;
+
+fn icons_id(ui: &Ui) -> egui::Id {
+    ui.scope_id().with("menu icons")
+}
+
+/// Gives this menu an icon column, before its first row: items with an icon draw it there, and
+/// every label and heading starts after it.
+pub fn icons(ui: &mut Ui) {
+    let id = icons_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, true));
+}
+
+fn has_icons(ui: &Ui) -> bool {
+    ui.data(|data| data.get_temp::<bool>(icons_id(ui))).unwrap_or(false)
+}
 
 fn row(ui: &mut Ui, label: &str, key: &str, kind: Kind, submenu: bool, shape: Shape, font: egui::FontId) -> Response {
     // rows touch, as on the board: egui's 4 px between widgets stood between every row (user, 2026-11-23)
     ui.spacing_mut().item_spacing.y = 0.0;
-    let inset = if shape == Shape::Choice { 12.0 + GUTTER } else { 12.0 };
+    let icon_column = shape != Shape::Choice && has_icons(ui);
+    let inset = if shape == Shape::Choice {
+        12.0 + GUTTER
+    } else if icon_column {
+        12.0 + ICON_GUTTER
+    } else {
+        12.0
+    };
     // keys in Inter, as on buttons; a choice's side note (a size, a count) is a number, so mono
     let key_font = if shape == Shape::Choice { mono(10.0) } else { crate::widgets::key_font() };
     let key_room = if submenu || key == "▸" {
@@ -82,6 +107,18 @@ fn row(ui: &mut Ui, label: &str, key: &str, kind: Kind, submenu: bool, shape: Sh
     let left = rect.left() + inset;
     if kind == Kind::Chosen {
         Icon::Check.paint(painter, Rect::from_center_size(Pos2::new(rect.left() + 16.5, rect.center().y), Vec2::new(9.0, 7.0)), focus());
+    }
+    if let Shape::Item(Some(icon)) = shape
+        && icon_column
+    {
+        let tint = if kind == Kind::Disabled {
+            MUTE.gamma_multiply(0.4)
+        } else if hot {
+            FG
+        } else {
+            MUTE
+        };
+        icon.paint(painter, Rect::from_center_size(Pos2::new(rect.left() + 20.0, rect.center().y), Vec2::splat(12.0)), tint);
     }
     // a long label (an audio device's name) ends in "…" before the key column instead of running out of the menu
     let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, colour);
@@ -184,7 +221,16 @@ fn chosen(ui: &mut Ui, response: &Response, key: &str) -> bool {
 
 /// An ordinary item. Returns whether it was picked (clicked, or its letter pressed).
 pub fn item(ui: &mut Ui, label: &str, key: &str, body: &str) -> bool {
-    let response = grouped_row(ui, label, key, Kind::Plain, false, Shape::Item);
+    item_in(ui, None, label, key, body)
+}
+
+/// An ordinary item with `icon` in the menu's icon column (see `icons`).
+pub fn item_with(ui: &mut Ui, icon: Icon, label: &str, key: &str, body: &str) -> bool {
+    item_in(ui, Some(icon), label, key, body)
+}
+
+fn item_in(ui: &mut Ui, icon: Option<Icon>, label: &str, key: &str, body: &str) -> bool {
+    let response = grouped_row(ui, label, key, Kind::Plain, false, Shape::Item(icon));
     if response.hovered() {
         info::set(ui.ctx(), item_info(label, key, body));
     }
@@ -193,7 +239,7 @@ pub fn item(ui: &mut Ui, label: &str, key: &str, body: &str) -> bool {
 
 /// The destructive item, in red, last in its menu after a divider.
 pub fn danger(ui: &mut Ui, label: &str, key: &str, body: &str) -> bool {
-    let response = grouped_row(ui, label, key, Kind::Danger, false, Shape::Item);
+    let response = grouped_row(ui, label, key, Kind::Danger, false, Shape::Item(None));
     if response.hovered() {
         info::set(ui.ctx(), item_info(label, key, body));
     }
@@ -202,7 +248,7 @@ pub fn danger(ui: &mut Ui, label: &str, key: &str, body: &str) -> bool {
 
 /// An item that cannot be used now; the Info View says `why`.
 pub fn disabled(ui: &mut Ui, label: &str, key: &str, why: &str) {
-    let response = grouped_row(ui, label, key, Kind::Disabled, false, Shape::Item);
+    let response = grouped_row(ui, label, key, Kind::Disabled, false, Shape::Item(None));
     if response.hovered() {
         info::set(ui.ctx(), item_info(label, key, why));
     }
@@ -236,7 +282,16 @@ pub fn choice_in(ui: &mut Ui, label: &str, side: &str, on: bool, font: egui::Fon
 /// An item that opens `contents` beside it while hovered. Longer than 8 entries? Start `contents`
 /// with `filter`.
 pub fn submenu<R>(ui: &mut Ui, label: &str, body: &str, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    let response = grouped_row(ui, label, "", Kind::Plain, true, Shape::Item);
+    submenu_in(ui, None, label, body, contents)
+}
+
+/// A submenu with `icon` in the menu's icon column (see `icons`).
+pub fn submenu_with<R>(ui: &mut Ui, icon: Icon, label: &str, body: &str, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    submenu_in(ui, Some(icon), label, body, contents)
+}
+
+fn submenu_in<R>(ui: &mut Ui, icon: Option<Icon>, label: &str, body: &str, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let response = grouped_row(ui, label, "", Kind::Plain, true, Shape::Item(icon));
     if response.hovered() {
         info::set(ui.ctx(), item_info(label, "", body));
     }
@@ -275,7 +330,8 @@ pub fn heading(ui: &mut Ui, text: &str) {
     let width = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
     let galley = ui.painter().layout_job(crate::widgets::caps_job(text));
-    ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.bottom() - 2.0 - galley.size().y), galley, MUTE);
+    let inset = if has_icons(ui) { 12.0 + ICON_GUTTER } else { 12.0 };
+    ui.painter().galley(Pos2::new(rect.left() + inset, rect.bottom() - 2.0 - galley.size().y), galley, MUTE);
 }
 
 /// A context menu on `response` (right-click), `WIDTH` wide.
