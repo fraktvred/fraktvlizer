@@ -24,6 +24,8 @@ pub(super) fn show(ctx: &egui::Context, param: Option<&mut Param>, signals: &Sig
     let builder = egui::ViewportBuilder::default()
         .with_title("LFO editor")
         .with_decorations(false)
+        // a click in the control window must not bury it (user, 2026-12-18): it stays until closed
+        .with_window_level(egui::WindowLevel::AlwaysOnTop)
         .with_inner_size([1080.0, 620.0])
         .with_min_inner_size([560.0, 440.0]);
     // its window and surface are made in this call, out of the way of other threads' submits (floating.rs)

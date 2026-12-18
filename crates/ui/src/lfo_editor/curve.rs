@@ -43,7 +43,29 @@ impl Default for Curve {
     }
 }
 
-const REFUSED: &str = "16 points at most: delete one to add another.";
+fn refuse_more(ctx: &egui::Context) {
+    ask(ctx, Ask::Refuse(format!("{MOST_POINTS} points at most: delete one to add another.")));
+}
+
+/// The grid's place `snapped`, unless a point already holds it: then `x` itself, so Snap never swallows a
+/// double-click between two grid lines whose nearest already has a point.
+pub(crate) fn free_x(points: &[Point], snapped: f32, x: f32) -> f32 {
+    if points.iter().any(|p| (p.x - snapped).abs() < APART) { x } else { snapped }
+}
+
+/// ⌥-drag on a segment (Ableton's way): the pointer `up` (heights; down below 0) bulges the line that way,
+/// a Line or Smooth segment becoming a Bend. Hold and flat segments don't bend.
+pub(crate) fn bend_by(a: &mut Point, b: &Point, up: f32) {
+    let dy = b.y - a.y;
+    if a.after == Segment::Hold || dy.abs() <= 0.02 {
+        return;
+    }
+    if a.after != Segment::Bend {
+        (a.after, a.bend) = (Segment::Bend, 0.0);
+    }
+    // a bend above 0 starts slow, which sags a rising line and lifts a falling one; a full height is the whole range
+    a.bend = (a.bend - up * 2.0 * dy.signum()).clamp(-1.0, 1.0);
+}
 
 /// One grid step in cycles: a beat's share on the beat, a sixteenth of a cycle in hertz.
 fn grid_step(curve: &Curve, lfo: &Lfo, beats: f32) -> f32 {
@@ -83,11 +105,11 @@ pub(crate) fn height_at(points: &[Point], x: f32) -> f32 {
     engine::lfo::segment(a, b, t)
 }
 
-/// Adds a point on the curve at `x` (the shape unchanged), its segment the one it splits. None past 16
-/// points (refused, said in orange) or outside the ends.
+/// Adds a point on the curve at `x` (the shape unchanged), its segment the one it splits. None past
+/// `MOST_POINTS` (refused, said in orange) or outside the ends.
 pub(crate) fn add_at(points: &mut Vec<Point>, x: f32, ctx: &egui::Context) -> Option<usize> {
     if points.len() >= MOST_POINTS {
-        ask(ctx, Ask::Refuse(REFUSED.into()));
+        refuse_more(ctx);
         return None;
     }
     let i = points.iter().position(|p| p.x > x)?;
@@ -159,7 +181,7 @@ fn shape_of(p: &Point) -> Fill {
     }
 }
 
-/// Fills segment `i` (from point i to i + 1); Peak adds a point at its top, so it is refused at 16 points.
+/// Fills segment `i` (from point i to i + 1); Peak adds a point at its top, so it is refused at `MOST_POINTS`.
 /// Exp and Log keep a bend already their way; Smooth starts as an S with both ends flat.
 /// Returns the point to pick after.
 pub(crate) fn fill(points: &mut Vec<Point>, i: usize, fill: Fill, ctx: &egui::Context) -> usize {
@@ -178,7 +200,7 @@ pub(crate) fn fill(points: &mut Vec<Point>, i: usize, fill: Fill, ctx: &egui::Co
         }
         Fill::Peak => {
             if points.len() >= MOST_POINTS {
-                ask(ctx, Ask::Refuse(REFUSED.into()));
+                refuse_more(ctx);
                 return i;
             }
             let x = (points[i].x + points[i + 1].x) / 2.0;
@@ -234,18 +256,38 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signa
     }
     // the background: a double-click adds a point; Pencil draws a point a grid step
     let background = ui.interact(plot, Id::unique("curve plot"), egui::Sense::click_and_drag()).hint(ui, "lfo-curve");
-    let fine = ui.input(|input| input.modifiers.shift);
+    let (fine, alt) = ui.input(|input| (input.modifiers.shift, input.modifiers.alt));
     if background.double_clicked()
         && !curve.pencil
         && let Some(pos) = background.interact_pointer_pos()
     {
-        let (x, _) = at(pos);
-        if let Some(i) = add_at(&mut lfo.points, snap_x(curve, step, x, fine), &ctx) {
+        let (x, y) = at(pos);
+        let x = free_x(&lfo.points, snap_x(curve, step, x, fine), x);
+        if let Some(i) = add_at(&mut lfo.points, x, &ctx) {
+            lfo.points[i].y = snap_y(curve, y, fine).clamp(0.0, 1.0);
             curve.picked = Some(i);
         }
     }
     if background.clicked() && !curve.pencil {
         curve.picked = None;
+    }
+    // ⌥-drag anywhere over a segment bends it
+    if alt
+        && !curve.pencil
+        && background.drag_started()
+        && let Some(pos) = background.interact_pointer_pos()
+    {
+        let (x, _) = at(pos);
+        let i = lfo.points.iter().position(|p| p.x > x).unwrap_or(lfo.points.len() - 1).max(1) - 1;
+        curve.drag = Some(Drag::Bend(i));
+        curve.picked = Some(i);
+    }
+    if let Some(Drag::Bend(i)) = curve.drag
+        && background.dragged()
+        && i + 1 < lfo.points.len()
+    {
+        let b = lfo.points[i + 1];
+        bend_by(&mut lfo.points[i], &b, -background.drag_delta().y / inner.height());
     }
     if curve.pencil && (background.drag_started() || background.clicked()) {
         curve.drag = Some(Drag::Pencil);
@@ -338,7 +380,6 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, lfo: &mut Lfo, m: &Modulation, signa
         }
     }
     // the points, on top: dragged within their neighbours, ⌥-click toggles Smooth
-    let alt = ui.input(|input| input.modifiers.alt);
     for i in 0..lfo.points.len() {
         let p = lfo.points[i];
         let centre = Pos2::new(px(p.x), py(p.y));

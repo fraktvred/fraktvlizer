@@ -44,7 +44,12 @@ pub const TEXTS: &[Text] = &[
     ("lfo-copy", "Copy LFO", "Copies this LFO, to paste on another value.", &[]),
     ("lfo-paste", "Paste", "Puts the copied LFO on this value.", &[]),
     // the curve editor
-    ("lfo-curve", "Curve", "Shows one cycle of your wave.", &[("Double-click", "Add a point"), ("⇧ drag", "Off the grid")]),
+    (
+        "lfo-curve",
+        "Curve",
+        "Shows one cycle of your wave.",
+        &[("Double-click", "Add a point"), ("⌥ drag", "Bend a line"), ("⇧ drag", "Off the grid")],
+    ),
     ("lfo-point", "Point", "Drag it to change the wave.", &[("⌥-click", "Smooth or corner"), ("⌫", "Delete"), ("Arrows", "Nudge")]),
     ("lfo-bend", "Bend", "Drag up or down to bend the line between two points.", &[]),
     ("lfo-slope", "Slope handle", "Tilts the curve through a smooth point.", &[]),

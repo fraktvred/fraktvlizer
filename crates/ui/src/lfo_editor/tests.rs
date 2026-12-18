@@ -1,6 +1,6 @@
 //! The curve editor's edits, and the editor drawn for a look (`render_the_lfo_editor`, ignored).
 
-use super::curve::{Fill, add_at, fill, flip, move_point, reverse, smooth_all};
+use super::curve::{Fill, add_at, bend_by, fill, flip, free_x, move_point, reverse, smooth_all};
 use super::*;
 use engine::lfo::{MOST_POINTS, Point, Segment};
 
@@ -9,19 +9,44 @@ fn line() -> Vec<Point> {
 }
 
 #[test]
-fn a_point_added_keeps_the_shape_and_the_seventeenth_is_refused() {
+fn a_point_added_keeps_the_shape_and_one_past_the_most_is_refused() {
     let ctx = egui::Context::default();
     let mut points = line();
     let i = add_at(&mut points, 0.25, &ctx).unwrap();
     assert_eq!(i, 1);
     assert!((points[1].y - 0.25).abs() < 1e-5);
-    for k in 6..19 {
-        add_at(&mut points, k as f32 / 20.0, &ctx).unwrap();
+    let mut k = 0;
+    while points.len() < MOST_POINTS {
+        add_at(&mut points, 0.3 + k as f32 * 0.01, &ctx).unwrap();
+        k += 1;
     }
-    assert_eq!(points.len(), MOST_POINTS);
     assert!(add_at(&mut points, 0.1, &ctx).is_none());
     let asks = take_asks(&ctx);
-    assert!(matches!(asks.as_slice(), [Ask::Refuse(words)] if words.starts_with("16 points at most")));
+    assert!(matches!(asks.as_slice(), [Ask::Refuse(words)] if words.starts_with(&format!("{MOST_POINTS} points at most"))));
+}
+
+#[test]
+fn snap_gives_way_to_a_point_already_on_the_grid_line() {
+    let points = line();
+    assert_eq!(free_x(&points, 0.5, 0.47), 0.5);
+    assert_eq!(free_x(&points, 0.0, 0.03), 0.03);
+}
+
+#[test]
+fn an_option_drag_bends_a_line_the_way_the_pointer_goes() {
+    let rising = Point { x: 1.0, y: 1.0, ..Point::default() };
+    let mut a = Point::default();
+    bend_by(&mut a, &rising, 0.2);
+    // up on a rising line: it starts fast, so its middle lies above the straight line
+    assert_eq!(a.after, Segment::Bend);
+    assert!(engine::lfo::segment(&a, &rising, 0.5) > 0.5);
+    let falling = Point { x: 1.0, y: 0.0, ..Point::default() };
+    let mut a = Point { y: 1.0, ..Point::default() };
+    bend_by(&mut a, &falling, 0.2);
+    assert!(engine::lfo::segment(&a, &falling, 0.5) > 0.5);
+    let mut held = Point { after: Segment::Hold, ..Point::default() };
+    bend_by(&mut held, &rising, 0.2);
+    assert_eq!(held.after, Segment::Hold);
 }
 
 #[test]

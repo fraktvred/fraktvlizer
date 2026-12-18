@@ -226,7 +226,7 @@ fn points_from_a_wave_keep_its_look() {
         }
     }
     let mut drift = lfo(Wave::Drift).points_from(0.5);
-    assert_eq!(drift.len(), MOST_POINTS);
+    assert_eq!(drift.len(), DRIFT_POINTS);
     let before = drift.clone();
     mend_points(&mut drift, true);
     assert_eq!(drift, before);
@@ -246,7 +246,7 @@ fn mend_is_idempotent_and_leaves_no_nan() {
         rate: Rate::Hz(f32::NAN),
         bipolar: true,
         start: Start::Gate(9),
-        points: (0..30).map(|i| p((29 - i) as f32 / 40.0 + 0.1, f32::NAN)).collect(),
+        points: (0..80).map(|i| p((79 - i) as f32 / 100.0 + 0.1, f32::NAN)).collect(),
         preset: Some("Kick pump".into()),
     };
     wild.mend();
@@ -272,7 +272,7 @@ fn mend_is_idempotent_and_leaves_no_nan() {
     assert!(sine.points.is_empty());
 }
 
-/// What one value moved by the dearest LFO (Smooth, Steps, Draw at 16 points) costs a frame, against the
+/// What one value moved by the dearest LFO (Smooth, Steps, Draw at Drift's 16 points) costs a frame, against the
 /// plain old shape: `cargo test -p engine --lib time_an_lfo -- --ignored --nocapture`.
 #[test]
 #[ignore]

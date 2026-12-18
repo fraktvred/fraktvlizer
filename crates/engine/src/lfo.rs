@@ -15,7 +15,9 @@ mod tests;
 pub use presets::{FOLDERS, Preset, YOURS, built_in};
 
 /// Most points a drawn wave holds: a fixed size keeps it plain data in the show.
-pub const MOST_POINTS: usize = 16;
+pub const MOST_POINTS: usize = 64;
+/// Drift laid down as points for the editor: its own count, so a higher `MOST_POINTS` never changes it.
+const DRIFT_POINTS: usize = 16;
 /// Most levels Steps rounds to.
 pub const MOST_STEPS: u32 = 16;
 /// The range of a rate in hertz: 50 s a cycle to 8 a second.
@@ -371,9 +373,9 @@ impl Lfo {
                 held.push(point(1.0, held[0].y, Segment::Line));
                 held
             }
-            Wave::Drift => (0..MOST_POINTS)
+            Wave::Drift => (0..DRIFT_POINTS)
                 .map(|i| {
-                    let x = i as f32 / (MOST_POINTS - 1) as f32;
+                    let x = i as f32 / (DRIFT_POINTS - 1) as f32;
                     point(x, self.in_cycle(0.0, x.min(0.9999), salt), Segment::Line)
                 })
                 .collect(),
