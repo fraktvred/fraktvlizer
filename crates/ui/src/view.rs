@@ -415,7 +415,12 @@ impl App {
         let (due, waiting): (Vec<_>, Vec<_>) = self.queued.drain(..).partition(|(at, _)| *at <= beat);
         self.queued = waiting;
         for (at, fire) in due {
+            // Classic's column leaves the layers with an Autopilot of their own playing what they play
+            let kept = self.autopilot_keeps(at, fire, show);
             fire.apply(show);
+            for (layer, playing) in kept {
+                show.layers[layer].playing = playing;
+            }
             self.autopilot_fired(at, fire);
         }
     }

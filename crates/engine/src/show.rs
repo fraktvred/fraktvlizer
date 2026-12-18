@@ -7,11 +7,13 @@ use std::sync::{Arc, Mutex};
 use crate::transition::{Crossfader, Fade, Side, Transition};
 
 mod modulation;
+mod own_autopilot;
 #[cfg(test)]
 mod tests;
 mod welcome;
 
 pub use modulation::*;
+pub use own_autopilot::*;
 
 /// The one copy of the show, as an immutable snapshot: the UI edits a copy and puts a new snapshot
 /// in when its frame changed something, the render thread takes the pointer once per frame (no
@@ -197,6 +199,12 @@ pub struct Group {
     /// Its layers hidden in the deck to save room.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub folded: bool,
+    /// Steps its layers to another column together after a length (`OwnAutopilot`); a layer with one of
+    /// its own, or playing a clip with one, goes its own way. Out of the Agent's schema, which is full:
+    /// the UI keeps it across an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub autopilot: Option<OwnAutopilot>,
 }
 
 impl Group {
@@ -210,6 +218,7 @@ impl Group {
             bypass: false,
             solo: false,
             folded: false,
+            autopilot: None,
         }
     }
 }
@@ -524,6 +533,11 @@ pub struct Layer {
     /// When the clip it plays started, for a video's transport. Not saved.
     #[serde(skip)]
     pub clock: Option<crate::Clock>,
+    /// Plays another of its clips after a length (`OwnAutopilot`), unless the clip playing has one of its
+    /// own. Out of the Agent's schema, as the group's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub autopilot: Option<OwnAutopilot>,
 }
 
 /// A clip held from a deck no longer shown, with that deck's index, so deleting the deck stops it,
@@ -559,6 +573,7 @@ impl Layer {
             side: None,
             fade: None,
             clock: None,
+            autopilot: None,
         }
     }
 
@@ -636,6 +651,11 @@ pub struct Clip {
     /// The 3D source (`Show::objects`, by its id) the clip plays instead of a generator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<u32>,
+    /// While it plays, its layer plays another clip after a length (`OwnAutopilot`), in place of the
+    /// layer's. Out of the Agent's schema, as the layer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub autopilot: Option<OwnAutopilot>,
 }
 
 impl Clip {
@@ -697,6 +717,7 @@ impl Clip {
             device: None,
             colours: Vec::new(),
             object: None,
+            autopilot: None,
         }
     }
 

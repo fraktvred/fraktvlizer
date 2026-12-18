@@ -15,12 +15,14 @@ mod bar;
 mod classic;
 mod jam;
 mod judge;
+mod own;
 #[cfg(test)]
 mod tests;
 
 pub use bar::{BAR, length_row};
 pub use classic::{Energies, playing_column};
 pub use judge::Night;
+pub use own::own_rows;
 
 /// A read of Autopilot's last night from Jam's log, set by its thread when done (None: no night).
 type NightRead = std::sync::Arc<std::sync::OnceLock<Option<Night>>>;
@@ -278,6 +280,8 @@ pub struct Autopilot {
     mode: Option<(bool, usize)>,
     /// An auto change reached the show this frame: the undo history takes it as its new start.
     pub landed: bool,
+    /// The own Autopilots' counts, a layer's or group's each (`own.rs`).
+    own: Vec<own::Timer>,
     /// Said once that Jam can't play the layer's clip.
     said_cannot: bool,
     hands: Option<Hands>,
@@ -480,6 +484,8 @@ impl App {
             }
             self.autopilot.prefs_seen = Some(self.prefs.autopilot.clone());
         }
+        // clips', layers' and groups' own run whether the mode's Autopilot is on or not
+        self.autopilot_own(show, beat);
         if !self.autopilot_on() {
             // the other mode's plan, left queued as the user switched over, must not land in this one
             if self.autopilot.plan.is_some() {
@@ -527,6 +533,20 @@ impl App {
 
     /// Turn Autopilot on or off in the mode shown; it starts counting from the bar it is turned on in.
     pub(crate) fn autopilot_toggle(&mut self, show: &mut Show) {
+        self.autopilot_switch(self.jam.on, show);
+    }
+
+    /// Turn Jam's Autopilot (`jam`) or Classic's on or off. The mode not shown only keeps the switch: it
+    /// plays from the frame its mode is shown, counting from there.
+    pub(crate) fn autopilot_switch(&mut self, jam: bool, show: &mut Show) {
+        let name = if jam { "Jam autopilot" } else { "Autopilot" };
+        if jam != self.jam.on {
+            let on = &mut self.autopilot.on[jam as usize];
+            *on = !*on;
+            let shown = if jam { "Jam" } else { "Classic" };
+            let said = if *on { format!("{name} on: it plays when {shown} is shown") } else { format!("{name} off") };
+            return self.say(Ok(said));
+        }
         let beat = self.beat_now();
         self.autopilot_unplan(show);
         let mode = self.jam.on as usize;
@@ -537,7 +557,15 @@ impl App {
         let on = ap.on[mode];
         self.jam_log(crate::jam::log::Event::Autopilot { on });
         let mode = if self.jam.on { "picks a tile" } else { "fires a column" };
-        self.say(Ok(if on { format!("Autopilot on: it {mode} every {}", self.autopilot_every_words()) } else { "Autopilot off".into() }));
+        self.say(Ok(if on { format!("{name} on: it {mode} every {}", self.autopilot_every_words()) } else { format!("{name} off") }));
+    }
+
+    /// The Autopilot button of Jam (`jam`) or Classic, lit while that one is on; the mode shown's carries ⇧A.
+    pub(crate) fn autopilot_button(&self, ui: &mut eframe::egui::Ui, jam: bool) -> eframe::egui::Response {
+        let (label, hint) = if jam { ("Jam autopilot", "autopilot-jam") } else { ("Autopilot", "autopilot") };
+        let button = crate::widgets::Button::new(label).toggle(self.autopilot.on[jam as usize]);
+        let button = if jam == self.jam.on { button.key("⇧A") } else { button };
+        crate::info::Hint::hint(button.show(ui), ui, hint)
     }
 
     /// A mapped input or key on an Autopilot control: Every takes `value` (0..1 over `FADER`, in bars),

@@ -535,6 +535,94 @@ fn jams_autopilot_leaves_classic_alone_when_the_user_looks_at_the_deck() {
     assert!(harness.state().autopilot_on(), "Jam's stays on");
 }
 
+/// The first layer with two or more clips, and its filled columns.
+fn layer_with_clips(harness: &Harness<App>) -> (usize, Vec<usize>) {
+    let show = show(harness);
+    (0..show.layers.len())
+        .map(|layer| (layer, (0..show.layers[layer].clips.len()).filter(|c| show.layers[layer].clips[*c].is_some()).collect::<Vec<_>>()))
+        .find(|(_, filled)| filled.len() >= 2)
+        .expect("a layer with two clips")
+}
+
+/// A layer's own Autopilot plays its next clip after its length, Classic's Autopilot off; its playing
+/// clip's own goes before it (user, 2026-12-18, Resolume's way).
+#[test]
+fn a_layers_own_autopilot_steps_its_clips_and_a_clips_own_goes_first() {
+    let mut harness = classic_app();
+    harness.state_mut().autopilot.on = [false, false];
+    let (layer, filled) = layer_with_clips(&harness);
+    edit_show(&mut harness, |show| {
+        show.layers[layer].playing = Some(filled[0]);
+        show.layers[layer].autopilot = Some(engine::OwnAutopilot { next: engine::AutoNext::Next, every: 2, seconds: false });
+    });
+    // counted from beat 0, where the edit's frames first saw the clip playing
+    at_beat(&mut harness, 7.9);
+    assert_eq!(show(&harness).layers[layer].playing, Some(filled[0]), "not before its 2 bars");
+    at_beat(&mut harness, 8.0);
+    assert_eq!(show(&harness).layers[layer].playing, Some(filled[1]), "the next clip after 2 bars");
+    // the clip now playing says 6 bars of its own
+    edit_show(&mut harness, |show| {
+        show.layers[layer].clips[filled[1]].as_mut().unwrap().autopilot =
+            Some(engine::OwnAutopilot { next: engine::AutoNext::Previous, every: 6, seconds: false });
+    });
+    at_beat(&mut harness, 17.0);
+    assert_eq!(show(&harness).layers[layer].playing, Some(filled[1]), "its own 6 bars, not the layer's 2");
+    at_beat(&mut harness, 32.0);
+    assert_eq!(show(&harness).layers[layer].playing, Some(filled[0]), "Previous after 6 bars");
+}
+
+/// Classic's column leaves a layer with its own Autopilot alone; a group's steps its layers together.
+#[test]
+fn classics_column_leaves_an_own_autopilot_alone_and_a_group_steps_its_layers_together() {
+    let mut harness = classic_app();
+    let (layer, filled) = layer_with_clips(&harness);
+    edit_show(&mut harness, |show| {
+        show.layers[layer].playing = Some(filled[0]);
+        show.layers[layer].autopilot = Some(engine::OwnAutopilot { next: engine::AutoNext::Next, every: 128, seconds: false });
+    });
+    at_beat(&mut harness, 56.0);
+    let column = planned_column(&harness).expect("Classic plans");
+    at_beat(&mut harness, 64.0);
+    let after = show(&harness);
+    assert_eq!(after.layers[layer].playing, Some(filled[0]), "its own way");
+    assert!(after.layers.iter().enumerate().any(|(at, l)| at != layer && l.playing == Some(column)), "the rest fired column {column}");
+
+    let mut harness = classic_app();
+    harness.state_mut().autopilot.on = [false, false];
+    edit_show(&mut harness, |show| {
+        show.groups.push(engine::Group::new("Group"));
+        show.groups[0].autopilot = Some(engine::OwnAutopilot { next: engine::AutoNext::Next, every: 1, seconds: false });
+        for layer in &mut show.layers {
+            layer.group = Some(0);
+            layer.playing = layer.clips.iter().position(Option::is_some);
+        }
+    });
+    at_beat(&mut harness, 1.0);
+    let before = show(&harness);
+    let from = before.layers.iter().find_map(|layer| layer.playing).unwrap();
+    at_beat(&mut harness, 5.0);
+    let after = show(&harness);
+    let to = after.layers.iter().find_map(|layer| layer.playing.filter(|c| *c != from)).expect("the group stepped");
+    for (was, now) in before.layers.iter().zip(&after.layers) {
+        let has = was.clips.get(to).is_some_and(|clip| clip.as_ref().is_some_and(|clip| clip.object.is_none()));
+        assert_eq!(now.playing, if has { Some(to) } else { was.playing }, "{}: together, an empty slot keeps its clip", was.name);
+    }
+}
+
+/// Each mode's button is its own switch (user, 2026-12-18): Jam's turned on from Classic waits for Jam.
+#[test]
+fn jams_autopilot_switched_on_from_classic_leaves_classics_alone() {
+    let mut harness = classic_app();
+    harness.state_mut().autopilot.on = [false, false];
+    let mut now = show(&harness);
+    harness.state_mut().autopilot_switch(true, &mut now);
+    let state = harness.state();
+    assert_eq!(state.autopilot.on, [false, true]);
+    assert!(!state.autopilot_on(), "Classic is shown, and its own is still off");
+    at_beat(&mut harness, 64.0);
+    assert_eq!(planned_column(&harness), None, "nothing fires in Classic");
+}
+
 #[test]
 fn a_hand_fired_column_restarts_the_phrase() {
     let mut harness = classic_app();

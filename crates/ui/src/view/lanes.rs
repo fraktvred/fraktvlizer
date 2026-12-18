@@ -54,18 +54,25 @@ impl App {
                 // a ROW 1 px off the 24 px strip's edges, as every toolbar (`toolbar::Toolbar`)
                 egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(4.0, 1.0))).layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
+            // each mode's Autopilot beside it, its own button (user, 2026-12-18: one button showing the mode
+            // shown's state hid a Jam Autopilot still on); ⇧A and the mapping act on the mode shown, so only its
+            // button is a mapping spot (the Agent's schema has no room for a target per mode)
+            let jam_auto = self.autopilot_button(&mut toggle, true);
             let picked = segmented_sized(&mut toggle, &options, usize::from(self.jam.on), None, ROW);
-            let switch = toggle.min_rect();
+            // laid right to left: the segments run from the strip's new left edge up to the Jam button
+            let switch = Rect::from_x_y_ranges(toggle.min_rect().left()..=jam_auto.rect.left() - 1.0, jam_auto.rect.y_range());
             if !self.map_spot(ui, switch, Target::Jam(crate::controls::JamControl::Toggle), show)
                 && picked.is_some_and(|picked| (picked == 1) != self.jam.on)
             {
                 self.jam_control(crate::controls::JamControl::Toggle, 1.0, show);
             }
-            // Autopilot beside the mode it plays
-            let autopilot = Button::new("Autopilot").key("⇧A").toggle(self.autopilot_on()).show(&mut toggle).hint(ui, "autopilot");
-            if !self.map_spot(ui, autopilot.rect, Target::Autopilot(crate::controls::AutopilotControl::Toggle), show) && autopilot.clicked()
-            {
-                self.autopilot_toggle(show);
+            let classic_auto = self.autopilot_button(&mut toggle, false);
+            let shown = if self.jam.on { &jam_auto } else { &classic_auto };
+            let mapped = self.map_spot(ui, shown.rect, Target::Autopilot(crate::controls::AutopilotControl::Toggle), show);
+            for (jam, button) in [(true, &jam_auto), (false, &classic_auto)] {
+                if !(mapped && jam == self.jam.on) && button.clicked() {
+                    self.autopilot_switch(jam, show);
+                }
             }
             let left = toggle.min_rect().left();
             info::over(ui, toggle.min_rect(), || info::text("jam"));

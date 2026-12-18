@@ -706,6 +706,7 @@ impl App {
                 }
             }
             crate::transitions::clip_row(ui, &mut clip.transition, layer.transition, width);
+            crate::autopilot::own_rows(ui, &mut clip.autopilot, "Layer's", width);
             chain(
                 ui,
                 "Clip effects",
@@ -735,6 +736,7 @@ impl App {
         if let Some(edit) = crate::transitions::layer_block(ui, &layer.transition, layer.side, width, mixed) {
             edit.apply(&mut layer.transition, &mut layer.side);
         }
+        crate::autopilot::own_rows(ui, &mut layer.autopilot, "Off", width);
         chain(
             ui,
             "Layer effects",

@@ -74,6 +74,38 @@ fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
     assert_eq!(clip.params[1].modulation.as_ref().unwrap().lfo, None);
 }
 
+/// Own Autopilots are not in the Agent's schema either: an answer keeps a layer's, a group's and a clip's.
+#[test]
+fn an_answer_with_a_show_keeps_the_own_autopilots_it_cannot_see() {
+    let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
+    show.groups.push(engine::Group::new("Group"));
+    let own = engine::OwnAutopilot { next: engine::AutoNext::Random, every: 25, seconds: false };
+    let column = show.layers[0].clips.iter().position(Option::is_some).unwrap();
+    show.layers[0].autopilot = Some(own);
+    show.layers[0].clips[column].as_mut().unwrap().autopilot = Some(own);
+    show.groups[0].autopilot = Some(own);
+    let mut answer = serde_json::to_value(&show).unwrap();
+    // the answer as the schema lets the Agent write it: no own Autopilots anywhere
+    let reply = format!("{{\"show\": {}}}", {
+        fn strip(value: &mut serde_json::Value) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    map.remove("autopilot");
+                    map.values_mut().for_each(strip);
+                }
+                serde_json::Value::Array(list) => list.iter_mut().for_each(strip),
+                _ => {}
+            }
+        }
+        strip(&mut answer);
+        answer
+    });
+    apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
+    assert_eq!(show.layers[0].autopilot, Some(own));
+    assert_eq!(show.layers[0].clips[column].as_ref().unwrap().autopilot, Some(own));
+    assert_eq!(show.groups[0].autopilot, Some(own));
+}
+
 /// A layer the Agent puts in below shifts every later layer's place: a wave stays with its own layer, and the
 /// new layer's Sine LFO in the same place does not take it.
 #[test]

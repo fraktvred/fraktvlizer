@@ -111,7 +111,10 @@ impl App {
                 let tempo = engine::lock(&self.tempo);
                 (tempo.bpm, tempo.beat(now), tempo.auto)
             };
-            let autopilot = self.autopilot_on().then(|| format!("Autopilot {}", self.autopilot_readout(beat as f64)));
+            let name = if self.jam.on { "Jam autopilot" } else { "Autopilot" };
+            let autopilot = self.autopilot_on().then(|| format!("{name} {}", self.autopilot_readout(beat as f64)));
+            let owning = self.own_autopilots(show).len();
+            let own = (owning > 0).then(|| format!("Own autopilot {owning}"));
             let recording = self.recording_now().map(|(time, _)| format!("REC {time}"));
             let editing = {
                 let editing = engine::lock(&self.out.editing);
@@ -120,6 +123,7 @@ impl App {
             let lights_chips = self.lights_chips();
             let chips: Vec<Option<&str>> = [
                 autopilot.as_deref(),
+                own.as_deref(),
                 setup.test_pattern.then_some("TEST PATTERN"),
                 setup.identify.then_some("IDENTIFY"),
                 recording.as_deref(),
@@ -205,6 +209,28 @@ impl App {
                 }
                 // the count moves with the beat, which nothing else redraws for
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            // layers and groups stepping by their own Autopilot, in sight whichever mode's is on (user,
+            // 2026-12-18: what changed by itself was easy to lose track of); a pick shows it in the inspector
+            if let Some(said) = &own {
+                let chip = Button::new(said).on(true).show(ui).hint(ui, "own-autopilot-chip");
+                let mut go = None;
+                egui::Popup::menu(&chip).width(menu::WIDTH).show(|ui| {
+                    for (name, at, group) in self.own_autopilots(show) {
+                        if menu::choice(ui, &name, if group { "group" } else { "layer" }, false) {
+                            go = Some((at, group));
+                        }
+                    }
+                });
+                if let Some((at, group)) = go {
+                    self.workspace = Workspace::Perform;
+                    if group {
+                        self.inspect = crate::view::Inspect::Group(at);
+                    } else {
+                        (self.selected, self.inspect) = (at, crate::view::Inspect::Layer);
+                        self.also_selected.clear();
+                    }
+                }
             }
             // what the audience sees is not the show: always in sight, a click turns it off
             if setup.test_pattern && Button::new("TEST PATTERN").chip().show(ui).hint(ui, "chip").clicked() {

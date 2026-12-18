@@ -304,6 +304,31 @@ pub(super) fn keep_lfos(new: &mut Show, old: &Show) {
     }
 }
 
+/// Clips', layers' and groups' own Autopilots are out of the schema (`engine::OwnAutopilot`), so an answer
+/// never carries them: each comes back where its layer, group and column still are, a clip's while that
+/// slot still plays the same source.
+pub(super) fn keep_own_autopilots(new: &mut Show, old: &Show) {
+    let columns: Vec<Option<usize>> = new.column_ids.iter().map(|id| old.column_ids.iter().position(|was| was == id)).collect();
+    let (layers, groups) = (new.match_layers(old), new.match_groups(old));
+    for (layer, was) in new.layers.iter_mut().zip(layers) {
+        let Some(was) = was.and_then(|at| old.layers.get(at)) else { continue };
+        layer.autopilot = layer.autopilot.or(was.autopilot);
+        for (column, clip) in layer.clips.iter_mut().enumerate() {
+            let old_clip = columns.get(column).copied().flatten().and_then(|at| was.clips.get(at)?.as_ref());
+            if let (Some(clip), Some(old_clip)) = (clip, old_clip)
+                && clip.generator == old_clip.generator
+            {
+                clip.autopilot = clip.autopilot.or(old_clip.autopilot);
+            }
+        }
+    }
+    for (group, was) in new.groups.iter_mut().zip(groups) {
+        if let Some(was) = was.and_then(|at| old.groups.get(at)) {
+            group.autopilot = group.autopilot.or(was.autopilot);
+        }
+    }
+}
+
 /// Put a reply into the app. Returns the line for the chat: what the agent said, then anything
 /// that could not be applied, so the agent reads it with the next request and can put it right.
 pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Vec<Mapping>, tempo: &mut Tempo) -> String {
@@ -329,6 +354,7 @@ pub fn apply(reply: Reply, show: &mut Show, setup: &mut Setup, mappings: &mut Ve
                 }
             }
             keep_lfos(&mut new, show);
+            keep_own_autopilots(&mut new, show);
             *show = new;
         }
     }

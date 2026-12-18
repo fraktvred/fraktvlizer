@@ -498,7 +498,7 @@ fn set_every_live_field(show: &mut Show) {
     } = &mut show.master;
     (*blackout, *strobe, *strobe_auto, *freeze) = (true, true, true, true);
     for group in &mut show.groups {
-        let Group { id: _, name: _, blend: _, opacity: _, effects: _, bypass: _, folded: _, solo } = group;
+        let Group { id: _, name: _, blend: _, opacity: _, effects: _, bypass: _, folded: _, autopilot: _, solo } = group;
         *solo = true;
     }
     for layer in &mut show.layers {
@@ -513,6 +513,7 @@ fn set_every_live_field(show: &mut Show) {
             group: _,
             transition: _,
             side: _,
+            autopilot: _,
             playing,
             solo,
             held,

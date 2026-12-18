@@ -129,8 +129,27 @@ pub const TEXTS: &[Text] = &[
     (
         "autopilot",
         "Autopilot",
-        "Plays the set on the phrase: *Classic* fires the next column, *Jam* picks a tile. On per mode; playing by hand restarts its count.",
-        &[("⇧A", "On / off"), ("N", "Next now"), ("H", "Hold")],
+        "Fires the next column on the phrase while Classic is shown. Layers, groups and clips with an Autopilot of their own play on by it.",
+        &[("⇧A", "On / off in the mode shown"), ("N", "Next now"), ("H", "Hold")],
+    ),
+    (
+        "own-autopilot",
+        "Autopilot",
+        "Plays another clip of the layer after a length, whatever Classic's or Jam's Autopilot does. A clip's goes before its layer's.",
+        &[],
+    ),
+    ("own-after", "After", "How long each clip plays before the next, in bars or seconds, from when it started.", &[]),
+    (
+        "own-autopilot-chip",
+        "Own autopilot",
+        "Layers and groups that play on by an Autopilot of their own. Pick one to show it in the inspector.",
+        &[("Click", "List them")],
+    ),
+    (
+        "autopilot-jam",
+        "Jam autopilot",
+        "Picks a Jam tile on the phrase while Jam is shown. Classic's Autopilot is a switch of its own.",
+        &[("⇧A", "On / off in the mode shown"), ("N", "Next now"), ("H", "Hold")],
     ),
     ("autoevery", "Every", "How long a phrase lasts, in bars or seconds: Autopilot plans two bars before its end and lands there.", &[]),
     (
@@ -1442,6 +1461,7 @@ pub const CHANGES_OUTPUT: &[&str] = &[
     "jamback",
     "jamforward",
     "autopilot",
+    "autopilot-jam",
     "autonext",
     "out-testpattern",
     "out-identify",
