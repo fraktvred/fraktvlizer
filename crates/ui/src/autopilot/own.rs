@@ -192,16 +192,26 @@ impl App {
             .any(|index| !self.classic_leaves(show, index) && show.layers[index].clips.get(column).is_some_and(Option::is_some))
     }
 
-    /// The layers and groups with an Autopilot of their own, for the top bar's chip: (name, layer or group index, is a group).
-    pub(crate) fn own_autopilots(&self, show: &Show) -> Vec<(String, usize, bool)> {
+    /// The layers and groups with an Autopilot of their own, for the top bar's chip: (name, layer or group
+    /// index, is a group, held by Jam: the layer it plays, or a group with that layer among its members).
+    pub(crate) fn own_autopilots(&self, show: &Show) -> Vec<(String, usize, bool, bool)> {
+        let jams = self.jam_holds_layer(show);
         let layers = show
             .layers
             .iter()
             .enumerate()
             .filter(|(_, layer)| layer_own(layer).is_some())
-            .map(|(at, layer)| (layer.name.clone(), at, false));
-        let groups =
-            show.groups.iter().enumerate().filter(|(_, group)| group.autopilot.is_some()).map(|(at, group)| (group.name.clone(), at, true));
+            .map(|(at, layer)| (layer.name.clone(), at, false, jams == Some(at)));
+        let groups = show.groups.iter().enumerate().filter(|(_, group)| group.autopilot.is_some()).map(|(at, group)| {
+            let held = jams.and_then(|layer| show.layers.get(layer)).is_some_and(|layer| layer.group == Some(at));
+            (group.name.clone(), at, true, held)
+        });
         layers.chain(groups).collect()
+    }
+
+    /// What the group inspector says under group `index`'s own Autopilot rows while Jam holds one of its layers.
+    pub(crate) fn own_group_paused(&self, show: &Show, index: usize) -> Option<String> {
+        let layer = show.layers.get(self.jam_holds_layer(show)?).filter(|layer| layer.group == Some(index))?;
+        Some(format!("Jam plays on {}: it stays out of the group's steps.", layer.name))
     }
 }

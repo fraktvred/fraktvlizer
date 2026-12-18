@@ -475,12 +475,13 @@ impl App {
     pub fn group_inspector(&mut self, ui: &mut Ui, show: &mut Show, index: usize) {
         let signals = self.signals();
         let width = ui.available_width();
+        let paused = self.own_group_paused(show, index);
         let group = &mut show.groups[index];
         // no "Group" heading: the strip above names the group
         ui.add_space(6.0);
         crate::view::blend_picker(ui, "Blend", &mut group.blend, Vec2::new(width, ROW));
         param_percent(ui, "group-opacity", "Opacity", &mut group.opacity, 1.0, &signals, width, Default::default());
-        crate::autopilot::own_rows(ui, &mut group.autopilot, "Off", width, None);
+        crate::autopilot::own_rows(ui, &mut group.autopilot, "Off", width, paused.as_deref());
         let (mut spots, mut mapped) = (Vec::new(), None);
         // shortcut: group parameters are not mapping targets (group indices change as groups come and go); give groups ids if that is
         // wanted

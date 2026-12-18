@@ -234,8 +234,15 @@ impl App {
                 let chip = Button::new(said).on(true).show(ui).hint(ui, "own-autopilot-chip");
                 let (mut go, mut all_off) = (None, false);
                 egui::Popup::menu(&chip).width(menu::WIDTH).show(|ui| {
-                    for (name, at, group) in self.own_autopilots(show) {
-                        if menu::choice(ui, &name, if group { "group" } else { "layer" }, false) {
+                    for (name, at, group, held) in self.own_autopilots(show) {
+                        // Jam holds the layer (or one of the group's): it steps without it, or not at all
+                        let side = match (group, held) {
+                            (false, false) => "layer",
+                            (false, true) => "paused",
+                            (true, false) => "group",
+                            (true, true) => "group, part paused",
+                        };
+                        if menu::choice(ui, &name, side, false) {
                             go = Some((at, group));
                         }
                     }

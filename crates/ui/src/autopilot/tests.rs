@@ -246,6 +246,29 @@ fn the_end_of_a_drop_lands_a_new_look_two_bars_on() {
     assert_eq!(harness.state().autopilot.jam.plan.as_ref().unwrap().at, 16.0);
 }
 
+/// Both running, the end of a drop: Classic's column waits for Jam's bar, two bar lines on, so the
+/// two land together; Classic alone still fires on the next bar.
+#[test]
+fn the_end_of_a_drop_lands_the_column_and_the_look_together() {
+    for both in [true, false] {
+        let (mut harness, layer) = jam_app();
+        let other = (0..show(&harness).layers.len()).find(|at| *at != layer).expect("another layer");
+        let state = harness.state_mut();
+        (state.jam.on, state.selected, state.autopilot.on) = (false, other, [true, both]);
+        state.autopilot.sections.force(Section::Drop, false);
+        at_beat(&mut harness, 1.0);
+        harness.state_mut().autopilot.sections.force(Section::Breakdown, false);
+        at_beat(&mut harness, 9.0);
+        let column = harness.state().autopilot.classic.plan.as_ref().expect("Classic plans as the drop ends").at;
+        if both {
+            let tile = harness.state().autopilot.jam.plan.as_ref().expect("Jam plans as the drop ends").at;
+            assert_eq!((column, tile), (16.0, 16.0));
+        } else {
+            assert_eq!(column, 12.0, "alone, the next bar");
+        }
+    }
+}
+
 /// The drop caught again before the look for its end landed was a fill: nothing lands, the drop
 /// look plays on (2026-11-22: Drop, Breakdown and Drop looks within 4 s).
 #[test]
@@ -593,6 +616,31 @@ fn classic_never_plans_a_column_that_would_change_no_layer() {
     let column = planned_column(&harness).expect("a column the base layer has a clip in");
     assert!(show(&harness).layers[0].clips[column].is_some(), "{column}");
     assert_eq!(harness.state().own_paused(&show(&harness), 0), None);
+}
+
+/// The layer Jam holds, and a group holding it, say so: in the Own chip's list and the inspectors.
+#[test]
+fn own_autopilots_held_by_jam_say_so() {
+    let (mut harness, layer) = jam_app();
+    edit_show(&mut harness, |show| {
+        let mut group = engine::Group::new("Group");
+        group.autopilot = Some(engine::OwnAutopilot::default());
+        show.groups.push(group);
+        show.layers[layer].group = Some(0);
+        show.layers[layer].autopilot = Some(engine::OwnAutopilot::default());
+    });
+    let now = show(&harness);
+    let state = harness.state();
+    let held: Vec<bool> = state.own_autopilots(&now).iter().map(|own| own.3).collect();
+    assert_eq!(held, [true, true], "the layer, then its group");
+    assert!(state.own_paused(&now, layer).is_some());
+    assert!(state.own_group_paused(&now, 0).is_some_and(|said| said.contains(&now.layers[layer].name)));
+    // Jam shown no more and its Autopilot off: nothing holds them
+    let state = harness.state_mut();
+    (state.jam.on, state.autopilot.on) = (false, [false, false]);
+    let state = harness.state();
+    assert_eq!(state.own_autopilots(&now).iter().map(|own| own.3).collect::<Vec<_>>(), [false, false]);
+    assert_eq!(state.own_group_paused(&now, 0), None);
 }
 
 /// Any whole number of bars, or seconds at the tempo playing (user, 2026-12-18: 6, 24 or 25 bars, or by time).

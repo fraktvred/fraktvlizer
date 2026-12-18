@@ -270,7 +270,15 @@ impl App {
         let end = self.autopilot.classic.phrase_end(every);
         let ap = &self.autopilot.classic;
         if ap.plan.is_none() && !ap.stays && (ap.soon || ap.plans_now(beat, every)) {
-            let at = if ap.soon { (bar_line(beat) + bar()).min(end) } else { end };
+            // with Jam autopilot running too, out of a drop on Jam's bar (two bar lines on, settled), so
+            // the column and the look land together (user, 2026-12-18), worked out as Jam's run does
+            let jams = &self.autopilot.jam;
+            let soon = if self.autopilot.on[1] && !jams.hold && !jams.waiting {
+                jams.settled(bar_line(beat) + 2.0 * bar())
+            } else {
+                bar_line(beat) + bar()
+            };
+            let at = if ap.soon { soon.min(end) } else { end };
             self.autopilot_plan_column(show, at, false);
         }
     }
