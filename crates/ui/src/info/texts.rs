@@ -132,12 +132,7 @@ pub const TEXTS: &[Text] = &[
         "Plays the set on the phrase: *Classic* fires the next column, *Jam* picks a tile. On per mode; playing by hand restarts its count.",
         &[("⇧A", "On / off"), ("N", "Next now"), ("H", "Hold")],
     ),
-    (
-        "autoevery",
-        "Every",
-        "How many bars a phrase lasts: Autopilot plans two bars before its end and lands on its last bar line.",
-        &[("Click", "Choose")],
-    ),
+    ("autoevery", "Every", "How long a phrase lasts, in bars or seconds: Autopilot plans two bars before its end and lands there.", &[]),
     (
         "autocatch",
         "Catch drops",
@@ -1074,13 +1069,13 @@ pub const TEXTS: &[Text] = &[
     (
         "set-auto-every-jam",
         "Jam changes every",
-        "How many bars Autopilot lets a Jam pick play before it picks the next. The Autopilot bar's *Every* sets it too.",
+        "How long, in bars or seconds, Autopilot lets a Jam pick play before the next. The Autopilot bar's *Every* sets it too.",
         &[],
     ),
     (
         "set-auto-every-classic",
         "Classic changes every",
-        "How many bars Autopilot lets a column play in Classic before it fires the next. The Autopilot bar's *Every* sets it too.",
+        "How long, in bars or seconds, Autopilot lets a column play in Classic before the next. The Autopilot bar's *Every* sets it too.",
         &[],
     ),
     (

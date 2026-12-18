@@ -253,13 +253,11 @@ impl App {
             self.autopilot.forget_phrase();
             self.autopilot.soon = true;
         }
-        let every = self.autopilot_every();
+        let every = self.autopilot_phrase();
         let end = self.autopilot.phrase_end(every);
         // a plan still to land (a caught drop, Next now) keeps its phrase until it does
         if beat >= end && self.autopilot.plan.is_none() {
-            let ap = &mut self.autopilot;
-            ap.phrase_from += ((beat - ap.phrase_from) / (every as f64 * bar())).floor() * every as f64 * bar();
-            ap.forget_phrase();
+            self.autopilot.roll_phrase(beat, every);
         }
         // the plan stands while its column still has a clip, is not set to Skip, and its deck shows
         if let Some(Plan { what: Planned::Column(planned), at, caught, .. }) = &self.autopilot.plan {
@@ -272,7 +270,7 @@ impl App {
         }
         let end = self.autopilot.phrase_end(every);
         let ap = &self.autopilot;
-        if ap.plan.is_none() && !ap.stays && (ap.soon || ap.bar_of(beat) + 2 >= every) {
+        if ap.plan.is_none() && !ap.stays && (ap.soon || ap.plans_now(beat, every)) {
             let at = if ap.soon { (bar_line(beat) + bar()).min(end) } else { end };
             self.autopilot_plan_column(show, at, false);
         }

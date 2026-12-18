@@ -233,15 +233,13 @@ impl App {
             self.autopilot.forget_phrase();
             (self.autopilot.soon, self.autopilot.drop_ended) = (true, true);
         }
-        let every = self.autopilot_every();
+        let every = self.autopilot_phrase();
         let end = self.autopilot.phrase_end(every);
         // a plan still to land (a caught drop, Next now) keeps its phrase until it does
         if beat >= end && self.autopilot.plan.is_none() {
             // nothing landed on the line: the next phrase starts there
-            let ap = &mut self.autopilot;
-            ap.stayed += 1;
-            ap.phrase_from += ((beat - ap.phrase_from) / (every as f64 * bar())).floor() * every as f64 * bar();
-            ap.forget_phrase();
+            self.autopilot.stayed += 1;
+            self.autopilot.roll_phrase(beat, every);
         }
         let end = self.autopilot.phrase_end(every);
         // the plan stands only while its tile still shows its look (Heat, Colour, a lock, a Reroll …)
@@ -261,7 +259,7 @@ impl App {
         let soon = self.autopilot.soon || climbing;
         let ap = &self.autopilot;
         // a pick the user queued by hand goes first
-        let planning = ap.plan.is_none() && !ap.stays && (soon || ap.bar_of(beat) + 2 >= every) && self.jam.queued.is_none();
+        let planning = ap.plan.is_none() && !ap.stays && (soon || ap.plans_now(beat, every)) && self.jam.queued.is_none();
         if planning {
             let bars = if self.autopilot.drop_ended { 2.0 } else { 1.0 };
             let at = if soon { self.autopilot.settled(bar_line(beat) + bars * bar()).min(end) } else { end };

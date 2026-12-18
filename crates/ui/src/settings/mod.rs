@@ -44,8 +44,6 @@ const FOOTER_BUTTONS: f32 = 200.0;
 /// The "changed from default" legend's dot and the space after it.
 const DOT_ROOM: f32 = 10.0;
 const FIND: &str = "settings find";
-/// The Autopilot bar's Every choices (`autopilot/bar.rs` `EVERY_CHOICES`), named.
-const EVERY_BARS: [(u32, &str); 4] = [(4, "4 bars"), (8, "8 bars"), (16, "16 bars"), (32, "32 bars")];
 
 /// A page of the Settings window. Show and Playback belong to the show, the rest to this computer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -701,8 +699,12 @@ fn autopilot_settings(ui: &mut Ui, rows: &mut Rows, prefs: &mut crate::autopilot
     rows.row(ui, "Time from the music", "set-auto-time", |ui| pick(ui, &["Off", "On"], &mut prefs.time_from_music));
     rows.row(ui, "Catch drops", "set-auto-catch", |ui| pick(ui, &["Off", "On"], &mut prefs.catch_drops));
     rows.row(ui, "Strobe on drops", "set-auto-strobe", |ui| pick(ui, &["Off", "On"], &mut prefs.strobe_drops));
-    rows.row(ui, "Jam changes every", "set-auto-every-jam", |ui| choose(ui, &EVERY_BARS, &mut prefs.every_jam));
-    rows.row(ui, "Classic changes every", "set-auto-every-classic", |ui| choose(ui, &EVERY_BARS, &mut prefs.every_classic));
+    rows.row(ui, "Jam changes every", "set-auto-every-jam", |ui| {
+        crate::autopilot::length_row(ui, "Every", &mut prefs.every_jam, &mut prefs.seconds_jam, CONTROL_WIDTH);
+    });
+    rows.row(ui, "Classic changes every", "set-auto-every-classic", |ui| {
+        crate::autopilot::length_row(ui, "Every", &mut prefs.every_classic, &mut prefs.seconds_classic, CONTROL_WIDTH);
+    });
     let orders: Vec<(crate::autopilot::Order, &str)> = crate::autopilot::Order::ALL.iter().map(|order| (*order, order.name())).collect();
     rows.row(ui, "Order in Classic", "set-auto-order", |ui| choose(ui, &orders, &mut prefs.order));
 }

@@ -56,8 +56,12 @@ const DEFAULTS: &[(Category, &str, Reset)] = &[
     (Category::Autopilot, "set-auto-time", |to, from| to.autopilot.time_from_music = from.autopilot.time_from_music),
     (Category::Autopilot, "set-auto-catch", |to, from| to.autopilot.catch_drops = from.autopilot.catch_drops),
     (Category::Autopilot, "set-auto-strobe", |to, from| to.autopilot.strobe_drops = from.autopilot.strobe_drops),
-    (Category::Autopilot, "set-auto-every-jam", |to, from| to.autopilot.every_jam = from.autopilot.every_jam),
-    (Category::Autopilot, "set-auto-every-classic", |to, from| to.autopilot.every_classic = from.autopilot.every_classic),
+    (Category::Autopilot, "set-auto-every-jam", |to, from| {
+        (to.autopilot.every_jam, to.autopilot.seconds_jam) = (from.autopilot.every_jam, from.autopilot.seconds_jam)
+    }),
+    (Category::Autopilot, "set-auto-every-classic", |to, from| {
+        (to.autopilot.every_classic, to.autopilot.seconds_classic) = (from.autopilot.every_classic, from.autopilot.seconds_classic)
+    }),
     (Category::Autopilot, "set-auto-order", |to, from| to.autopilot.order = from.autopilot.order),
     // a quality is an index into its format's list, so the two go back together
     (Category::Capture, "set-cap-format", |to, from| (to.capture.format, to.capture.quality) = (from.capture.format, from.capture.quality)),

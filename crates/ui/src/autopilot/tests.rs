@@ -474,6 +474,30 @@ fn classic_plans_at_bar_15_of_16_and_fires_on_the_line_whatever_launch_says_and_
     assert_eq!((ap.phrase_from, ap.plan.is_none(), ap.fired.last().map(|(column, ..)| *column)), (64.0, true, Some(column)));
 }
 
+/// Any whole number of bars, or seconds at the tempo playing (user, 2026-12-18: 6, 24 or 25 bars, or by time).
+#[test]
+fn a_phrase_of_25_bars_or_of_seconds_lands_where_it_ends() {
+    let mut harness = classic_app();
+    harness.state_mut().prefs.autopilot.every_classic = 25;
+    at_beat(&mut harness, 91.9);
+    assert_eq!(planned_column(&harness), None, "nothing before bar 24");
+    at_beat(&mut harness, 92.0);
+    let column = planned_column(&harness).expect("planned two bars before the end");
+    assert!(harness.state().queued.contains(&(100.0, crate::clips::Fire::Column(column))), "on the 25th bar's end");
+    at_beat(&mut harness, 100.0);
+    assert_eq!(harness.state().autopilot.phrase_from, 100.0);
+
+    let mut harness = classic_app();
+    let bpm = engine::lock(&harness.state().tempo).bpm as f64;
+    let prefs = &mut harness.state_mut().prefs.autopilot;
+    (prefs.every_classic, prefs.seconds_classic) = (30, true);
+    let end = 30.0 * bpm / 60.0;
+    at_beat(&mut harness, end - 2.0 * bar());
+    let column = planned_column(&harness).expect("planned two bars before 30 s");
+    assert!(harness.state().queued.contains(&(end, crate::clips::Fire::Column(column))), "30 s at {bpm} bpm");
+    assert_eq!(harness.state().autopilot_every_words(), "30 s");
+}
+
 /// Autopilot's fires are no hand launches in Jam's log (`jam/night.rs`).
 #[test]
 fn classics_fires_are_not_logged_as_the_hands() {

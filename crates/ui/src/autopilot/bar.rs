@@ -5,7 +5,7 @@ use super::*;
 use crate::controls::{AutopilotControl, Target};
 use crate::info::Hint;
 use crate::style::*;
-use crate::widgets::{Button, picker};
+use crate::widgets::Button;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Stroke, Ui, Vec2};
 
 /// The bar's height: a row and its padding.
@@ -14,8 +14,35 @@ const LABEL: f32 = 72.0;
 const BUTTONS: f32 = 220.0;
 /// The phrase's bars as segments, this wide.
 const TRACK: f32 = 112.0;
-/// Phrase lengths Every offers.
-const EVERY_CHOICES: [u32; 4] = [4, 8, 16, 32];
+/// Segments the track shows at most; a longer phrase fills it by its share.
+const MOST_SEGMENTS: u32 = 32;
+/// The unit switch beside a length's number.
+const UNIT: f32 = 64.0;
+
+/// A length as a whole number of bars or seconds, typed or dragged, with its unit beside it: the bar's
+/// Every, Settings › Autopilot and the clip, layer and group Autopilot rows. The number's response, for
+/// a hint or a mapping spot.
+pub fn length_row(ui: &mut Ui, label: &str, every: &mut u32, seconds: &mut bool, width: f32) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let range = if *seconds { EVERY_SECONDS } else { EVERY };
+        let mut typed = (*every).clamp(*range.start(), *range.end()) as f32;
+        let default = if *seconds { 30.0 } else { 8.0 };
+        let response = crate::widgets::Value::new(label, &mut typed, *range.start() as f32..=*range.end() as f32)
+            .default(default)
+            .integer()
+            .number()
+            .show(ui, width - UNIT - 4.0);
+        *every = typed.round() as u32;
+        if let Some(unit) = crate::widgets::segmented(ui, &["bars", "s"], *seconds as usize, Some(UNIT)) {
+            *seconds = unit == 1;
+            let range = if *seconds { EVERY_SECONDS } else { EVERY };
+            *every = (*every).clamp(*range.start(), *range.end());
+        }
+        response
+    })
+    .inner
+}
 
 /// The colours of a section's chip: its vibe's (`jam::vibe_colours`), mute for no input.
 fn chip_colours(section: Section) -> (Color32, Color32) {
@@ -39,21 +66,16 @@ impl App {
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(controls).layout(egui::Layout::left_to_right(egui::Align::Center)));
         row.spacing_mut().item_spacing.x = 4.0;
         let jam = self.jam.on;
-        let every = self.autopilot_every();
-        let mut picked = None;
-        let shown = format!("{every} bars");
-        let every_box = picker(&mut row, "Every", &shown, 124.0, |ui| {
-            for bars in EVERY_CHOICES {
-                if crate::menu::choice(ui, &format!("{bars} bars"), "", bars == every) {
-                    picked = Some(bars);
-                }
-            }
-        })
-        .hint(ui, "autoevery");
+        let (mut every, mut seconds) = self.autopilot_every();
+        let every_box = length_row(&mut row, "Every", &mut every, &mut seconds, 176.0).hint(ui, "autoevery");
         self.map_spot(ui, every_box.rect, Target::Autopilot(AutopilotControl::Every), show);
-        if let Some(bars) = picked {
-            self.autopilot_set_every(bars);
+        if (every, seconds) != self.autopilot_every() {
+            self.autopilot_set_every(every, seconds);
         }
+        // the track: a segment a bar, or by its share of the phrase where that is longer than the track holds
+        let segments = (self.autopilot_phrase() / bar()).ceil().max(1.0) as u32;
+        let per = segments.div_ceil(MOST_SEGMENTS).max(1);
+        let shown = segments.div_ceil(per);
         let catch = Button::new("Catch drops").toggle(self.prefs.autopilot.catch_drops).show(&mut row).hint(ui, "autocatch");
         if !self.map_spot(ui, catch.rect, Target::Autopilot(AutopilotControl::CatchDrops), show) && catch.clicked() {
             self.prefs.autopilot.catch_drops = !self.prefs.autopilot.catch_drops;
@@ -109,10 +131,11 @@ impl App {
             // a narrow deck gives the words the room: the track shrinks first
             let track = TRACK.min(well.width() - 150.0).max(40.0);
             let ap = &self.autopilot;
-            let lit = if ap.hold { ap.held_bar.min(every) } else { (ap.bar_of(beat) + 1).min(every) };
-            let gap = 2.0;
-            let segment = (track - gap * (every - 1) as f32) / every as f32;
-            for at in 0..every {
+            let bar_now = if ap.hold { ap.held_bar } else { ap.bar_of(beat) + 1 };
+            let lit = bar_now.min(segments).div_ceil(per);
+            let gap = if shown > 16 { 1.0 } else { 2.0 };
+            let segment = (track - gap * (shown - 1) as f32) / shown as f32;
+            for at in 0..shown {
                 let left = x + at as f32 * (segment + gap);
                 let fill = match (ap.hold, at + 1 < lit, at + 1 == lit) {
                     (true, true, _) | (true, _, true) => FILL.gamma_multiply(0.55),
@@ -175,7 +198,7 @@ impl App {
             let landed = note.ends_with("landed") || note.starts_with("Counting");
             return (note.clone(), if landed { focus() } else { FG }, false);
         }
-        let left = ((ap.phrase_end(self.autopilot_every()) - beat) / bar()).ceil().max(1.0) as u32;
+        let left = ((ap.phrase_end(self.autopilot_phrase()) - beat) / bar()).ceil().max(1.0) as u32;
         let what = if jam { "Pick" } else { "Next column" };
         (format!("{what} {}", when(left)), FG, false)
     }
@@ -247,13 +270,15 @@ impl App {
         row(ui, "Last played", &last, FG);
     }
 
-    /// Set the phrase length of the mode playing.
-    pub(crate) fn autopilot_set_every(&mut self, bars: u32) {
-        let bars = bars.clamp(*EVERY.start(), *EVERY.end());
+    /// Set the phrase length of the mode playing, in bars or seconds.
+    pub(crate) fn autopilot_set_every(&mut self, every: u32, seconds: bool) {
+        let range = if seconds { EVERY_SECONDS } else { EVERY };
+        let every = every.clamp(*range.start(), *range.end());
+        let prefs = &mut self.prefs.autopilot;
         if self.jam.on {
-            self.prefs.autopilot.every_jam = bars;
+            (prefs.every_jam, prefs.seconds_jam) = (every, seconds);
         } else {
-            self.prefs.autopilot.every_classic = bars;
+            (prefs.every_classic, prefs.seconds_classic) = (every, seconds);
         }
     }
 }

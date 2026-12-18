@@ -18,7 +18,7 @@ mod judge;
 #[cfg(test)]
 mod tests;
 
-pub use bar::BAR;
+pub use bar::{BAR, length_row};
 pub use classic::{Energies, playing_column};
 pub use judge::Night;
 
@@ -27,8 +27,11 @@ type NightRead = std::sync::Arc<std::sync::OnceLock<Option<Night>>>;
 /// Seconds before Settings › Autopilot reads the night again, so a page left open follows a night under way.
 const NIGHT_AGAIN: f64 = 60.0;
 
-/// The bars a phrase may last (Every, and its mapped fader).
-pub const EVERY: std::ops::RangeInclusive<u32> = 4..=32;
+/// The bars a phrase may last (Every); its mapped fader walks the powers of two in `FADER`.
+pub const EVERY: std::ops::RangeInclusive<u32> = 1..=128;
+/// The seconds a phrase may last when it is counted in time (user, 2026-12-18: 6, 24 or 25 bars, or seconds).
+pub const EVERY_SECONDS: std::ops::RangeInclusive<u32> = 1..=600;
+const FADER: std::ops::RangeInclusive<u32> = 4..=32;
 /// Seconds after a hand action in Jam during which Autopilot never rerolls.
 const HANDS_OFF: f64 = 4.0;
 
@@ -36,9 +39,12 @@ const HANDS_OFF: f64 = 4.0;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// A phrase in bars, in Jam and in Classic.
+    /// A phrase in bars, in Jam and in Classic, or in seconds where its seconds flag is set (kept
+    /// beside the number, so settings files from before still load).
     pub every_jam: u32,
     pub every_classic: u32,
+    pub seconds_jam: bool,
+    pub seconds_classic: bool,
     /// A Breakdown waits for the bass to come back and lands the drop on it (section 7).
     pub catch_drops: bool,
     /// A drop caught strobes the output for `STROBE_BARS` from the bar its look lands on (user, 2026-12-07).
@@ -58,6 +64,8 @@ impl Default for Prefs {
         Prefs {
             every_jam: 8,
             every_classic: 16,
+            seconds_jam: false,
+            seconds_classic: false,
             catch_drops: true,
             strobe_drops: true,
             heat_from_music: true,
@@ -87,6 +95,15 @@ impl Order {
             Order::LeftToRight => "In order",
             Order::Shuffle => "Shuffle",
         }
+    }
+}
+
+/// A length in words: "8 bars", "1 bar", "25 s".
+pub fn every_words((every, seconds): (u32, bool)) -> String {
+    match (seconds, every) {
+        (true, _) => format!("{every} s"),
+        (false, 1) => "1 bar".into(),
+        _ => format!("{every} bars"),
     }
 }
 
@@ -311,9 +328,20 @@ impl Autopilot {
         self.section()
     }
 
-    /// Where the phrase ends, in beats, for a phrase of `every` bars.
-    pub fn phrase_end(&self, every: u32) -> f64 {
-        self.phrase_from + every as f64 * bar()
+    /// Where the phrase ends, in beats, for a phrase of `beats`.
+    pub fn phrase_end(&self, beats: f64) -> f64 {
+        self.phrase_from + beats
+    }
+
+    /// A phrase over at `beat`, with nothing planned: the next one starts where the last whole phrase of `beats` ends.
+    fn roll_phrase(&mut self, beat: f64, beats: f64) {
+        self.phrase_from += ((beat - self.phrase_from) / beats).floor() * beats;
+        self.forget_phrase();
+    }
+
+    /// Whether the plan is made now: two bars before the phrase ends (at once in a phrase of two bars or less).
+    fn plans_now(&self, beat: f64, beats: f64) -> bool {
+        beat + 2.0 * bar() >= self.phrase_end(beats)
     }
 
     /// The bar of the phrase `beat` is in, from 0.
@@ -377,11 +405,25 @@ impl App {
         self.autopilot.on[self.jam.on as usize]
     }
 
-    /// A phrase in bars in the mode playing.
-    pub(crate) fn autopilot_every(&self) -> u32 {
+    /// A phrase in the mode playing: how many, and whether they are seconds (else bars).
+    pub(crate) fn autopilot_every(&self) -> (u32, bool) {
         let prefs = &self.prefs.autopilot;
-        let every = if self.jam.on { prefs.every_jam } else { prefs.every_classic };
-        every.clamp(*EVERY.start(), *EVERY.end())
+        let (every, seconds) =
+            if self.jam.on { (prefs.every_jam, prefs.seconds_jam) } else { (prefs.every_classic, prefs.seconds_classic) };
+        let range = if seconds { EVERY_SECONDS } else { EVERY };
+        (every.clamp(*range.start(), *range.end()), seconds)
+    }
+
+    /// A phrase in the mode playing, in beats. shortcut: seconds become beats at the tempo now, so a
+    /// tempo change mid-phrase moves its end; count the phrase on the clock if that is ever off by much.
+    pub(crate) fn autopilot_phrase(&self) -> f64 {
+        let (every, seconds) = self.autopilot_every();
+        if seconds { every as f64 * engine::lock(&self.tempo).bpm as f64 / 60.0 } else { every as f64 * bar() }
+    }
+
+    /// A phrase in words: "8 bars", "1 bar", "25 s".
+    pub(crate) fn autopilot_every_words(&self) -> String {
+        every_words(self.autopilot_every())
     }
 
     /// Feed the music reader each whole beat that passed. Runs whether Autopilot is on or not.
@@ -495,19 +537,19 @@ impl App {
         let on = ap.on[mode];
         self.jam_log(crate::jam::log::Event::Autopilot { on });
         let mode = if self.jam.on { "picks a tile" } else { "fires a column" };
-        self.say(Ok(if on { format!("Autopilot on: it {mode} every {} bars", self.autopilot_every()) } else { "Autopilot off".into() }));
+        self.say(Ok(if on { format!("Autopilot on: it {mode} every {}", self.autopilot_every_words()) } else { "Autopilot off".into() }));
     }
 
-    /// A mapped input or key on an Autopilot control: Every takes `value` (0..1 over `EVERY`),
+    /// A mapped input or key on an Autopilot control: Every takes `value` (0..1 over `FADER`, in bars),
     /// the rest act on a press. N and H are built-in keys, so they do nothing while Autopilot is off.
     pub(crate) fn autopilot_control(&mut self, control: crate::controls::AutopilotControl, value: f32, show: &mut Show) {
         use crate::controls::AutopilotControl as C;
         match control {
             C::Every => {
-                let (low, high) = (*EVERY.start() as f32, *EVERY.end() as f32);
+                let (low, high) = (*FADER.start() as f32, *FADER.end() as f32);
                 // the fader walks the powers of two, the lengths a phrase has
                 let bars = 2f32.powf(low.log2() + value.clamp(0.0, 1.0) * (high.log2() - low.log2())).round() as u32;
-                self.autopilot_set_every(bars.next_power_of_two().min(*EVERY.end()));
+                self.autopilot_set_every(bars.next_power_of_two().min(*FADER.end()), false);
             }
             _ if value <= 0.5 => {}
             C::Toggle => self.autopilot_toggle(show),
@@ -685,7 +727,7 @@ impl App {
             Some(1) => "next bar".into(),
             Some(bars) => format!("{bars} bars"),
             None => {
-                let left = (ap.phrase_end(self.autopilot_every()) - beat) / bar();
+                let left = (ap.phrase_end(self.autopilot_phrase()) - beat) / bar();
                 format!("{} bars", left.ceil().max(1.0) as u32)
             }
         }
