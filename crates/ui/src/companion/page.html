@@ -166,7 +166,7 @@
   .tapcell .foot i { background: var(--fill-active); } .tapcell .foot i.now { background: var(--focus); }
   .tapcell.hit { background: var(--panel); box-shadow: inset 0 0 0 2px var(--focus); }
   /* room on the left for the toggle's lamp */
-  .autocell { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 0 6px 0 14px; }
+  .btn.toggle.autocell { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 0 4px 0 17px; }
   .autocell .lbl { font: 11px var(--words); opacity: .7; }
   .autocell .runs { font: 500 var(--t-small) var(--words); }
   .autos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
@@ -279,8 +279,8 @@
   .land .tabs { height: var(--touch); border-top: 0; background: var(--panel); grid-column: 1; grid-row: 1; }
   .land .tapcell { flex-direction: row; align-items: center; justify-content: space-between; padding: 0 10px; }
   .land .tapcell .lbl { font-size: var(--t-small); display: block; }
-  .land .autocell { flex-direction: row; align-items: center; justify-content: space-between; padding: 0 10px 0 16px; }
-  .land .autocell .lbl { font-size: var(--t-small); }
+  /* stacked sideways too: "Autopilot" and "Classic" side by side don't fit the cell */
+  .land .autocell .lbl { font-size: 11px; }
   .land .away { margin: -8px calc(-1 * max(var(--gutter), env(safe-area-inset-left))) 0; }
   .land .app { padding-left: 0; padding-right: 0; }
 </style>
