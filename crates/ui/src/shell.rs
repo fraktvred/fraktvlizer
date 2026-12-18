@@ -23,6 +23,7 @@ mod status_bar;
 mod tests;
 mod top_bar;
 pub use status_bar::*;
+pub(crate) use top_bar::blackout_at_rest;
 
 /// Height of the Info View at the bottom of the left column.
 pub(crate) const INFO_HEIGHT: f32 = 200.0;

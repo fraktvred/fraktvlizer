@@ -23,8 +23,9 @@ fn rule(ui: &mut Ui) {
 
 /// Blackout while it is off: a 1 px ORANGE outline, ORANGE text and its key chip, so the panic
 /// button is told from File and Map before it is ever pressed. On, it is `Button::chip`.
-fn blackout_at_rest(ui: &mut Ui) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(BLACKOUT, ROW), Sense::click());
+/// `width` wide: the top bar's `BLACKOUT`, the MASTER lane's third of its header.
+pub(crate) fn blackout_at_rest(ui: &mut Ui, width: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
     let hot = response.hovered() || response.has_focus();
     let ground = if response.is_pointer_button_down_on() {
         PANEL
@@ -317,8 +318,11 @@ impl App {
                 egui::UiBuilder::new().scope_id(egui::Id::unique("top bar right")).layout(egui::Layout::right_to_left(egui::Align::Center));
             ui.scope_builder(right, |ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
-                let blackout =
-                    if show.master.blackout { Button::new("BLACKOUT").chip().width(BLACKOUT).show(ui) } else { blackout_at_rest(ui) };
+                let blackout = if show.master.blackout {
+                    Button::new("BLACKOUT").chip().width(BLACKOUT).show(ui)
+                } else {
+                    blackout_at_rest(ui, BLACKOUT)
+                };
                 let blackout = blackout.hint(ui, "blackout");
                 if !self.map_spot(ui, blackout.rect, crate::controls::Target::BlackoutToggle, show) && blackout.clicked() {
                     show.master.blackout = !show.master.blackout;

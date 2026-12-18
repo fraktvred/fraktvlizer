@@ -815,6 +815,18 @@ fn the_master_lane_folds_and_m_opens_the_master_panel() {
     assert_eq!(harness.state().inspect, crate::view::Inspect::Layer);
 }
 
+/// Draws Perform with the MASTER lane open, or folded with `FRAKTVLIZER_FOLDED`, to `FRAKTVLIZER_SHOT`.
+#[test]
+#[ignore]
+fn render_the_master_lane() {
+    let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") else { return };
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.set_size(Vec2::new(1440.0, 900.0));
+    harness.state_mut().prefs.master_folded = std::env::var("FRAKTVLIZER_FOLDED").is_ok();
+    harness.run_steps(4);
+    harness.render().expect("a GPU to render with").save(path).unwrap();
+}
+
 /// In a narrow window the Jam bar's rows wrap: every button stays in the window and none lies over another.
 #[test]
 fn the_jam_bar_wraps_in_a_narrow_window() {

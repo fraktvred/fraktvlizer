@@ -115,9 +115,11 @@ impl App {
             let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), crate::autopilot::BAR), Sense::hover());
             self.autopilot_bar(ui, show, bar);
         }
-        // the MASTER lane over the deck and Jam's tiles alike, outside the deck's scrolling
-        let (master, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), self.master_height(ui.ctx())), Sense::hover());
-        self.master_lane(ui, show, master);
+        // Jam's MASTER strip over the tiles; Classic's lane is a row of the deck's grid (`lanes`)
+        if self.jam.on {
+            let (strip, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+            self.master_strip(ui, show, strip, true);
+        }
         // the dock is laid out first, at the bottom, so the deck gets exactly what is left
         let full = ui.available_rect_before_wrap();
         // `wide` is the window's width, as the shell stacks by it: this column alone is under
@@ -222,7 +224,15 @@ impl App {
         }
         ui.set_clip_rect(all);
         self.slot_rects.clear();
-        let mut y = top + head + GAP;
+        let mut y = top + head + GAP + 4.0;
+        // the MASTER lane above the top layer: its header pinned with theirs, its cells in the columns
+        let height = self.master_height();
+        let header = Rect::from_min_size(Pos2::new(pin, y), Vec2::new(HEADER, height));
+        let cell = |index: usize| Rect::from_min_size(Pos2::new(column_x(index), y), Vec2::new(slot, height));
+        let strip = Rect::from_min_max(Pos2::new(pin, y), Pos2::new(right, y + height));
+        self.master_lane(ui, show, header, &cell, scrolled, strip);
+        y += height + 8.0;
+        ui.painter().hline(pin..=right, y - 4.5, Stroke::new(1.0, LINE_STRONG));
         // top layer first, as it is drawn last; a group's row above its top layer
         for index in (0..show.layers.len()).rev() {
             let group = show.layers[index].group.filter(|group| *group < show.groups.len());
