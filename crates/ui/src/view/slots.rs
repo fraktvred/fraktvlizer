@@ -183,6 +183,7 @@ impl App {
                 if menu::item(ui, "Generate visual", "", "Makes a random look here: a source with effects and motion, by Jam's taste.") {
                     self.generate_clips(show, &[at]);
                     self.pick_clip(at);
+                    self.selected = layer;
                 }
                 if !self.clipboard.is_empty() && menu::item(ui, "Paste", "⌘V", "Puts the copied clips here.") {
                     self.clip_command(crate::keys::Command::Paste, show, vec![at]);
@@ -475,8 +476,9 @@ impl App {
     /// Puts a generated look (`jam::generated`) into each of `slots` that is empty; filled ones stay.
     pub(crate) fn generate_clips(&mut self, show: &mut Show, slots: &[Slot]) {
         let empty: Vec<Slot> = slots.iter().copied().filter(|at| clips::clip(show, *at).is_none()).collect();
+        let (homes, room) = (self.taste.profile.homes(), self.jam_room(show));
         for at in &empty {
-            clips::put(show, *at, crate::jam::generated(&self.jam, &mut self.rng));
+            clips::put(show, *at, crate::jam::generated(&self.jam, &homes, &room, &mut self.rng));
         }
         match empty.len() {
             0 => self.refuse("No empty slot there to fill"),

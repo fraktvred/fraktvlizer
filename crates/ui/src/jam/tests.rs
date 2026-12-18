@@ -1288,7 +1288,7 @@ fn a_measured_plugin_is_offered_by_every_vibe_under_its_own_name() {
 #[test]
 fn a_generated_visual_is_a_varied_look_jam_could_offer() {
     let (jam, mut rng) = (Jam::default(), Rng(7));
-    let looks: Vec<Clip> = (0..40).map(|_| generated(&jam, &mut rng)).collect();
+    let looks: Vec<Clip> = (0..40).map(|_| generated(&jam, &Homes::default(), &Room::default(), &mut rng)).collect();
     for look in &looks {
         assert!(!PLAIN.contains(&look.generator.as_str()) && !TEXTURES.contains(&look.generator.as_str()), "{}", look.generator);
         assert!(look.effects.iter().all(|effect| effect.kind != STROBE));

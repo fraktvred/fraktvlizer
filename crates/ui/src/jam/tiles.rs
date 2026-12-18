@@ -88,22 +88,23 @@ pub(crate) fn swapped(was: Option<&[(bool, f32)]>, chosen: Vec<(bool, f32)>, hel
 
 /// A look made from nothing for an empty slot (user, 2026-12-18: Generate visual): a source Jam
 /// could bring, then two rounds of Jam's tiles around it, one change each, so it gets a chain,
-/// motion and colour by Jam's taste rules, with the user's Heat, mood, scheme, refusals and the
-/// benchmark's budget. Jam itself is left alone: no round, no log line, nothing learnt.
-pub(crate) fn generated(jam: &Jam, rng: &mut Rng) -> Clip {
+/// motion and colour by Jam's taste rules, with the user's Heat, mood and scheme. `homes` and
+/// `room` are fresh (`Jam::homes` and `Jam::room` are taken only when Jam turns a round). Jam itself
+/// is left alone: no round, no log line, nothing learnt.
+pub(crate) fn generated(jam: &Jam, homes: &Homes, room: &Room, rng: &mut Rng) -> Clip {
     let sources: Vec<&str> = GENERATORS
         .iter()
         .filter(|def| {
-            !PLAIN.contains(&def.name) && !TEXTURES.contains(&def.name) && !def.reads_depth() && !jam.homes.refuses("source:", def.name)
+            !PLAIN.contains(&def.name) && !TEXTURES.contains(&def.name) && !def.reads_depth() && !homes.refuses("source:", def.name)
         })
         .map(|def| def.name)
         .collect();
-    let sources = jam.room.keep(sources, &[]);
-    let mut look = Clip::new(sources[(rng.next() * sources.len() as f32) as usize % sources.len()]);
+    let sources = room.keep(sources, &[]);
+    let pick = (rng.next() * sources.len() as f32) as usize;
+    let mut look = Clip::new(sources.get(pick).copied().unwrap_or(START));
     for _ in 0..2 {
         rng.next();
-        let tiles =
-            variants_in(&jam.homes, 0, &look, rng.0, jam.heat, jam.colour, jam.light, [false; 4], None, &jam.scheme, &[], &jam.room, &[]);
+        let tiles = variants_in(homes, 0, &look, rng.0, jam.heat, jam.colour, jam.light, [false; 4], None, &jam.scheme, &[], room, &[]);
         let pick = (rng.next() * tiles.len() as f32) as usize;
         if let Some(tile) = tiles.into_iter().nth(pick) {
             look = tile.clip;
