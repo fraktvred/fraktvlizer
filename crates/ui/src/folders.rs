@@ -208,8 +208,24 @@ impl App {
         self.writer.write(file, move || serde_json::to_string_pretty(&folders));
     }
 
+    /// Which filed media files are gone, looked for at most once a second: the tab draws every
+    /// frame, and a slow stick or network drive would stall the window (as `media_listed`).
+    fn look_for_missing_media(&mut self) {
+        if self.folders_missing.0.is_some_and(|at| at.elapsed().as_secs_f32() < 1.0) {
+            return;
+        }
+        let gone = (self.folders.iter().flat_map(|folder| &folder.items))
+            .filter_map(|item| match item {
+                Item::Media(path) if !std::path::Path::new(path).exists() => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        self.folders_missing = (Some(std::time::Instant::now()), gone);
+    }
+
     /// The Yours tab: the pinned folders, the Favourites folder, then your folders.
     pub(crate) fn browser_yours(&mut self, ui: &mut Ui, show: &mut Show) {
+        self.look_for_missing_media();
         let mut act = None;
         let pinned: Vec<(u64, String)> =
             self.folders.iter().filter(|folder| folder.pinned).map(|folder| (folder.id, folder.name.clone())).collect();
@@ -274,13 +290,18 @@ impl App {
         let indent = IN_FOLDER * depth as f32;
         let response = if self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::Folder(id)) {
             let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), egui::Sense::hover());
+            // where the name starts, less the field's padding: a heading's at 24, a row's at 36
+            let left = if depth == 0 { 21.0 } else { 33.0 + indent };
             let field = Rect::from_min_max(
-                Pos2::new(rect.left() + 33.0 + indent, rect.center().y - 8.0),
+                Pos2::new(rect.left() + left, rect.center().y - 8.0),
                 Pos2::new(rect.right() - 8.0, rect.center().y + 8.0),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
             self.rename_field(&mut child, field.width());
             response
+        } else if depth == 0 {
+            // a folder at the top is a heading, as Favourites is, so the two read as one level
+            crate::widgets::folder(ui, &name, count(&self.folders, id), open).interact(egui::Sense::drag())
         } else {
             let response = browser_row(ui, indent, &name, Color32::TRANSPARENT, false, &count(&self.folders, id).to_string(), DIM);
             let (icon, size) = if open { (Icon::Down, Vec2::new(8.0, 5.0)) } else { (Icon::Right, Vec2::new(5.0, 8.0)) };
@@ -330,7 +351,7 @@ impl App {
                 }
             });
             menu::separator(ui);
-            if menu::danger(ui, "Delete folder", "", "What it holds moves up a level, so nothing filed in it is lost.") {
+            if menu::danger(ui, "Delete folder", "", "Its folders and things move up a level; at the top, it must hold no things.") {
                 *act = Some(Act::Delete(id));
             }
         });
@@ -362,7 +383,7 @@ impl App {
     fn folder_item_row(&mut self, ui: &mut Ui, folder: u64, at: usize, item: &Item, indent: f32, act: &mut Option<Act>) {
         let (swatch, colour, side) = match item {
             Item::Look(clip) => (crate::favourites::swatch(clip), DIM, item.kind()),
-            Item::Media(path) if !std::path::Path::new(path).exists() => (RED, RED, "missing"),
+            Item::Media(path) if self.folders_missing.1.contains(path) => (RED, RED, "missing"),
             Item::Media(_) => (FAINT, DIM, item.kind()),
             Item::Source(_) => (GEN.gamma_multiply(0.8), DIM, item.kind()),
             Item::Effect(_) => (FX.gamma_multiply(0.8), DIM, item.kind()),
@@ -384,12 +405,7 @@ impl App {
                 }
             });
             menu::separator(ui);
-            if menu::danger(
-                ui,
-                "Remove from folder",
-                "",
-                "Takes it out of this folder; a look stays a favourite, a file stays on the disk.",
-            ) {
+            if menu::danger(ui, "Remove from folder", "", "Takes it out of this folder; a favourite stays one, a file stays on the disk.") {
                 *act = Some(Act::Remove(folder, at));
             }
         });
@@ -445,7 +461,16 @@ impl App {
                 }
                 self.folders_open.extend(parent);
             }
-            Act::Delete(id) => delete(&mut self.folders, id),
+            Act::Delete(id) => {
+                // at the top there is no folder to hand its things to, and nothing here undoes
+                if let Some(folder) =
+                    self.folders.iter().find(|folder| folder.id == id && folder.parent.is_none() && !folder.items.is_empty())
+                {
+                    let held = format!("{} holds {} things: move or remove them first", folder.name, folder.items.len());
+                    return self.refuse(&held);
+                }
+                delete(&mut self.folders, id);
+            }
             Act::Drop(id, drag, alt) => return self.file_dropped(id, drag, alt, show),
             Act::MoveItem(from, at, to) => {
                 let Some(item) = self
@@ -542,6 +567,7 @@ impl App {
             return;
         }
         crate::view::kind_heading(ui, "Yours", found.len());
+        self.look_for_missing_media();
         let mut act = None;
         for &(folder, at) in found {
             let Some(item) = self.folders.iter().find(|of| of.id == folder).and_then(|of| of.items.get(at)).cloned() else { continue };
@@ -552,7 +578,7 @@ impl App {
 }
 
 /// Whether `drag` can be filed in a folder.
-fn fileable(drag: &Drag) -> bool {
+pub(crate) fn fileable(drag: &Drag) -> bool {
     matches!(
         drag,
         Drag::Folder(_) | Drag::Favourite(_) | Drag::Look(_) | Drag::Clip(_) | Drag::Media(_) | Drag::Source(_) | Drag::Effect(_)

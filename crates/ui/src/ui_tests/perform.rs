@@ -151,6 +151,9 @@ fn a_drop_says_what_it_does() {
         (Drag::Shape(engine::ShapeKind::Chase), (1, 1), false, false, None),
         (Drag::Shape(engine::ShapeKind::Chase), (2, 5), false, false, none("Drop here")),
         (Drag::Layer(0), (1, 1), false, false, None),
+        (Drag::Look(Box::new(engine::Clip::new("Tunnel"))), (1, 1), false, false, none("Replace")),
+        (Drag::Look(Box::new(engine::Clip::new("Tunnel"))), (2, 5), false, false, none("Drop here")),
+        (Drag::Folder(1), (2, 5), false, false, None),
     ];
     for (drag, at, alt, shift, said) in cases {
         let landed = landing(&before, at, &drag, alt, shift);

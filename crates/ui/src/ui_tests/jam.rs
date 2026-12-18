@@ -307,14 +307,39 @@ fn your_folders_nest_take_drops_play_their_looks_and_give_up_what_they_hold_when
     harness.key_press(Key::Enter);
     harness.run_steps(3);
     assert!(harness.state().folders.iter().any(|folder| folder.name == "Closing" && folder.parent.is_none()));
-    // deleting Techno nights hands Peak and what it held up to the top
+    // an effect from the Effects tab, held over the Yours tab, opens it and is filed where it lands
+    harness.state_mut().browser_tab = 1;
+    harness.run_steps(2);
+    let effect = crate::view::EFFECT_FOLDERS[0].2[0];
+    let from = harness.get_by_label(effect).rect().center();
+    let tab = harness.get_by_label("Yours").rect().center();
+    harness.event(Event::PointerMoved(from));
+    press(&harness, from, true, Modifiers::NONE);
+    for step in 1..=8 {
+        harness.event(Event::PointerMoved(from + (tab - from) * (step as f32 / 8.0)));
+        harness.run_steps(1);
+    }
+    assert_eq!(harness.state().browser_tab, 3, "the Yours tab opens under the drag");
+    let to = harness.query_all_by_label("Techno nights").last().unwrap().rect().center();
+    harness.event(Event::PointerMoved(to));
+    harness.run_steps(1);
+    press(&harness, to, false, Modifiers::NONE);
+    harness.run_steps(2);
+    assert!(harness.state().folders[0].items.contains(&Item::Effect(effect.into())), "{:?}", harness.state().folders[0].items);
+    // a folder at the top holding things is not deleted: nothing would take them, and nothing undoes it
     harness.query_all_by_label("Techno nights").last().unwrap().click_secondary();
     harness.run_steps(2);
     harness.get_by_label("Delete folder").click();
     harness.run_steps(2);
+    assert!(harness.state().folders.iter().any(|folder| folder.id == 1));
+    // deleting Peak (its row, after its pin) hands what it held up to Techno nights
+    harness.query_all_by_label("Peak").last().unwrap().click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Delete folder").click();
+    harness.run_steps(2);
     let folders = &harness.state().folders;
-    assert!(folders.iter().all(|folder| folder.id != 1));
-    assert_eq!(folders.iter().find(|folder| folder.id == 2).unwrap().parent, None);
+    assert!(folders.iter().all(|folder| folder.id != 2));
+    assert!(folders[0].items.contains(&Item::Look(Box::new(look))), "{:?}", folders[0].items);
 }
 
 /// The Yours tab with nested folders, a pin and a folder's menu open, at `width`:
@@ -342,7 +367,24 @@ fn render_your_folders() {
     harness.run_steps(2);
     harness.get_by_label("Closing").click_secondary();
     harness.run_steps(3);
-    harness.render().expect("a GPU to render with").save(path).unwrap();
+    harness.render().expect("a GPU to render with").save(&path).unwrap();
+    // beside it, `-drop`: a look held over a folder, and `-rename`: a folder being named
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    let from = harness.get_by_label("Kick rings").rect().center();
+    let to = harness.query_all_by_label("Kollekt 2026").last().unwrap().rect().center();
+    harness.event(Event::PointerMoved(from));
+    press(&harness, from, true, Modifiers::NONE);
+    for step in 1..=8 {
+        harness.event(Event::PointerMoved(from + (to - from) * (step as f32 / 8.0)));
+        harness.run_steps(1);
+    }
+    harness.render().unwrap().save(path.replace(".png", "-drop.png")).unwrap();
+    press(&harness, to, false, Modifiers::NONE);
+    harness.run_steps(2);
+    harness.state_mut().renaming = Some((crate::view::Rename::Folder(4), "Closing".into()));
+    harness.run_steps(3);
+    harness.render().unwrap().save(path.replace(".png", "-rename.png")).unwrap();
 }
 
 #[test]

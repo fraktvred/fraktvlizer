@@ -477,6 +477,8 @@ struct App {
     folder_reveal: Option<u64>,
     /// The folder and place of the row being dragged out of a folder, so a drop on another folder moves it.
     folder_dragged: Option<(u64, usize)>,
+    /// When filed media were last looked for on the disk, and those gone (`App::look_for_missing_media`).
+    folders_missing: (Option<std::time::Instant>, std::collections::BTreeSet<String>),
     /// The wire a right-click on the canvas was on, and where the menu opened.
     wire_menu: Option<engine::Wire>,
     menu_at: egui::Pos2,
@@ -700,6 +702,7 @@ impl App {
             folders_open: Default::default(),
             folder_reveal: None,
             folder_dragged: None,
+            folders_missing: Default::default(),
             wire_menu: None,
             menu_at: egui::Pos2::ZERO,
             port_renaming: None,

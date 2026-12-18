@@ -223,6 +223,12 @@ impl App {
                 self.browser_tab = tab;
             }
             info::over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), || info::text("browsertabs"));
+            // something held over the Yours tab opens it, so a source, effect or file can be dropped on a folder
+            let yours = Rect::from_min_size(before + Vec2::new(width * 0.75, 0.0), Vec2::new(width * 0.25, ROW));
+            let held = egui::DragAndDrop::payload::<Drag>(ui.ctx()).is_some_and(|drag| crate::folders::fileable(&drag));
+            if held && ui.ctx().pointer_hover_pos().is_some_and(|pointer| yours.contains(pointer)) {
+                self.browser_tab = 3;
+            }
         });
         let list = ui.available_rect_before_wrap();
         let mut add_files = false;
