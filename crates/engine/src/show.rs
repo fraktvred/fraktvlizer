@@ -476,14 +476,10 @@ impl Effect {
     }
 
     /// The master chain every show starts with (user, 2026-12-18): Grade and Brightness / contrast at
-    /// the values that leave the picture as it is, so a screen or beamer is corrected without adding an
-    /// effect first. Not at the effects' defaults: Grade's (Saturation 0.7, Split 0.6) change it.
+    /// their defaults, which leave the picture as it is, so a screen or beamer is corrected without
+    /// adding an effect first (`the_master_correction_at_rest_changes_nothing`).
     pub fn correction() -> Vec<Effect> {
-        let at = |kind: &str, values: &[f32]| Effect {
-            params: values.iter().map(|value| Param::new(*value)).collect(),
-            ..Effect::new(kind).expect("a built-in effect")
-        };
-        vec![at("Grade", &[0.5, 0.5, 0.0, 0.0]), at("Brightness / contrast", &[0.5, 0.5])]
+        ["Grade", "Brightness / contrast"].map(|kind| Effect::new(kind).expect("a built-in effect")).into()
     }
 
     /// `Show::mend`'s part: every value and colour within 0..1, no NaN.

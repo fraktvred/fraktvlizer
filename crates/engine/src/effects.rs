@@ -1392,7 +1392,8 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         name: "Grade",
-        params: &[("Saturation", 0.7), ("Temperature", 0.5), ("Split", 0.6), ("Fade", 0.0)],
+        // neutral at rest (user, 2026-12-18): a Grade added is a correction that starts as no change
+        params: &[("Saturation", 0.5), ("Temperature", 0.5), ("Split", 0.0), ("Fade", 0.0)],
         look: "Grades the picture's colours without replacing them, black kept black. Saturation 0 grey, 0.5 as it was, \
                 1 twice as colourful; Temperature 0.5 as it was, below colder (bluer), above warmer (amber); Split tints \
                 the shadows teal and the highlights amber, or with the effect's own colours, first for shadows and last \
