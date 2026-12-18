@@ -569,6 +569,11 @@ impl App {
             if menu::item(ui, &stop, "", body) {
                 layers.iter().for_each(|i| show.layers[*i].stop());
             }
+            if menu::item(ui, "Generate visuals", "", "Fills every empty slot with a random look, by Jam's taste; filled ones stay.") {
+                let slots: Vec<Slot> =
+                    layers.iter().flat_map(|&layer| (0..show.layers[layer].clips.len()).map(move |column| (layer, column))).collect();
+                self.generate_clips(show, &slots);
+            }
             self.layer_structure_items(ui, show, index);
             if layers.len() > 1 {
                 menu::submenu(ui, "Add effect", "Adds an effect to the end of each picked layer’s chain.", |ui| {

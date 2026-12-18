@@ -179,13 +179,15 @@ impl App {
             reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, format!("{name}, column {}: empty", column + 1)));
             let armed = self.armed;
             let response = response.hint_with(ui, || info::text("empty").key("Double-click", format!("Place {}", source_name(armed))));
-            if !self.clipboard.is_empty() {
-                menu::context(&response, |ui| {
-                    if menu::item(ui, "Paste", "⌘V", "Puts the copied clips here.") {
-                        self.clip_command(crate::keys::Command::Paste, show, vec![at]);
-                    }
-                });
-            }
+            menu::context(&response, |ui| {
+                if menu::item(ui, "Generate visual", "", "Makes a random look here: a source with effects and motion, by Jam's taste.") {
+                    self.generate_clips(show, &[at]);
+                    self.pick_clip(at);
+                }
+                if !self.clipboard.is_empty() && menu::item(ui, "Paste", "⌘V", "Puts the copied clips here.") {
+                    self.clip_command(crate::keys::Command::Paste, show, vec![at]);
+                }
+            });
             return;
         };
         let live = lane.playing == Some(column);
@@ -470,6 +472,19 @@ impl App {
         }
     }
 
+    /// Puts a generated look (`jam::generated`) into each of `slots` that is empty; filled ones stay.
+    pub(crate) fn generate_clips(&mut self, show: &mut Show, slots: &[Slot]) {
+        let empty: Vec<Slot> = slots.iter().copied().filter(|at| clips::clip(show, *at).is_none()).collect();
+        for at in &empty {
+            clips::put(show, *at, crate::jam::generated(&self.jam, &mut self.rng));
+        }
+        match empty.len() {
+            0 => self.refuse("No empty slot there to fill"),
+            1 => self.say(Ok("Generated a visual. ⌘Z undoes.".into())),
+            n => self.say(Ok(format!("Generated {n} visuals. ⌘Z undoes."))),
+        }
+    }
+
     /// Picks `at` alone: the clip ⌫, ⌘C and Dice act on and the inspector shows.
     pub(crate) fn pick_clip(&mut self, at: Slot) {
         self.clip_picked = Some(at);
@@ -650,10 +665,21 @@ impl App {
                 crate::transitions::clip_submenu(ui, &mut clip.transition, layer_transition);
             }
             if self.dice_able(show, at) {
-                if menu::item(ui, "Dice", "⌘R", "Sets the parameters at random; mapped and modulated ones stay. [⌘Z] undoes.") {
+                // the labels say the difference: a menu's help shows only with the Info View open
+                if menu::item(
+                    ui,
+                    "Dice: all new values",
+                    "⌘R",
+                    "Sets every parameter at random; mapped and modulated ones stay. [⌘Z] undoes.",
+                ) {
                     self.dice_clips(show, &self.acting_on(at), false);
                 }
-                if menu::item(ui, "Mutate", "⇧⌘R", "Moves each parameter a little; mapped and modulated ones stay. [⌘Z] undoes.") {
+                if menu::item(
+                    ui,
+                    "Mutate: nudge values",
+                    "⇧⌘R",
+                    "Moves each parameter a little; mapped and modulated ones stay. [⌘Z] undoes.",
+                ) {
                     self.dice_clips(show, &self.acting_on(at), true);
                 }
             }

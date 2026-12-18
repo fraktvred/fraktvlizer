@@ -50,7 +50,7 @@ use strength::*;
 pub(crate) use strength::{WEAK, strength as value_strength};
 use taste::*;
 pub(crate) use taste::{NOT_OFFERED, in_body};
-pub(crate) use tiles::{tag, vibe_colours};
+pub(crate) use tiles::{generated, tag, vibe_colours};
 
 /// The name of the clip Jam's picks land in. A clip with another name is never replaced.
 pub const NAME: &str = "Jam";

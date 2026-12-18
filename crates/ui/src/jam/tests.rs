@@ -1284,3 +1284,17 @@ fn a_measured_plugin_is_offered_by_every_vibe_under_its_own_name() {
         variants_in(&Homes::default(), 0, &Clip::new("Tunnel"), 3, 0.35, 0.0, 0.0, [false; 4], None, &[], &[], &Room::default(), &[]);
     assert!(none.iter().all(|tile| tile.clip.effects.iter().all(|effect| engine::ffgl::parse(&effect.kind).is_none())));
 }
+
+#[test]
+fn a_generated_visual_is_a_varied_look_jam_could_offer() {
+    let (jam, mut rng) = (Jam::default(), Rng(7));
+    let looks: Vec<Clip> = (0..40).map(|_| generated(&jam, &mut rng)).collect();
+    for look in &looks {
+        assert!(!PLAIN.contains(&look.generator.as_str()) && !TEXTURES.contains(&look.generator.as_str()), "{}", look.generator);
+        assert!(look.effects.iter().all(|effect| effect.kind != STROBE));
+        assert!(look.name.is_none() && look.transition.is_none());
+    }
+    let sources: std::collections::HashSet<&str> = looks.iter().map(|look| look.generator.as_str()).collect();
+    assert!(sources.len() > 10, "only {sources:?}");
+    assert!(looks.iter().filter(|look| !look.effects.is_empty()).count() > 10, "two rounds give most looks a chain");
+}
