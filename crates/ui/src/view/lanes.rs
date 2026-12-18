@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// How tall the deck's lanes are: the column row, the layers shown, the group rows, + Layer.
+/// How tall the deck's lanes are: + Layer's row, the column row, the layers shown, the group rows.
 pub(crate) fn lanes_height(show: &Show) -> f32 {
     let shown =
         show.layers.iter().filter(|layer| layer.group.and_then(|group| show.groups.get(group)).is_none_or(|group| !group.folded)).count();
@@ -159,9 +159,9 @@ impl App {
         self.acts(show);
     }
 
-    /// The column buttons, then one lane per layer: its header and its clip slots. Laid out by
-    /// hand on a grid, because every slot is one painted, clickable box. The left column (Stop
-    /// all, the layer headers, + Layer) and the group rows stay put while the columns scroll
+    /// The add buttons (+ Layer, + Column), the column buttons, then one lane per layer: its header and its clip
+    /// slots. Laid out by hand on a grid, because every slot is one painted, clickable box. The left
+    /// column (+ Layer, Stop all, the layer headers) and the group rows stay put while the columns scroll
     /// sideways under them: `viewport` is the part of the deck in view.
     pub(crate) fn lanes(&mut self, ui: &mut Ui, show: &mut Show, columns: usize, viewport: Rect) {
         let origin = ui.cursor().min;
@@ -172,8 +172,33 @@ impl App {
         let slot = ((ui.available_width() - HEADER - GAP * columns as f32) / columns.max(1) as f32).max(72.0);
         let column_x = |column: usize| origin.x + HEADER + GAP + column as f32 * (slot + GAP);
         let head = 20.0;
+        let full = HEADER + (slot + GAP) * columns as f32;
+        // + Layer and + Column above the lanes, so a show of many layers needn't scroll down to them
+        let add = Rect::from_min_size(Pos2::new(pin, origin.y), Vec2::new(HEADER, ROW));
+        if ui
+            .put(add, |ui: &mut Ui| Button::new("+ Layer").quiet().key("⇧⌘L").width(HEADER).height(ROW).show(ui))
+            .hint(ui, "addlayer")
+            .clicked()
+        {
+            self.pending.push(Act::AddLayer);
+        }
+        // pinned to the right edge of the deck in view (less the frame's 8 px margin on both sides,
+        // as the group rows), so columns scrolled off never hide it; as wide as + Layer, so adding
+        // a column (which narrows every column) never resizes it
+        let right = (origin.x + full).min(origin.x + viewport.right() - 16.0);
+        let add_column = Rect::from_min_size(Pos2::new(right - HEADER, origin.y), Vec2::new(HEADER, ROW));
+        ui.set_clip_rect(scrolled);
+        if ui
+            .put(add_column, |ui: &mut Ui| Button::new("+ Column").quiet().width(HEADER).height(ROW).show(ui))
+            .hint(ui, "more-add-column")
+            .clicked()
+        {
+            self.pending.push(Act::AddColumn);
+        }
+        ui.set_clip_rect(all);
+        let top = origin.y + ROW + 4.0;
 
-        let stop_all = ui.put(Rect::from_min_size(Pos2::new(pin, origin.y), Vec2::new(HEADER, head)), |ui: &mut Ui| {
+        let stop_all = ui.put(Rect::from_min_size(Pos2::new(pin, top), Vec2::new(HEADER, head)), |ui: &mut Ui| {
             Button::new("Stop all").with_icon(Icon::Stop).width(HEADER).height(head).show(ui)
         });
         let stop_all = stop_all.hint(ui, "stopall");
@@ -182,13 +207,12 @@ impl App {
         }
         ui.set_clip_rect(scrolled);
         for column in 0..columns {
-            let rect = Rect::from_min_size(Pos2::new(column_x(column), origin.y), Vec2::new(slot, head));
+            let rect = Rect::from_min_size(Pos2::new(column_x(column), top), Vec2::new(slot, head));
             self.column_button(ui, show, column, rect);
         }
         ui.set_clip_rect(all);
         self.slot_rects.clear();
-        let full = HEADER + (slot + GAP) * columns as f32;
-        let mut y = origin.y + head + GAP;
+        let mut y = top + head + GAP;
         // top layer first, as it is drawn last; a group's row above its top layer
         for index in (0..show.layers.len()).rev() {
             let group = show.layers[index].group.filter(|group| *group < show.groups.len());
@@ -218,29 +242,7 @@ impl App {
             ui.set_clip_rect(all);
             y += LANE + GAP;
         }
-        let add = Rect::from_min_size(Pos2::new(pin, y + 2.0), Vec2::new(HEADER, ROW));
-        if ui
-            .put(add, |ui: &mut Ui| Button::new("+ Layer").quiet().key("⇧⌘L").width(HEADER).height(ROW).show(ui))
-            .hint(ui, "addlayer")
-            .clicked()
-        {
-            self.pending.push(Act::AddLayer);
-        }
-        // pinned to the right edge of the deck in view (less the frame's 8 px margin on both sides,
-        // as the group rows), so columns scrolled off never hide it; as wide as + Layer, so adding
-        // a column (which narrows every column) never resizes it
-        let right = (origin.x + full).min(origin.x + viewport.right() - 16.0);
-        let add_column = Rect::from_min_size(Pos2::new(right - HEADER, y + 2.0), Vec2::new(HEADER, ROW));
-        ui.set_clip_rect(scrolled);
-        if ui
-            .put(add_column, |ui: &mut Ui| Button::new("+ Column").quiet().width(HEADER).height(ROW).show(ui))
-            .hint(ui, "more-add-column")
-            .clicked()
-        {
-            self.pending.push(Act::AddColumn);
-        }
-        ui.set_clip_rect(all);
-        ui.allocate_rect(Rect::from_min_max(origin, Pos2::new(origin.x + full, y + ROW + 4.0)), Sense::hover());
+        ui.allocate_rect(Rect::from_min_max(origin, Pos2::new(origin.x + full, y)), Sense::hover());
     }
 
     pub(crate) fn column_button(&mut self, ui: &mut Ui, show: &mut Show, column: usize, rect: Rect) {
