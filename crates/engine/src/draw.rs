@@ -310,7 +310,7 @@ impl Engine {
             }
         }
         // the composition's own effects, over everything
-        if show.effects.iter().any(|effect| effect.enabled) {
+        if !self.master_off && show.effects.iter().any(|effect| effect.enabled) {
             self.step(Step::Grab(Base::Comp), plain);
             for (place, effect) in show.effects.iter().enumerate().filter(|(_, effect)| effect.enabled) {
                 self.effect_step(effect, Some((Chain::Comp, place)), signals);

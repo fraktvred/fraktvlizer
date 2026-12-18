@@ -116,7 +116,7 @@ impl App {
             self.autopilot_bar(ui, show, bar);
         }
         // Jam's MASTER strip over the tiles; Classic's lane is a row of the deck's grid (`lanes`)
-        if self.jam.on {
+        if self.jam.on && self.prefs.master_layer {
             let (strip, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
             self.master_strip(ui, show, strip, true);
         }
@@ -157,7 +157,7 @@ impl App {
             let setup = engine::lock(&self.setup).clone();
             let lights =
                 self.lights_lamp(show, &setup).map(|lamp| crate::view::side::LightsRow { dark: engine::lock(&self.lights).dark, lamp });
-            composition_panel(&mut composition_ui, show, self.map_mode, lights)
+            composition_panel(&mut composition_ui, show, self.map_mode, lights, self.prefs.master_layer)
         };
         if settings {
             self.inspect = Inspect::Composition;
@@ -226,13 +226,15 @@ impl App {
         self.slot_rects.clear();
         let mut y = top + head + GAP + 4.0;
         // the MASTER lane above the top layer: its header pinned with theirs, its cells in the columns
-        let height = self.master_height();
-        let header = Rect::from_min_size(Pos2::new(pin, y), Vec2::new(HEADER, height));
-        let cell = |index: usize| Rect::from_min_size(Pos2::new(column_x(index), y), Vec2::new(slot, height));
-        let strip = Rect::from_min_max(Pos2::new(pin, y), Pos2::new(right, y + height));
-        self.master_lane(ui, show, header, &cell, scrolled, strip);
-        y += height + 8.0;
-        ui.painter().hline(pin..=right, y - 4.5, Stroke::new(1.0, LINE_STRONG));
+        if self.prefs.master_layer {
+            let height = self.master_height();
+            let header = Rect::from_min_size(Pos2::new(pin, y), Vec2::new(HEADER, height));
+            let cell = |index: usize| Rect::from_min_size(Pos2::new(column_x(index), y), Vec2::new(slot, height));
+            let strip = Rect::from_min_max(Pos2::new(pin, y), Pos2::new(right, y + height));
+            self.master_lane(ui, show, header, &cell, scrolled, strip);
+            y += height + 8.0;
+            ui.painter().hline(pin..=right, y - 4.5, Stroke::new(1.0, LINE_STRONG));
+        }
         // top layer first, as it is drawn last; a group's row above its top layer
         for index in (0..show.layers.len()).rev() {
             let group = show.layers[index].group.filter(|group| *group < show.groups.len());

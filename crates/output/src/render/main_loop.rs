@@ -724,6 +724,7 @@ impl RenderLoop {
             }
         }
         self.engine.heavy_at_half = !wanted.heavy_full;
+        (self.engine.master_off, self.sharp.master_off) = (wanted.master_off, wanted.master_off);
         self.engine.budget_ms = (!wanted.keep_size).then_some(period * 1000.0);
         // the looks thread takes one at a time, only while it is idle: a tile takes it a quarter second, and the
         // list changes with every round, so the new round's tiles go next rather than after the old one's

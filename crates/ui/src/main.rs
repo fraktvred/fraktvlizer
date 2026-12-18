@@ -903,6 +903,7 @@ impl App {
         let focused = ui.ctx().input(|input| input.focused || input.raw.viewports.values().any(|viewport| viewport.focused == Some(true)));
         self.wanted.get_mut().slow = self.prefs.slow_previews && !focused;
         self.wanted.get_mut().heavy_full = !self.prefs.heavy_at_half;
+        self.wanted.get_mut().master_off = !self.prefs.master_layer;
         self.wanted.get_mut().keep_size = !self.prefs.lower_over_budget;
         (self.wanted.get_mut().preview_rate, self.wanted.get_mut().unsynced) = (self.prefs.preview_rate, !self.prefs.sync_display);
         info::set_hover_help(ui.ctx(), self.prefs.hover_help);

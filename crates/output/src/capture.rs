@@ -438,6 +438,8 @@ pub(crate) struct Sharp {
     grabber: Grabber,
     /// The stills being grabbed from `drawing`, as `Grabber` takes them.
     grabbing: SharedCapture,
+    /// The show's master chain is skipped, as on the main engine (`Wanted::master_off`).
+    pub(crate) master_off: bool,
 }
 
 impl Sharp {
@@ -449,6 +451,7 @@ impl Sharp {
             drawing: None,
             grabber: Grabber::new(device, queue),
             grabbing: Default::default(),
+            master_off: false,
         }
     }
 
@@ -477,6 +480,7 @@ impl Sharp {
         }
         // a resized composition resizes this engine too, in `encode`
         let Some((engine, scale, drawn)) = &mut self.drawing else { return };
+        engine.master_off = self.master_off;
         engine.encode_with_parts(&engine::Show { width: size.0, height: size.1, ..show.clone() }, time, signals, &[]);
         *drawn += 1;
         let mut encoder = engine.take_encoder();

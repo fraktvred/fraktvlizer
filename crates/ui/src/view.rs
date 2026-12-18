@@ -482,7 +482,7 @@ impl App {
                 input.modifiers.is_none() && input.key_pressed(Key::Escape),
                 // "/" is Shift+7 on a German keyboard; Shift+/ elsewhere arrives as "?", not Slash
                 (input.modifiers.is_none() || input.modifiers == egui::Modifiers::SHIFT) && input.key_pressed(Key::Slash),
-                input.modifiers.is_none() && input.key_pressed(Key::M),
+                input.modifiers.is_none() && input.key_pressed(Key::M) && self.prefs.master_layer,
             )
         });
         if master {

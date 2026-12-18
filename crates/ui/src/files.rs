@@ -140,6 +140,9 @@ pub struct Settings {
     /// Perform's MASTER lane folded to one strip (it starts open).
     #[serde(default)]
     pub master_folded: bool,
+    /// The master layer in use (user, 2026-12-18): off hides the MASTER lane and the dock's Effects
+    /// row and the output skips the master chain, which stays in the show for when it is on again.
+    pub master_layer: bool,
     /// The first output window waits for its display (vsync); off for the least latency.
     pub sync_display: bool,
     /// Where the bass band ends and the high band begins, in Hz (`control::Levels::set_crossovers`).
@@ -246,6 +249,7 @@ impl Default for Settings {
             info_view: InfoView::Rises,
             builtins_folded: false,
             master_folded: false,
+            master_layer: true,
             sync_display: true,
             crossovers: control::CROSSOVERS,
             tap_window: control::TAP_WINDOW as f32,

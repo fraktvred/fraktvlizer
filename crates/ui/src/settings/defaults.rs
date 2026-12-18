@@ -17,6 +17,7 @@ const DEFAULTS: &[(Category, &str, Reset)] = &[
     (Category::General, "set-autosave-keep", |to, from| to.autosaves_kept = from.autosaves_kept),
     (Category::General, "set-undo", |to, from| to.undo_steps = from.undo_steps),
     (Category::General, "set-effect-changes", |to, from| to.effect_changes = from.effect_changes),
+    (Category::General, "set-master-layer", |to, from| to.master_layer = from.master_layer),
     (Category::Interface, "set-scale", |to, from| to.zoom = from.zoom),
     (Category::Interface, "set-slow", |to, from| to.slow_previews = from.slow_previews),
     (Category::Interface, "set-preview-rate", |to, from| to.preview_rate = from.preview_rate),

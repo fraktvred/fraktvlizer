@@ -114,6 +114,7 @@ impl App {
         rows.row(ui, "Autosaves kept", "set-autosave-keep", |ui| choose(ui, &AUTOSAVES_KEPT, &mut prefs.autosaves_kept));
         rows.row(ui, "Undo steps", "set-undo", |ui| choose(ui, &UNDO_STEPS, &mut prefs.undo_steps));
         rows.row(ui, "Effect changes", "set-effect-changes", |ui| pick(ui, &["Cut", "Transition"], &mut prefs.effect_changes));
+        rows.row(ui, "Master layer", "set-master-layer", |ui| pick(ui, &["Off", "On"], &mut prefs.master_layer));
     }
 
     pub(super) fn interface_settings(&mut self, ui: &mut Ui, rows: &mut Rows, prefs: &mut Settings) {

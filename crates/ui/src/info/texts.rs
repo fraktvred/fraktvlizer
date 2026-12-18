@@ -1041,6 +1041,12 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     (
+        "set-master-layer",
+        "Master layer",
+        "Plays the master effects after every layer, shown in the MASTER lane. *Off* hides the lane and skips them; they stay in the show.",
+        &[],
+    ),
+    (
         "set-thumbnails",
         "Thumbnails",
         "Which clip thumbnails move. *On hover* moves only the one under the pointer, *Still* none: each takes GPU time the output could use.",

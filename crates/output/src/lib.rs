@@ -202,6 +202,8 @@ pub struct Wanted {
     pub measure: Vec<Clip>,
     /// Draw the heavy generators and effects at full size too (Settings › Heavy looks; `Engine::heavy_at_half`).
     pub heavy_full: bool,
+    /// Skip the show's master chain (Settings › Master layer off; `Engine::master_off`).
+    pub master_off: bool,
     /// Never draw layers smaller when the GPU is over the frame budget (Settings › Over budget; `Engine::budget_ms`).
     pub keep_size: bool,
     /// Pictures a second for the preview monitor and thumbnails (Settings › Preview rate); 0 = `PREVIEW_RATE`.

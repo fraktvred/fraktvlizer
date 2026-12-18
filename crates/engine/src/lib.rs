@@ -224,6 +224,8 @@ pub struct Engine {
     /// `GeneratorDef::half_size` generators and `EffectDef::half_size` effects draw at half size
     /// (Settings › Heavy looks; on unless the user turns it off).
     pub heavy_at_half: bool,
+    /// The show's master chain (`Show::effects`) is skipped: the UI's Settings › Master layer off.
+    pub master_off: bool,
     /// 3D clips drawn for no layer (pictures) draw their mesh and their Post-Processing at half
     /// size: the pictures engine draws twice a thumbnail's size, which 3D, multisampled, doesn't
     /// need, and Jam's nine tiles of one heavy object cost the output its frame rate (user, 2026-11-19).
@@ -580,6 +582,7 @@ impl Engine {
             scratch,
             reduced: HashMap::new(),
             heavy_at_half: true,
+            master_off: false,
             objects_at_half: false,
             pictures_keep_alpha: false,
             plugins_in_pictures: false,

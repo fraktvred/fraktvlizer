@@ -841,6 +841,20 @@ fn a_master_cell_dragged_onto_another_moves_in_the_chain() {
     assert_eq!(kinds(&harness), ["Grade", "Brightness / contrast"]);
 }
 
+/// Settings › Master layer off hides the lane and tells the render thread to skip the chain, which stays in the show.
+#[test]
+fn the_master_layer_off_hides_the_lane_and_skips_the_chain() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.set_size(Vec2::new(1440.0, 900.0));
+    edit_show(&mut harness, |show| show.effects = engine::Effect::correction());
+    assert!(harness.query_by_label("Fold the master lane").is_some());
+    harness.state_mut().prefs.master_layer = false;
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Fold the master lane").is_none() && harness.query_by_label("Grade").is_none());
+    assert!(harness.state().preview.lock().unwrap().wanted.master_off, "the render thread is told");
+    assert_eq!(show(&harness).effects.len(), 2, "the chain stays in the show");
+}
+
 /// A click picks a master cell, and ⌫ then removes that effect from the chain.
 #[test]
 fn a_picked_master_cell_is_removed_by_backspace() {
