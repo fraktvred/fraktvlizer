@@ -138,7 +138,8 @@ impl crate::App {
             "master": show.master.opacity,
             "lights": show.master.lights,
             "blackout": show.master.blackout,
-            "autopilot": self.autopilot_on(),
+            // Classic's, then Jam's
+            "autopilot": self.autopilot.on,
             "targets": { "master": Target::MasterOpacity, "lights": Target::Lights(LightsControl::Master) },
         });
         server.publish("masters", masters.to_string());

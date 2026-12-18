@@ -33,6 +33,9 @@ pub(super) enum Said {
     Effect { stamp: u64, effect: usize, on: bool },
     /// Go to Jam: the laptop to Perform, and Jam on.
     GoJam,
+    /// Jam's (`jam`) or Classic's Autopilot set to `on`, whichever mode the laptop shows (user,
+    /// 2026-12-18: both play at once, so the phone switches each).
+    Autopilot { jam: bool, on: bool },
     /// The page shows Jam's tiles (its Jam tab, visible) or stopped: only then are pictures read
     /// back and sent (M3).
     Watch { tiles: bool },
@@ -55,6 +58,10 @@ pub enum Act {
         on: bool,
     },
     GoJam,
+    Autopilot {
+        jam: bool,
+        on: bool,
+    },
     /// A tap at this time on the app's clock (`App::start`); None while the clocks don't agree yet.
     Tap(Option<f64>),
 }
@@ -97,7 +104,7 @@ pub(super) fn check(said: Said) -> Option<Act> {
         }
         Said::Set { target, on } => {
             let allowed = match target {
-                Target::AutoTempo | Target::BlackoutToggle | Target::Autopilot(AutopilotControl::Toggle) => true,
+                Target::AutoTempo | Target::BlackoutToggle => true,
                 Target::Jam(JamControl::Lock(kind)) => kind < crate::jam::Kind::ALL.len(),
                 _ => false,
             };
@@ -105,6 +112,7 @@ pub(super) fn check(said: Said) -> Option<Act> {
         }
         Said::Effect { stamp, effect, on } => Some(Act::Effect { stamp, effect, on }),
         Said::GoJam => Some(Act::GoJam),
+        Said::Autopilot { jam, on } => Some(Act::Autopilot { jam, on }),
         Said::Pong { .. } | Said::Tap { .. } | Said::Watch { .. } => None,
     }
 }

@@ -72,6 +72,12 @@ impl crate::App {
                     self.jam_control(JamControl::Toggle, 1.0, show);
                 }
             }
+            // in any workspace and mode, as the laptop's chips; a set, never a flip
+            Act::Autopilot { jam, on } => {
+                if self.autopilot.on[jam as usize] != on {
+                    self.autopilot_switch(jam, show);
+                }
+            }
             Act::Tap(at) => engine::lock(&self.tempo).tap(at.unwrap_or(now)),
         }
     }

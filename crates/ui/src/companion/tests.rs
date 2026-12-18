@@ -378,7 +378,7 @@ fn only_a_phone_with_the_token_is_let_in() {
 
 // Below: what a phone's message does to the app and what comes back (testing-gaps plan, step 4).
 
-use crate::controls::{AutopilotControl, JamControl, LightsControl, Target};
+use crate::controls::{JamControl, LightsControl, Target};
 
 /// A test app with a server that counts one phone, so `companion_publish` works the state out;
 /// `state` reads what it published. No socket: what only the phone's thread does has its own test.
@@ -439,6 +439,7 @@ fn kind(act: &Act) -> &'static str {
         Act::Set(..) => "set",
         Act::Effect { .. } => "effect",
         Act::GoJam => "go_jam",
+        Act::Autopilot { .. } => "autopilot",
         Act::Tap(_) => "tap",
     }
 }
@@ -595,14 +596,18 @@ fn every_act_comes_back_in_the_state_sent() {
     assert_eq!(got, before);
 
     // sets, each sent twice: a set never flips back
-    for (to, path) in [
-        (Target::AutoTempo, ["tempo", "auto"]),
-        (Target::BlackoutToggle, ["masters", "blackout"]),
-        (Target::Autopilot(AutopilotControl::Toggle), ["masters", "autopilot"]),
-    ] {
+    for (to, path) in [(Target::AutoTempo, ["tempo", "auto"]), (Target::BlackoutToggle, ["masters", "blackout"])] {
         for on in [true, true, false, false] {
             let got = say(&mut app, &mut show, serde_json::json!({ "set": { "target": target(to), "on": on } }));
             assert_eq!(got[path[0]][path[1]], on, "{to:?} set {on}");
+        }
+    }
+    // each Autopilot set on its own, whichever mode shows (Jam does here)
+    for jam in [false, true] {
+        for on in [true, true, false, false] {
+            let got = say(&mut app, &mut show, serde_json::json!({ "autopilot": { "jam": jam, "on": on } }));
+            assert_eq!(got["masters"]["autopilot"][jam as usize], on, "jam {jam} set {on}");
+            assert_eq!(got["masters"]["autopilot"][!jam as usize], false, "the other stays");
         }
     }
     for on in [true, true, false, false] {
@@ -622,7 +627,11 @@ fn every_act_comes_back_in_the_state_sent() {
     app.companion_publish(&show);
     assert!((state(&app)["tempo"].0["bpm"].as_f64().unwrap() - 120.0).abs() < 1e-6);
 
-    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), ["effect", "go_jam", "press", "set", "tap", "value"], "every kind of Act");
+    assert_eq!(
+        kinds.into_iter().collect::<Vec<_>>(),
+        ["autopilot", "effect", "go_jam", "press", "set", "tap", "value"],
+        "every kind of Act"
+    );
     let mut mended = show.clone();
     mended.mend();
     assert_eq!(mended, show, "what landed is what mend would leave");
