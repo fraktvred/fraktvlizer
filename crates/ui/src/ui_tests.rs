@@ -11,6 +11,7 @@ mod app;
 mod benchmark_dialog;
 mod capture_tab;
 mod depth_band;
+mod dock;
 mod jam;
 mod mappings;
 mod output_tab;

@@ -120,14 +120,10 @@ impl App {
             let (strip, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
             self.master_strip(ui, show, strip, true);
         }
-        // the dock is laid out first, at the bottom, so the deck gets exactly what is left
+        // what is under the deck is laid out first, at the bottom, so the deck gets exactly what is left
         let full = ui.available_rect_before_wrap();
-        // `wide` is the window's width, as the shell stacks by it: this column alone is under
-        // `NARROW` in any window short of full screen, and the dock then left the bottom
-        let deck_height = if !wide { lanes_height(show) + 60.0 } else { (full.height() - DOCK).max(LANE * 2.0) };
-        let deck = Rect::from_min_size(full.min, Vec2::new(full.width(), deck_height));
-        let rect = Rect::from_min_size(Pos2::new(full.left(), deck.bottom()), Vec2::new(full.width(), DOCK));
-        ui.allocate_rect(deck.union(rect), Sense::hover());
+        let (deck, program, panels) = self.split_middle(show, full, wide);
+        ui.allocate_rect(deck.union(panels), Sense::hover());
         let mut deck_ui = ui.new_child(egui::UiBuilder::new().max_rect(deck));
         if self.jam.on {
             self.slot_rects.clear();
@@ -140,34 +136,10 @@ impl App {
                 });
             });
         }
-        ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, LINE));
-        let audio = Rect::from_min_max(rect.min, Pos2::new(rect.left() + rect.width() / 2.3, rect.bottom()));
-        let composition = Rect::from_min_max(Pos2::new(audio.right(), rect.top()), rect.max);
-        ui.painter().vline(audio.right(), rect.y_range(), Stroke::new(1.0, LINE));
-        let mut audio_ui = ui.new_child(egui::UiBuilder::new().max_rect(audio.shrink2(Vec2::new(0.5, 0.5))));
-        {
-            profiling::scope!("audio panel");
-            let gain = self.audio(&mut audio_ui, show);
-            self.map_spot(ui, gain, Target::AudioGain, show);
+        if let Some(rect) = program {
+            self.large_program(ui, show, rect, full.size());
         }
-        let mut composition_ui = ui.new_child(egui::UiBuilder::new().max_rect(composition.shrink2(Vec2::new(0.5, 0.5))));
-        let (spots, settings, dark) = {
-            profiling::scope!("composition panel");
-            // last frame's setup: the dock only asks whether there is a rig and lights its lamp
-            let setup = engine::lock(&self.setup).clone();
-            let lights =
-                self.lights_lamp(show, &setup).map(|lamp| crate::view::side::LightsRow { dark: engine::lock(&self.lights).dark, lamp });
-            composition_panel(&mut composition_ui, show, self.map_mode, lights)
-        };
-        if settings {
-            self.inspect = Inspect::Composition;
-        }
-        if dark {
-            self.lights_control(crate::controls::LightsControl::Dark, 1.0);
-        }
-        for (rect, target) in spots {
-            self.map_spot(ui, rect, target, show);
-        }
+        self.panels(ui, show, panels);
         self.acts(show);
     }
 

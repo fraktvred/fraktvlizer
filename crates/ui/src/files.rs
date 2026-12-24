@@ -146,6 +146,11 @@ pub struct Settings {
     /// The master layer in use (user, 2026-12-18): off hides the MASTER lane and the output skips the
     /// master chain, which stays in the show for when it is on again.
     pub master_layer: bool,
+    /// Perform's Program under the deck, its picture's height there, and Audio and Composition folded to
+    /// a line (`view/dock.rs`; user, 2026-12-24: large and unfolded for everyone at first).
+    pub program_large: bool,
+    pub program_height: f32,
+    pub dock_folded: bool,
     /// The first output window waits for its display (vsync); off for the least latency.
     pub sync_display: bool,
     /// Where the bass band ends and the high band begins, in Hz (`control::Levels::set_crossovers`).
@@ -254,6 +259,9 @@ impl Default for Settings {
             builtins_folded: false,
             master_folded: false,
             master_layer: true,
+            program_large: true,
+            program_height: crate::view::PROGRAM_HEIGHT,
+            dock_folded: false,
             sync_display: true,
             crossovers: control::CROSSOVERS,
             tap_window: control::TAP_WINDOW as f32,
@@ -310,6 +318,7 @@ impl Settings {
             |x: f32, range: std::ops::RangeInclusive<f32>, or: f32| if x.is_finite() { x.clamp(*range.start(), *range.end()) } else { or };
         self.zoom = within(self.zoom, 0.5..=3.0, fallback.zoom);
         self.brightness = within(self.brightness, crate::settings::DIMMEST..=1.0, fallback.brightness);
+        self.program_height = within(self.program_height, crate::view::PROGRAM_HEIGHTS, fallback.program_height);
         // 0 is the output's own rate
         self.preview_rate = within(self.preview_rate, 0.0..=240.0, fallback.preview_rate);
         self.floating.iter_mut().filter_map(|kept| kept.home.as_mut()).for_each(crate::floating::Home::mend);

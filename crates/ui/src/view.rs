@@ -24,12 +24,14 @@ use engine::{Blend, Clip, EFFECTS, Effect, GENERATORS, Param, Show, Signals};
 use output::Setup;
 
 mod browser;
+mod dock;
 mod inspector;
 mod lanes;
 mod master;
 mod side;
 mod slots;
 pub(crate) use browser::*;
+pub use dock::{PROGRAM_HEIGHT, PROGRAM_HEIGHTS};
 pub use inspector::*;
 use side::*;
 pub(crate) use slots::*;
@@ -42,8 +44,6 @@ const HEADER: f32 = 224.0;
 const GAP: f32 = 2.0;
 /// The top bar's Launch picker: "Launch  Beat" fits; wider, the show's name leaves the bar at 1440.
 pub const LAUNCH_WIDTH: f32 = 122.0;
-/// Height of the Audio and Composition panels under the deck.
-const DOCK: f32 = 172.0;
 /// The browser's search field, which `/` focuses in Perform.
 pub const BROWSER_FIND: &str = "browser-find";
 
@@ -471,6 +471,7 @@ impl App {
         self.also_selected.retain(|layer| *layer < show.layers.len());
         self.perform_keys(ui, show);
         let wide = ui.available_width() >= NARROW;
+        self.find_program_room(ui.available_size(), wide);
         crate::shell::columns(
             self,
             ui,

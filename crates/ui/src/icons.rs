@@ -11,6 +11,8 @@ pub enum Icon {
     Fader,
     /// The picker chevron, 8×5.
     Down,
+    /// Brings back what was folded down, 8×5.
+    Up,
     /// A submenu, 5×8.
     Right,
     Lock,
@@ -56,6 +58,8 @@ pub enum Icon {
     Warn,
     /// Open in a window of its own: a box with an arrow leaving its corner.
     Detach,
+    /// Program large under the deck: a window with its lower half filled.
+    Large,
     /// File › Open…: a folder.
     Folder,
     /// File › Save: an arrow down into a tray.
@@ -74,7 +78,7 @@ impl Icon {
         match self {
             Icon::Wave => Vec2::new(12.0, 8.0),
             Icon::Fader => Vec2::new(12.0, 10.0),
-            Icon::Down => Vec2::new(8.0, 5.0),
+            Icon::Down | Icon::Up => Vec2::new(8.0, 5.0),
             Icon::Right => Vec2::new(5.0, 8.0),
             Icon::Lock => Vec2::new(9.0, 11.0),
             Icon::Eye | Icon::Shut => Vec2::new(12.0, 8.0),
@@ -92,7 +96,7 @@ impl Icon {
             Icon::Record => Vec2::new(8.0, 8.0),
             Icon::Camera => Vec2::new(12.0, 11.0),
             Icon::Search => Vec2::new(10.0, 10.0),
-            Icon::Detach | Icon::Folder | Icon::Save | Icon::Picture | Icon::Package | Icon::Gear => Vec2::new(12.0, 12.0),
+            Icon::Detach | Icon::Large | Icon::Folder | Icon::Save | Icon::Picture | Icon::Package | Icon::Gear => Vec2::new(12.0, 12.0),
             Icon::Check => Vec2::new(9.0, 7.0),
             Icon::Warn => Vec2::new(14.0, 14.0),
         }
@@ -132,6 +136,11 @@ impl Icon {
                 painter.add(Shape::line(vec![at(7.0, 1.0), at(11.0, 1.0), at(11.0, 5.0)], line(1.2)));
                 painter.line_segment([at(11.0, 1.0), at(6.0, 6.0)], line(1.2));
                 painter.add(Shape::line(vec![at(9.0, 7.0), at(9.0, 11.0), at(1.0, 11.0), at(1.0, 3.0), at(5.0, 3.0)], line(1.2)));
+            }
+            Icon::Large => {
+                let window = Rect::from_min_max(at(1.5, 2.0), at(10.5, 10.0));
+                painter.rect_stroke(window, 0.0, line(1.2), eframe::egui::StrokeKind::Middle);
+                painter.rect_filled(window.with_min_y(at(0.0, 6.0).y), 0.0, colour);
             }
             Icon::Folder => {
                 let outline = [(1.0, 2.0), (4.5, 2.0), (5.8, 3.6), (11.0, 3.6), (11.0, 10.4), (1.0, 10.4)];
@@ -189,6 +198,9 @@ impl Icon {
             }
             Icon::Down => {
                 painter.add(Shape::line(vec![at(1.0, 1.0), at(4.0, 4.0), at(7.0, 1.0)], line(1.5)));
+            }
+            Icon::Up => {
+                painter.add(Shape::line(vec![at(1.0, 4.0), at(4.0, 1.0), at(7.0, 4.0)], line(1.5)));
             }
             Icon::Right => {
                 painter.add(Shape::line(vec![at(1.0, 1.0), at(4.0, 4.0), at(1.0, 7.0)], line(1.5)));

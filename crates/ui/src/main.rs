@@ -364,6 +364,8 @@ struct App {
     /// The Program and Preview monitors drawn this frame, and last frame's: a modal's scrim leaves those lit.
     monitors: Vec<egui::Rect>,
     lit: Vec<egui::Rect>,
+    /// Perform has room for the large Program this frame (`view/dock.rs`).
+    program_room: bool,
     /// Perform: the cued clip (Preview), the picked clip (what ⌘C and ⌫ act on, and what the
     /// inspector shows), the clips ⇧- or ⌘-picked with it, the copied clips.
     cue: Option<clips::Slot>,
@@ -634,6 +636,7 @@ impl App {
             keyboard: false,
             monitors: Vec::new(),
             lit: Vec::new(),
+            program_room: false,
             conflict: None,
             parked: Vec::new(),
             mapping_filter: 0,
@@ -1084,9 +1087,10 @@ impl App {
         let epoch = self.wanted.get_mut().epoch;
         let mut wanted = std::mem::replace(self.wanted.get_mut(), output::Wanted { epoch, ..Default::default() });
         wanted.at = Some(Instant::now());
-        wanted.large = matches!(self.workspace, Workspace::Output | Workspace::Lights | Workspace::Capture)
+        // Perform's large Program has asked for its own while it drew (`App::large_program`)
+        wanted.large |= matches!(self.workspace, Workspace::Output | Workspace::Lights | Workspace::Capture)
             || self.floating.shows(floating::View::Program);
-        wanted.view_program = self.workspace == Workspace::ThreeD && self.three.composition;
+        wanted.view_program |= self.workspace == Workspace::ThreeD && self.three.composition;
         wanted.whole_program = self.floating.shows_pixels();
         let shown = info::current(ctx);
         wanted.source = shown.source;

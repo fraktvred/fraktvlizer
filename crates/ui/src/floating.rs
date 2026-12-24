@@ -285,26 +285,29 @@ fn put(ui: &Ui, rect: Rect, per_point: f32) {
 }
 
 impl App {
-    /// A monitor's caption in Perform with its window button: lit while the view has a window,
-    /// a click opens one (or closes the ones it has).
-    pub(crate) fn monitor_caption(&mut self, ui: &mut Ui, view: View, colour: Color32, note: &str) {
-        let shown = self.floating.shows(view);
+    /// A monitor's caption in Perform with its window button, and Program's with the one that makes it
+    /// large where there is room (`App::program_room`).
+    pub(crate) fn monitor_caption(&mut self, ui: &mut Ui, show: &Show, view: View, colour: Color32, note: &str) {
+        let large = view == View::Program && self.program_room;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let words = Vec2::new(ui.available_width() - 18.0 - 4.0, 18.0);
+            let buttons = if large { 2.0 } else { 1.0 };
+            let words = Vec2::new(ui.available_width() - buttons * (18.0 + 4.0), 18.0);
             ui.allocate_ui(words, |ui| crate::view::caption(ui, view.name(), colour, note));
-            if Button::icon(Icon::Detach, "Open in a window")
-                .on(shown)
-                .quiet()
-                .height(18.0)
-                .width(18.0)
-                .show(ui)
-                .hint(ui, "float-open")
-                .clicked()
-            {
-                self.floating.toggle(view);
+            if large {
+                self.large_button(ui, show);
             }
+            self.float_button(ui, view);
         });
+    }
+
+    /// The button that opens `view` in a window of its own: lit while it has one, a click then closes it.
+    pub(crate) fn float_button(&mut self, ui: &mut Ui, view: View) {
+        let shown = self.floating.shows(view);
+        let button = Button::icon(Icon::Detach, "Open in a window").on(shown).quiet().height(18.0).width(18.0);
+        if button.show(ui).hint(ui, "float-open").clicked() {
+            self.floating.toggle(view);
+        }
     }
 
     /// Draws every floating window, from the control window's frame, and keeps them in the settings.

@@ -19,6 +19,25 @@ pub const TEXTS: &[Text] = &[
         &[("Drag", "Change"), ("Double-click", "Full")],
     ),
     ("more-dark", "Dark", "Takes the lights out and leaves the screens. Blackout takes both.", &[("⇧B", "Toggle")]),
+    // the large Program and the panels under the deck (view/dock.rs)
+    (
+        "program-large",
+        "Large Program",
+        "Shows Program under the deck, lit while it is there. Click again to put it back.",
+        &[("Click", "Toggle")],
+    ),
+    (
+        "program-seam",
+        "Program height",
+        "Sizes the large Program. The deck above scrolls when it gets short.",
+        &[("Drag", "Resize"), ("Double-click", "Reset")],
+    ),
+    (
+        "panels-fold",
+        "Audio and Composition",
+        "Folds both panels to one line, or brings them back. The large Program takes the room.",
+        &[("Click", "Hide / show")],
+    ),
     // floating monitors (floating.rs)
     (
         "float-open",

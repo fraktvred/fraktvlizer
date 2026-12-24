@@ -20,6 +20,8 @@ impl App {
         Some(match target {
             Target::AutoTempo => engine::lock(&self.tempo).auto,
             Target::AutoGain => self.levels.auto_gain(),
+            Target::LargeProgram => self.prefs.program_large,
+            Target::Panels => !self.prefs.dock_folded,
             Target::Jam(JamControl::Toggle) => self.jam.on,
             Target::Jam(JamControl::Lock(kind)) => *self.jam.locks.get(kind)?,
             Target::Autopilot(AutopilotControl::Toggle) => self.autopilot_on(),
@@ -165,6 +167,16 @@ impl App {
             Target::AutoGain => {
                 if pressed {
                     self.levels.set_auto_gain(!self.levels.auto_gain());
+                }
+            }
+            Target::LargeProgram => match (pressed, self.jam.on) {
+                (true, true) => self.refuse("Program is large in Classic only: Jam's tiles keep their room"),
+                (true, false) => self.toggle_large_program(),
+                _ => {}
+            },
+            Target::Panels => {
+                if pressed {
+                    self.toggle_panels();
                 }
             }
             // fired at once by hand (Launch off): Autopilot counts from here

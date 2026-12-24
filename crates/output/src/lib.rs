@@ -233,7 +233,7 @@ pub struct Cells {
 
 /// The program picture's size while `Wanted::large`: nine times the pixels of the monitor's, so
 /// only asked for where it is shown big.
-const LARGE_PROGRAM: (u32, u32) = (960, 540);
+pub const LARGE_PROGRAM: (u32, u32) = (960, 540);
 
 /// The 3D tab's view (`Wanted::view`): about the size it is shown at on a 2× display. A mesh is
 /// antialiased by its own 4× MSAA, so it is drawn at this size, not twice it as thumbnails are.

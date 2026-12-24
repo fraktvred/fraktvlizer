@@ -151,6 +151,11 @@ pub enum Target {
     SpeedDouble,
     /// The same for ½×.
     SpeedHalf,
+    /// Program large under Perform's deck, or back in the side column, on each press (user, 2026-12-24).
+    /// This computer's layout, no part of the show, as `Panels`.
+    LargeProgram,
+    /// Perform's Audio and Composition panels folded to a line, or shown, on each press.
+    Panels,
 }
 
 /// Whether Speed reads `at` as its box shows it (two places): the ×2 / ×½ toggles are lit by the
@@ -243,6 +248,8 @@ impl Target {
             Target::StopAll,
             Target::AudioGain,
             Target::AutoGain,
+            Target::LargeProgram,
+            Target::Panels,
         ];
         all.extend(JamControl::all().into_iter().map(Target::Jam));
         all.extend(crate::capture::CaptureControl::ALL.into_iter().map(Target::Capture));
@@ -348,6 +355,8 @@ impl Target {
             }
             Target::AudioGain => "Audio › gain".into(),
             Target::AutoGain => "Audio › auto gain".into(),
+            Target::LargeProgram => "Perform › large Program".into(),
+            Target::Panels => "Perform › Audio and Composition panels".into(),
             Target::AutoTempo => "Tempo › auto".into(),
             Target::Bpm => "Tempo › BPM".into(),
             Target::GroupSolo(g) => format!("{} › solo", group(g)),
@@ -464,6 +473,8 @@ impl Target {
             Target::Deck(deck) => format!("Deck {}", deck + 1),
             Target::AudioGain => "Audio gain".into(),
             Target::AutoGain => "Auto gain".into(),
+            Target::LargeProgram => "Large Program".into(),
+            Target::Panels => "Panels".into(),
             Target::AutoTempo => "Auto tempo".into(),
             Target::Bpm => "BPM".into(),
             Target::GroupSolo(group) => format!("Solo group {}", group + 1),
@@ -565,7 +576,9 @@ impl Target {
             | Target::Gate(_)
             | Target::FrameRate(_)
             | Target::SpeedDouble
-            | Target::SpeedHalf => {}
+            | Target::SpeedHalf
+            | Target::LargeProgram
+            | Target::Panels => {}
         }
         places
     }
@@ -682,6 +695,8 @@ impl Target {
             | Target::SpeedHalf
             | Target::AutoTempo
             | Target::AutoGain
+            | Target::LargeProgram
+            | Target::Panels
             | Target::GroupSolo(_)
             | Target::GroupBypass(_)
             | Target::ObjectSwitch { .. }
@@ -886,6 +901,8 @@ impl Target {
             | Target::Deck(_)
             | Target::AudioGain
             | Target::AutoGain
+            | Target::LargeProgram
+            | Target::Panels
             | Target::Jam(_)
             | Target::Capture(_)
             | Target::Autopilot(_)

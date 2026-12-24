@@ -1,0 +1,277 @@
+//! What sits under Perform's deck: the large Program picture with the seam that sizes it (user, 2026-12-24:
+//! the monitor in the side column was tiny, and a floating window always covers a control), then the Audio
+//! and Composition panels, which fold to one line.
+
+use super::lanes::lanes_height;
+use super::*;
+use crate::floating::View;
+use crate::widgets::{caps_job, meter, strip_at, strip_room};
+
+/// Height of the Audio and Composition panels, and of the line they fold to.
+const PANELS: f32 = 172.0;
+const FOLDED: f32 = 24.0;
+/// What folding the panels frees; the large Program takes it, so the deck stays as it is.
+const FREED: f32 = PANELS - FOLDED;
+const SEAM: f32 = 8.0;
+/// Around the picture, room for its 2 px edge.
+const PAD: f32 = 4.0;
+/// What the large Program needs besides its picture: the seam, its strip and the pads.
+const CHROME: f32 = SEAM + 24.0 + 2.0 * PAD;
+/// The deck keeps this much however tall the picture is; it scrolls.
+const LEAST_DECK: f32 = LANE * 2.0;
+const LEAST_PROGRAM: f32 = 120.0;
+/// The large picture's height until the seam is dragged, with the panels open (a guess).
+pub const PROGRAM_HEIGHT: f32 = 304.0;
+/// What `Settings::program_height` may hold: below `LEAST_PROGRAM`, since it leaves out what folding adds.
+pub const PROGRAM_HEIGHTS: std::ops::RangeInclusive<f32> = LEAST_PROGRAM - FREED..=4000.0;
+
+/// The tallest 16:9 picture a middle column of `column` has room for over panels `panels` tall.
+fn tallest(column: Vec2, panels: f32) -> f32 {
+    ((column.x - 2.0 * PAD) * 9.0 / 16.0).min(column.y - panels - CHROME - LEAST_DECK)
+}
+
+/// The large picture's height where `kept` (`Settings::program_height`) was asked for.
+fn picture_height(column: Vec2, kept: f32, folded: bool) -> f32 {
+    let (panels, freed) = if folded { (FOLDED, FREED) } else { (PANELS, 0.0) };
+    (kept + freed).min(tallest(column, panels)).max(LEAST_PROGRAM)
+}
+
+impl App {
+    fn panels_height(&self) -> f32 {
+        if self.prefs.dock_folded { FOLDED } else { PANELS }
+    }
+
+    /// Settles, before the columns draw, whether the large Program has room this frame: the side column
+    /// draws first and must know. Classic only (user, 2026-12-24), so Jam's tiles keep their size.
+    pub(crate) fn find_program_room(&mut self, page: Vec2, wide: bool) {
+        let above = 24.0 + if self.autopilot_on() { crate::autopilot::BAR } else { 0.0 };
+        let column = Vec2::new(page.x - crate::shell::LEFT - crate::shell::RIGHT, page.y - above);
+        self.program_room = wide && !self.jam.on && tallest(column, self.panels_height()) >= LEAST_PROGRAM;
+    }
+
+    /// Whether Program is under the deck now rather than in the side column.
+    pub(crate) fn program_is_large(&self) -> bool {
+        self.program_room && self.prefs.program_large && !self.jam.on
+    }
+
+    pub(crate) fn toggle_large_program(&mut self) {
+        self.prefs.program_large = !self.prefs.program_large;
+        self.save_settings();
+    }
+
+    pub(crate) fn toggle_panels(&mut self) {
+        self.prefs.dock_folded = !self.prefs.dock_folded;
+        self.save_settings();
+    }
+
+    /// Lit while Program is under the deck: an icon as quiet as the window button beside it (user,
+    /// 2026-12-24: a worded toggle broke the caption's row).
+    pub(crate) fn large_button(&mut self, ui: &mut Ui, show: &Show) {
+        let button = Button::icon(Icon::Large, "Large Program").on(self.program_is_large()).quiet().height(18.0).width(18.0);
+        let button = button.show(ui).hint(ui, "program-large");
+        if !self.map_spot(ui, button.rect, Target::LargeProgram, show) && button.clicked() {
+            self.toggle_large_program();
+        }
+    }
+
+    /// Splits `full`, the middle column under its strips, into the deck, which it returns, and what is under it.
+    pub(crate) fn split_middle(&self, show: &Show, full: Rect, wide: bool) -> (Rect, Option<Rect>, Rect) {
+        let panels = self.panels_height();
+        let program =
+            self.program_is_large().then(|| picture_height(full.size(), self.prefs.program_height, self.prefs.dock_folded) + CHROME);
+        // `wide` is the window's width, as the shell stacks by it: this column alone is under
+        // `NARROW` in any window short of full screen, and the dock then left the bottom
+        let deck = if wide { (full.height() - panels - program.unwrap_or(0.0)).max(LEAST_DECK) } else { lanes_height(show) + 60.0 };
+        let row = |top: f32, height: f32| Rect::from_min_size(Pos2::new(full.left(), top), Vec2::new(full.width(), height));
+        let deck = row(full.top(), deck);
+        let program = program.map(|height| row(deck.bottom(), height));
+        (deck, program, row(program.map_or(deck.bottom(), |rect| rect.bottom()), panels))
+    }
+
+    /// Program under the deck in `rect`: the seam, its strip, the picture. `column` is the middle column's size.
+    pub(crate) fn large_program(&mut self, ui: &mut Ui, show: &Show, rect: Rect, column: Vec2) {
+        // an id space of its own: it comes and goes above the panels (crates/ui/CLAUDE.md, ids)
+        let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect).scope_id(Id::unique("large program")));
+        let ui = &mut panel;
+        let height = rect.height() - CHROME;
+        let width = height * 16.0 / 9.0;
+        self.program_seam(ui, Rect::from_min_size(rect.min, Vec2::new(rect.width(), SEAM)), column, height);
+
+        let header = Rect::from_min_size(rect.min + Vec2::new(0.0, SEAM), Vec2::new(rect.width(), 24.0));
+        strip_at(ui, header, "Program", "");
+        let room = strip_room(ui, header, caps_job("Program"));
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(layout));
+        buttons.spacing_mut().item_spacing.x = 4.0;
+        self.float_button(&mut buttons, View::Program);
+        self.large_button(&mut buttons, show);
+        let left = buttons.min_rect().left() - 12.0;
+        // a composition of another shape fills only part of the 16:9 monitor
+        let frame = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+        let pixels = composition_in(frame, show).size() * ui.pixels_per_point();
+        crate::meta::Meta::new()
+            .number(crate::widgets::size_label(show.width, show.height), MUTE)
+            .item(format!("shown at {:.0} × {:.0}", pixels.x, pixels.y), MUTE)
+            .fit(ui.painter(), left - room.left())
+            .place(ui, Pos2::new(left, header.center().y), Align2::RIGHT_CENTER);
+
+        let stage = Rect::from_min_max(header.left_bottom(), rect.max);
+        ui.painter().rect_filled(stage, 0.0, STAGE);
+        let picture = Rect::from_center_size(stage.center(), Vec2::new(width, height));
+        let mut picture_ui = ui.new_child(egui::UiBuilder::new().max_rect(picture));
+        self.program(&mut picture_ui, width).hint(ui, "monitor");
+        // the side column's picture is soft at this size
+        let wanted = self.wanted.get_mut();
+        (wanted.large, wanted.view_program) = (true, width * ui.pixels_per_point() > output::LARGE_PROGRAM.0 as f32);
+    }
+
+    /// The bar over the large Program, dragged up for a bigger picture (`height` now).
+    fn program_seam(&mut self, ui: &mut Ui, rect: Rect, column: Vec2, height: f32) {
+        let seam = ui.interact(rect, ui.scope_id().with("seam"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        ui.painter().rect_filled(rect, 0.0, if seam.hovered() || seam.dragged() { RAISED } else { CONTROL });
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::new(48.0, 2.0)), 0.0, focus());
+        let mut taller = if seam.dragged() { -seam.drag_delta().y } else { 0.0 };
+        if seam.has_focus() {
+            // as `Value` does: the arrows move the seam instead of the focus
+            let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(seam.id, filter));
+            taller += 8.0 * ui.input(|input| f32::from(input.key_pressed(Key::ArrowUp)) - f32::from(input.key_pressed(Key::ArrowDown)));
+        }
+        let freed = if self.prefs.dock_folded { FREED } else { 0.0 };
+        if taller != 0.0 {
+            let most = tallest(column, self.panels_height()).max(LEAST_PROGRAM);
+            self.prefs.program_height = (height + taller).clamp(LEAST_PROGRAM, most) - freed;
+        }
+        if seam.double_clicked() {
+            self.prefs.program_height = PROGRAM_HEIGHT;
+        }
+        // a drag is written once, as it ends
+        if seam.drag_stopped() || seam.double_clicked() || taller != 0.0 && !seam.dragged() {
+            self.save_settings();
+        }
+        reachable(ui, &seam, || WidgetInfo::slider(true, f64::from(height), "Program height"));
+        seam.hint(ui, "program-seam");
+    }
+
+    /// Audio and Composition in `rect`, or the line they fold to.
+    pub(crate) fn panels(&mut self, ui: &mut Ui, show: &mut Show, rect: Rect) {
+        // id spaces of their own: the large Program above comes and goes, and so do they
+        let child = |ui: &mut Ui, rect: Rect, salt: &str| {
+            ui.new_child(egui::UiBuilder::new().max_rect(rect).scope_id(Id::unique(("panels under the deck", salt))))
+        };
+        let audio = rect.with_max_x(rect.left() + rect.width() / 2.3);
+        let composition = rect.with_min_x(audio.right());
+        if self.prefs.dock_folded {
+            let mut line = child(ui, rect, "folded");
+            self.folded_panels(&mut line, show, audio, composition);
+            ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, LINE));
+            return;
+        }
+        ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, LINE));
+        ui.painter().vline(audio.right(), rect.y_range(), Stroke::new(1.0, LINE));
+        let mut audio_ui = child(ui, audio.shrink(0.5), "audio");
+        {
+            profiling::scope!("audio panel");
+            let gain = self.audio(&mut audio_ui, show);
+            self.map_spot(ui, gain, Target::AudioGain, show);
+        }
+        let mut composition_ui = child(ui, composition.shrink(0.5), "composition");
+        let (spots, settings, dark) = {
+            profiling::scope!("composition panel");
+            // last frame's setup: the dock only asks whether there is a rig and lights its lamp
+            let setup = engine::lock(&self.setup).clone();
+            let lights = self.lights_lamp(show, &setup).map(|lamp| LightsRow { dark: engine::lock(&self.lights).dark, lamp });
+            composition_panel(&mut composition_ui, show, self.map_mode, lights)
+        };
+        if settings {
+            self.inspect = Inspect::Composition;
+        }
+        if dark {
+            self.lights_control(crate::controls::LightsControl::Dark, 1.0);
+        }
+        for (rect, target) in spots {
+            self.map_spot(ui, rect, target, show);
+        }
+        let fold = Rect::from_min_size(Pos2::new(composition.right() - 4.0 - FOLD, composition.top() + 3.0), Vec2::splat(FOLD));
+        self.panels_button(&mut composition_ui, show, fold);
+    }
+
+    /// The arrow that folds the panels, or brings them back.
+    fn panels_button(&mut self, ui: &mut Ui, show: &Show, at: Rect) {
+        let (icon, label) =
+            if self.prefs.dock_folded { (Icon::Up, "Show Audio and Composition") } else { (Icon::Down, "Hide Audio and Composition") };
+        let button = ui.put(at, |ui: &mut Ui| Button::icon(icon, label).quiet().height(at.height()).width(at.width()).show(ui));
+        let button = button.hint(ui, "panels-fold");
+        if !self.map_spot(ui, button.rect, Target::Panels, show) && button.clicked() {
+            self.toggle_panels();
+        }
+    }
+
+    /// The panels as one line: the levels, Kick and Hats, then the crossfader's value and Strobe.
+    fn folded_panels(&mut self, ui: &mut Ui, show: &mut Show, audio: Rect, composition: Rect) {
+        strip_at(ui, audio.union(composition), "Audio", "");
+        let (bands, spectrum) = (self.levels.bands(), self.levels.spectrum());
+        let mut x = strip_room(ui, audio, caps_job("Audio")).left();
+        for (level, band) in bands.into_iter().zip(["BASS", "MID", "HIGH"]) {
+            let name = ui.painter().layout_no_wrap(band.into(), mono(TYPE_TAG), MUTE);
+            let bar = Rect::from_min_size(Pos2::new(x + name.size().x + 5.0, audio.center().y - 4.0), Vec2::new(27.0, 8.0));
+            if bar.right() > audio.right() - 8.0 {
+                break;
+            }
+            ui.painter().galley(Pos2::new(x, audio.center().y - name.size().y / 2.0), name, MUTE);
+            meter(ui, bar, level, 0.0);
+            x = bar.right() + 10.0;
+        }
+        let signals = Signals { bands, spectrum, ..Signals::default() };
+        for (name, (low, high)) in [("KICK", engine::KICK_HZ), ("HATS", engine::HATS_HZ)] {
+            let spot = Rect::from_min_size(Pos2::new(x, audio.top()), Vec2::new(48.0, audio.height()));
+            if spot.right() <= audio.right() {
+                lamp(ui, spot, name, signals.loudest(low, high));
+            }
+            x = spot.right() + 8.0;
+        }
+
+        let fold = Rect::from_center_size(Pos2::new(composition.right() - 4.0 - FOLD / 2.0, composition.center().y), Vec2::splat(FOLD));
+        self.panels_button(ui, show, fold);
+        let strobe = Rect::from_min_size(Pos2::new(fold.left() - 4.0 - 72.0, composition.top() + 1.0), Vec2::new(72.0, ROW));
+        let strobing = show.master.strobe || show.master.strobe_auto;
+        let button = ui.put(strobe, |ui: &mut Ui| {
+            let button = if strobing { Button::new("STROBE").chip() } else { Button::new("Strobe") };
+            button.key("S").width(strobe.width()).height(ROW).show(ui).hint(ui, "strobe")
+        });
+        if !self.map_spot(ui, button.rect, Target::StrobeToggle, show) && button.clicked() {
+            (show.master.strobe, show.master.strobe_auto) = (!strobing, false);
+        }
+        let fader = Rect::from_min_size(Pos2::new(strobe.left() - 4.0 - 104.0, strobe.top()), Vec2::new(104.0, ROW));
+        let value = ui.put(fader, |ui: &mut Ui| {
+            Value::new("A / B", &mut show.crossfader.position, 0.0..=1.0).default(0.5).show(ui, fader.width()).hint(ui, "xfade")
+        });
+        self.map_spot(ui, value.rect, Target::Crossfader, show);
+        let title = ui.painter().layout_job(caps_job("Composition"));
+        let at = Pos2::new(composition.left() + 10.0, composition.center().y - title.size().y / 2.0);
+        if at.x + title.size().x + 8.0 <= fader.left() {
+            ui.painter().galley(at, title, MUTE);
+        }
+    }
+}
+
+/// The fold arrow's side.
+pub(crate) const FOLD: f32 = 18.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The design canvas's sizes at 1440 × 900: folding hands its room to the picture, which stops at the
+    /// column's width and never squeezes the deck out.
+    #[test]
+    fn the_large_program_takes_what_folding_frees_and_leaves_the_deck_room() {
+        let column = Vec2::new(880.0, 814.0);
+        assert_eq!(picture_height(column, PROGRAM_HEIGHT, false), 304.0);
+        assert_eq!(picture_height(column, PROGRAM_HEIGHT, true), 304.0 + FREED);
+        assert_eq!(picture_height(column, 4000.0, false), 814.0 - PANELS - CHROME - LEAST_DECK);
+        assert_eq!(picture_height(column, 4000.0, true), 872.0 * 9.0 / 16.0);
+        assert_eq!(picture_height(column, *PROGRAM_HEIGHTS.start(), true), LEAST_PROGRAM);
+        assert!(tallest(Vec2::new(880.0, 400.0), PANELS) < LEAST_PROGRAM, "a low window keeps the small monitor");
+    }
+}

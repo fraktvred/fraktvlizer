@@ -19,6 +19,8 @@ pub(crate) fn composition_panel(
     lights: Option<LightsRow>,
 ) -> (Vec<(Rect, Target)>, bool, bool) {
     let rect = strip(ui, "Composition", "");
+    // the arrow that folds the panels is at its end (`App::panels`)
+    let rect = rect.with_max_x(rect.right() - super::dock::FOLD);
     let room = crate::widgets::strip_room(ui, rect, crate::widgets::caps_job("Composition"));
     // narrow, the size and rate go first: Settings is the link
     let summary = |colour, full| {
@@ -359,7 +361,9 @@ impl App {
         self.frame_rate_menu(ui, rect, (&fps, colour), show);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             profiling::scope!("monitors");
-            let half = (ui.available_width() - 6.0) / 2.0;
+            // Program under the deck leaves Preview the whole width
+            let large = self.program_is_large();
+            let half = if large { ui.available_width() } else { (ui.available_width() - 6.0) / 2.0 };
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.vertical(|ui| {
@@ -368,12 +372,17 @@ impl App {
                     let cued = self.preview_caption.take().unwrap_or_else(|| {
                         self.cue.and_then(|cue| clips::clip(show, cue)).map_or("empty".into(), |clip| clip.title().to_string())
                     });
-                    self.monitor_caption(ui, crate::floating::View::Preview, DIM, &cued);
+                    self.monitor_caption(ui, show, crate::floating::View::Preview, DIM, &cued);
                 });
+                if large {
+                    return;
+                }
                 ui.vertical(|ui| {
                     ui.set_width(half);
                     self.program(ui, half).hint(ui, "monitor");
-                    self.monitor_caption(ui, crate::floating::View::Program, FG, &crate::widgets::size_label(show.width, show.height));
+                    // the size has no room beside two buttons; the Composition strip says it too
+                    let size = if self.program_room { String::new() } else { crate::widgets::size_label(show.width, show.height) };
+                    self.monitor_caption(ui, show, crate::floating::View::Program, FG, &size);
                 });
             });
         });
@@ -440,7 +449,7 @@ impl App {
 }
 
 /// The largest rect of the composition's shape centred in `rect`, for a monitor of another shape.
-fn composition_in(rect: Rect, show: &Show) -> Rect {
+pub(crate) fn composition_in(rect: Rect, show: &Show) -> Rect {
     let aspect = show.width.max(1) as f32 / show.height.max(1) as f32;
     let size = if aspect >= rect.aspect_ratio() {
         Vec2::new(rect.width(), rect.width() / aspect)
