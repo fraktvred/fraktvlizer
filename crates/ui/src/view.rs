@@ -31,7 +31,7 @@ mod master;
 mod side;
 mod slots;
 pub(crate) use browser::*;
-pub use dock::{PROGRAM_HEIGHT, PROGRAM_HEIGHTS};
+pub use dock::PROGRAM_HEIGHTS;
 pub use inspector::*;
 use side::*;
 pub(crate) use slots::*;

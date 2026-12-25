@@ -37,24 +37,26 @@ fn program_starts_large_and_its_icon_puts_it_back() {
 #[test]
 fn the_seam_sizes_the_large_program() {
     let mut harness = laptop();
-    let start = harness.state().prefs.program_height;
+    let top = |harness: &Harness<crate::App>| seam(harness).unwrap().top();
+    assert_eq!(harness.state().prefs.program_height, None, "it goes by the window until dragged");
+    let start = top(&harness);
     let at = seam(&harness).unwrap().center();
     drag(&mut harness, at, Vec2::new(0.0, 100.0), Modifiers::NONE);
-    assert!((harness.state().prefs.program_height - (start - 100.0)).abs() < 1.0, "{}", harness.state().prefs.program_height);
+    assert!((top(&harness) - (start + 100.0)).abs() < 1.0, "{} from {start}", top(&harness));
+    assert!(harness.state().prefs.program_height.is_some());
     let at = seam(&harness).unwrap().center();
     drag(&mut harness, at, Vec2::new(0.0, -800.0), Modifiers::NONE);
-    let tallest = harness.state().prefs.program_height;
-    assert!(tallest > start && seam(&harness).unwrap().top() > 200.0, "the deck keeps its room: {tallest}");
+    assert!(top(&harness) < start && top(&harness) > 200.0, "the deck keeps its room: {}", top(&harness));
     harness.run_steps(20);
     let at = seam(&harness).unwrap().center();
     double_click(&mut harness, at);
     harness.run_steps(2);
-    assert_eq!(harness.state().prefs.program_height, start);
+    assert_eq!((harness.state().prefs.program_height, top(&harness)), (None, start));
     harness.get_by_label("Program height").focus();
     harness.run_steps(2);
     harness.key_press(Key::ArrowDown);
     harness.run_steps(2);
-    assert_eq!(harness.state().prefs.program_height, start - 8.0);
+    assert!((top(&harness) - (start + 8.0)).abs() < 0.1, "{} from {start}", top(&harness));
 }
 
 /// Folding hands the panels' room to Program and leaves the deck as it was; the line keeps Strobe and the

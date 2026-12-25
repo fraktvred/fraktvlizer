@@ -7,7 +7,7 @@
 use super::*;
 
 /// The open lane's height: three rows of the header with its margins.
-const OPEN: f32 = 6.0 + 3.0 * ROW + 2.0 * 4.0 + 6.0;
+pub(super) const OPEN: f32 = 6.0 + 3.0 * ROW + 2.0 * 4.0 + 6.0;
 /// The folded lane's height, and Jam's strip's.
 const STRIP: f32 = 24.0;
 /// A value's row in a cell.

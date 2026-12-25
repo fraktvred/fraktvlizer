@@ -20,8 +20,11 @@ const CHROME: f32 = SEAM + 24.0 + 2.0 * PAD;
 /// The deck keeps this much however tall the picture is; it scrolls.
 const LEAST_DECK: f32 = LANE * 2.0;
 const LEAST_PROGRAM: f32 = 120.0;
-/// The large picture's height until the seam is dragged, with the panels open (a guess).
-pub const PROGRAM_HEIGHT: f32 = 304.0;
+/// The large picture's height until the seam is dragged, with the panels open (a guess): the first where the
+/// window has room, down to the second where the deck would show fewer than `START_LAYERS`.
+const START: f32 = 304.0;
+const LEAST_START: f32 = 200.0;
+const START_LAYERS: f32 = 2.5;
 /// What `Settings::program_height` may hold: below `LEAST_PROGRAM`, since it leaves out what folding adds.
 pub const PROGRAM_HEIGHTS: std::ops::RangeInclusive<f32> = LEAST_PROGRAM - FREED..=4000.0;
 
@@ -30,7 +33,17 @@ fn tallest(column: Vec2, panels: f32) -> f32 {
     ((column.x - 2.0 * PAD) * 9.0 / 16.0).min(column.y - panels - CHROME - LEAST_DECK)
 }
 
-/// The large picture's height where `kept` (`Settings::program_height`) was asked for.
+/// The height the large picture starts at in a middle column `room` tall, with the MASTER lane or without. It
+/// goes by the window, never by the show or what is folded, so the picture doesn't jump in the middle of a set.
+fn start_height(room: f32, master: bool) -> f32 {
+    // the deck's margin, its add buttons and column buttons (`App::lanes`)
+    let head = 8.0 + ROW + 4.0 + 20.0 + GAP + 4.0;
+    let master = if master { super::master::OPEN + 8.0 } else { 0.0 };
+    let deck = head + master + START_LAYERS * (LANE + GAP);
+    (room - PANELS - CHROME - deck).clamp(LEAST_START, START)
+}
+
+/// The large picture's height where `kept` (`Settings::program_height`, or `start_height`) was asked for.
 fn picture_height(column: Vec2, kept: f32, folded: bool) -> f32 {
     let (panels, freed) = if folded { (FOLDED, FREED) } else { (PANELS, 0.0) };
     (kept + freed).min(tallest(column, panels)).max(LEAST_PROGRAM)
@@ -77,8 +90,10 @@ impl App {
     /// Splits `full`, the middle column under its strips, into the deck, which it returns, and what is under it.
     pub(crate) fn split_middle(&self, show: &Show, full: Rect, wide: bool) -> (Rect, Option<Rect>, Rect) {
         let panels = self.panels_height();
-        let program =
-            self.program_is_large().then(|| picture_height(full.size(), self.prefs.program_height, self.prefs.dock_folded) + CHROME);
+        // turning Autopilot on takes its bar from the deck, not from the picture
+        let room = full.height() + if self.autopilot_on() { crate::autopilot::BAR } else { 0.0 };
+        let kept = self.prefs.program_height.unwrap_or_else(|| start_height(room, self.prefs.master_layer));
+        let program = self.program_is_large().then(|| picture_height(full.size(), kept, self.prefs.dock_folded) + CHROME);
         // `wide` is the window's width, as the shell stacks by it: this column alone is under
         // `NARROW` in any window short of full screen, and the dock then left the bottom
         let deck = if wide { (full.height() - panels - program.unwrap_or(0.0)).max(LEAST_DECK) } else { lanes_height(show) + 60.0 };
@@ -140,10 +155,10 @@ impl App {
         let freed = if self.prefs.dock_folded { FREED } else { 0.0 };
         if taller != 0.0 {
             let most = tallest(column, self.panels_height()).max(LEAST_PROGRAM);
-            self.prefs.program_height = (height + taller).clamp(LEAST_PROGRAM, most) - freed;
+            self.prefs.program_height = Some((height + taller).clamp(LEAST_PROGRAM, most) - freed);
         }
         if seam.double_clicked() {
-            self.prefs.program_height = PROGRAM_HEIGHT;
+            self.prefs.program_height = None;
         }
         // a drag is written once, as it ends
         if seam.drag_stopped() || seam.double_clicked() || taller != 0.0 && !seam.dragged() {
@@ -267,11 +282,22 @@ mod tests {
     #[test]
     fn the_large_program_takes_what_folding_frees_and_leaves_the_deck_room() {
         let column = Vec2::new(880.0, 814.0);
-        assert_eq!(picture_height(column, PROGRAM_HEIGHT, false), 304.0);
-        assert_eq!(picture_height(column, PROGRAM_HEIGHT, true), 304.0 + FREED);
+        assert_eq!(picture_height(column, START, false), 304.0);
+        assert_eq!(picture_height(column, START, true), 304.0 + FREED);
         assert_eq!(picture_height(column, 4000.0, false), 814.0 - PANELS - CHROME - LEAST_DECK);
         assert_eq!(picture_height(column, 4000.0, true), 872.0 * 9.0 / 16.0);
         assert_eq!(picture_height(column, *PROGRAM_HEIGHTS.start(), true), LEAST_PROGRAM);
         assert!(tallest(Vec2::new(880.0, 400.0), PANELS) < LEAST_PROGRAM, "a low window keeps the small monitor");
+    }
+
+    /// A small laptop's deck keeps two and a half layers in view under the open MASTER lane; a larger window
+    /// starts at the full size.
+    #[test]
+    fn the_large_program_starts_smaller_where_the_deck_is_short() {
+        let laptop = start_height(796.0, true);
+        assert!((240.0..START).contains(&laptop), "{laptop}");
+        assert_eq!(start_height(796.0, false), START, "without the MASTER lane there is room");
+        assert_eq!(start_height(900.0, true), START);
+        assert_eq!(start_height(600.0, true), LEAST_START);
     }
 }
