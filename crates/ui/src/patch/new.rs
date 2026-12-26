@@ -530,7 +530,7 @@ impl App {
         let Some(patch) = made else { return false };
         let shader = fork.then(|| patch.nodes[1].id);
         for mapping in &mut self.mappings {
-            mapping.target = match mapping.target {
+            mapping.target = mapping.target.with_value(|value| match value {
                 crate::controls::Target::ClipParam { layer, column, param } if (layer, column) == at => {
                     crate::controls::Target::PatchParam { layer, column, index: graph::converted_index(&clip, None, param) }
                 }
@@ -538,7 +538,7 @@ impl App {
                     crate::controls::Target::PatchParam { layer, column, index: graph::converted_index(&clip, Some(effect), param) }
                 }
                 other => other,
-            };
+            });
         }
         let converted = Clip {
             patch: Some(patch),

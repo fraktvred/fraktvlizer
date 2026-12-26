@@ -724,13 +724,13 @@ impl App {
         let rows = self.mappings.len();
         let mut kept = Vec::with_capacity(rows);
         for (row, mut mapping) in std::mem::take(&mut self.mappings).into_iter().enumerate() {
-            if let Target::PatchParam { layer, column, index } = mapping.target
+            if let Target::PatchParam { layer, column, index } = mapping.target.of_value()
                 && let Some(clip) = now.iter().find(|clip| clip.at == (layer, column))
                 && let Some(was) = old.iter().find(|was| was.ids == clip.ids && clip.same_patch(was))
                 && let Some((value, port)) = was.values.get(index)
             {
                 match clip.follow(was, index) {
-                    Some(index) => mapping.target = Target::PatchParam { layer, column, index },
+                    Some(index) => mapping.target = mapping.target.with_value(|_| Target::PatchParam { layer, column, index }),
                     None => {
                         let node = value.as_ref().map_or(BLEND, |(node, _)| *node);
                         let owner = Owner::PatchValue { layer: clip.ids.0, column: clip.ids.1, node, port: *port };
@@ -751,7 +751,7 @@ impl App {
             let clip = now.iter().find(|clip| clip.ids == (layer, column))?;
             let index =
                 (clip.values.iter()).position(|(value, at_port)| *at_port == port && value.as_ref().map_or(BLEND, |(n, _)| *n) == node)?;
-            Some(Target::PatchParam { layer: clip.at.0, column: clip.at.1, index })
+            Some(parked.mapping.target.with_value(|_| Target::PatchParam { layer: clip.at.0, column: clip.at.1, index }))
         });
     }
 

@@ -4,6 +4,7 @@
 //! violet band (the range the modulator moves it over) and a tick (where it is this frame); the
 //! Info View names the exact value and what moves it.
 use crate::colour_picker::{Offers, colour_button};
+use crate::controls::Dial;
 use crate::icons::Icon;
 use crate::info::{Hint, Info};
 use crate::menu;
@@ -332,9 +333,16 @@ fn param_inner(
                     response
                 })
                 .inner;
-            if open {
-                modulation_row_at(ui, param, width, mixed.modulation, signals.beat, Some(LfoPlace { id, name, signals }));
-            }
+            let place = LfoPlace { id, name, signals };
+            let knobs = if open { modulation_row_at(ui, param, width, mixed.modulation, signals.beat, Some(place)) } else { Vec::new() };
+            ui.data_mut(|data| {
+                let at = response.id.with("knobs");
+                if knobs.is_empty() {
+                    data.remove::<Vec<Knob>>(at);
+                } else {
+                    data.insert_temp(at, knobs);
+                }
+            });
             crate::lfo_editor::attach(ui, id, name, param, signals);
             each_with(param, |index, _, own| {
                 let (id, name) = with_place(id, name, index);
@@ -458,10 +466,14 @@ pub(crate) struct LfoPlace<'a> {
 
 /// Every modulator of a value, one under the other, and + Modulator. While the owners it stands for are
 /// modulated differently (`mixed`), only the first's source shows, as "Mixed".
-pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<LfoPlace>) {
-    modulator(ui, param, width, mixed, beat, place.as_ref());
+/// Returns the boxes a controller can be mapped to.
+fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<LfoPlace>) -> Vec<Knob> {
+    let mut knobs = Vec::new();
+    let mut of = |at: usize, boxes: Vec<(Dial, Response)>| knobs.extend(boxes.into_iter().map(|(dial, response)| (at, dial, response)));
+    of(0, modulator(ui, param, width, mixed, beat, place.as_ref()));
     if mixed {
-        return;
+        // it stands for several owners: a knob would move only one's
+        return Vec::new();
     }
     let half = (width - 4.0) / 2.0;
     each_with(param, |index, how, own| {
@@ -478,21 +490,31 @@ pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixe
             .hint(ui, "mod-mix");
             let named = place.as_ref().map(|place| (with_place(place.id, place.name, index), place.signals));
             let place = named.as_ref().map(|((id, name), signals)| LfoPlace { id: *id, name, signals });
-            modulator(ui, own, width, false, beat, place.as_ref());
+            of(index + 1, modulator(ui, own, width, false, beat, place.as_ref()));
         });
     });
-    let Some(modulation) = &mut param.modulation else { return };
+    let Some(modulation) = &mut param.modulation else { return knobs };
     if modulation.with.len() < engine::MOST_WITH && Button::new("+ Modulator").quiet().show(ui).hint(ui, "mod-add").clicked() {
         // a sound beside what moves by time, an LFO beside a sound
         let source = if timed(modulation.source) { Source::Bass } else { Source::Lfo };
         modulation.with.push(With { how: How::Add, modulation: Modulation { source, beats: 4.0, ..Default::default() } });
     }
+    knobs
+}
+
+/// A box in a value's modulation row that a controller can be mapped to: which modulator's (0 the first), and what.
+pub(crate) type Knob = (usize, Dial, Response);
+
+/// The knobs drawn this frame under the value box `value`, for whoever knows what target the value is.
+pub(crate) fn knobs(value: &Response) -> Vec<Knob> {
+    value.ctx.data(|data| data.get_temp(value.id.with("knobs"))).unwrap_or_default()
 }
 
 /// One modulator: source and amount, then what its source has, two to a line. With a `place`, an LFO shows its
 /// live wave, its preset and Edit LFO… (rows that have no place, as a colour's channels and the lights' drivers,
-/// keep the shape and rate pickers).
-fn modulator(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<&LfoPlace>) {
+/// keep the shape and rate pickers). Returns its boxes that can be mapped.
+fn modulator(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<&LfoPlace>) -> Vec<(Dial, Response)> {
+    let mut knobs = Vec::new();
     let half = (width - 4.0) / 2.0;
     let mut chose = false;
     ui.horizontal(|ui| {
@@ -518,29 +540,34 @@ fn modulator(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32,
             return;
         }
         if let Some(modulation) = &mut param.modulation {
-            Value::new("Amount", &mut modulation.amount, -1.0..=1.0).default(0.5).show(ui, half).hint(ui, "more-mod-amount");
+            let amount = Value::new("Amount", &mut modulation.amount, -1.0..=1.0).default(0.5).show(ui, half);
+            knobs.push((Dial::Amount, amount.hint(ui, "more-mod-amount")));
         }
     });
     if mixed && !chose {
-        return;
+        return knobs;
     }
-    let Some(modulation) = &mut param.modulation else { return };
+    let Some(modulation) = &mut param.modulation else { return knobs };
     if let Source::Envelope(envelope) = &mut modulation.source {
-        return envelope_rows(ui, envelope, half);
+        envelope_rows(ui, envelope, half);
+        return knobs;
     }
     if !timed(modulation.source) {
         // an audio band: how loud it must get before it moves the value
         Value::new("Gate", &mut modulation.gate, 0.0..=0.95).default(0.0).show(ui, half).hint(ui, "more-mod-gate");
-        return;
+        return knobs;
     }
     if modulation.source == Source::Random {
-        return random_rows::rows(ui, modulation, beat, half);
+        knobs.extend(random_rows::rows(ui, modulation, beat, half).map(|lock| (Dial::Lock, lock)));
+        return knobs;
     }
     if let (Source::Lfo, Some(place)) = (modulation.source, place) {
-        return crate::lfo_editor::rows(ui, modulation, place, width);
+        crate::lfo_editor::rows(ui, modulation, place, width);
+        return knobs;
     }
     if modulation.source == Source::Lfo && modulation.lfo.is_some() {
-        return crate::lfo_editor::own_wave_row(ui, modulation, half);
+        crate::lfo_editor::own_wave_row(ui, modulation, half);
+        return knobs;
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -571,6 +598,7 @@ fn modulator(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32,
             modulation.beats = beats;
         }
     });
+    knobs
 }
 
 #[cfg(test)]

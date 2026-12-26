@@ -353,6 +353,84 @@ fn render_the_mapping_table() {
     harness.render().expect("a GPU to render with").save(path).unwrap();
 }
 
+/// A modulator's Amount is mapped from its menu and a loop's Lock in Map mode; each knob moves its own, and one
+/// stays on its modulator when the one before it goes and comes back.
+#[test]
+fn a_modulators_amount_and_lock_are_mapped_and_follow_it() {
+    use crate::controls::{Dial, Target};
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let plasma = slot_centre(&harness, (1, 1));
+    click(&mut harness, plasma);
+    harness.run_steps(3);
+    let mut random = engine::Random { kind: engine::random::RandomKind::Loop, seed: 3, ..Default::default() };
+    random.mend();
+    let of = |source, random| engine::Modulation { source, random, ..Default::default() };
+    let looped = engine::With { how: engine::How::Add, modulation: of(engine::Source::Random, Some(Box::new(random))) };
+    edit_show(&mut harness, |show| {
+        let scale = &mut show.layers[1].clips[1].as_mut().unwrap().params[0];
+        scale.modulation = Some(engine::Modulation { with: vec![looped], ..of(engine::Source::Bass, None) });
+    });
+    harness.run_steps(3);
+    let modulation =
+        |harness: &Harness<crate::App>| show(harness).layers[1].clips[1].as_ref().unwrap().params[0].modulation.clone().unwrap();
+    let row = harness.get_by_label("Scale").rect().center().y;
+    let wave = harness.get_all_by_label("Modulation on").map(|node| node.rect()).find(|rect| (rect.center().y - row).abs() < 2.0);
+    click(&mut harness, wave.expect("a wave button beside Scale").center());
+    harness.run_steps(3);
+
+    // the first's Amount, from its menu
+    harness.get_all_by_label("Amount").next().unwrap().click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Map to control…").click();
+    harness.run_steps(3);
+    let scale = Target::ClipParam { layer: 1, column: 1, param: 0 };
+    let knob = |number| control::Source::Cc { channel: 1, number };
+    send(&mut harness, knob(20), 0.5);
+    let mapping = harness.state().mappings.last().unwrap().clone();
+    assert_eq!((mapping.target, mapping.range), (scale.knob(0, Dial::Amount).unwrap(), [0.5, 1.0]));
+    // the knob all the way down is no swing, not a backwards one
+    for (value, amount) in [(1.0, 1.0), (0.0, 0.0)] {
+        send(&mut harness, knob(20), value);
+        assert_eq!((modulation(&harness).amount, modulation(&harness).with[0].modulation.amount), (amount, 0.5));
+    }
+
+    // the loop's Lock, in Map mode
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
+    harness.run_steps(3);
+    let label = scale.knob(1, Dial::Lock).unwrap().label(&show(&harness));
+    harness.get_by_label(&format!("Map {label}")).click();
+    harness.run_steps(3);
+    send(&mut harness, knob(21), 0.5);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    let lock = |modulation: &engine::Modulation| modulation.random.as_ref().map(|random| random.lock);
+    // a knob takes a value over only once it passes it
+    let sweep = |harness: &mut Harness<crate::App>, number, to| [0.0, 1.0, to].map(|value| send(harness, knob(number), value));
+    sweep(&mut harness, 21, 0.25);
+    assert_eq!(lock(&modulation(&harness).with[0].modulation), Some(0.25), "mapped as {label}");
+
+    // Off on the first moves the loop up: its Lock's knob goes with it, the first's rests
+    harness.get_by_label("Source: Bass").click();
+    harness.run_steps(3);
+    harness.get_by_label("Off").click();
+    harness.run_steps(3);
+    sweep(&mut harness, 21, 0.75);
+    sweep(&mut harness, 20, 1.0);
+    assert_eq!((lock(&modulation(&harness)), modulation(&harness).amount), (Some(0.75), 0.5));
+    // and undo brings the first back under its own knob
+    for _ in 0..10 {
+        if modulation(&harness).with.is_empty() {
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+            harness.run_steps(3);
+        }
+    }
+    assert_eq!(modulation(&harness).with.len(), 1, "undone");
+    sweep(&mut harness, 20, 0.0);
+    sweep(&mut harness, 21, 1.0);
+    let now = modulation(&harness);
+    assert_eq!((now.source, now.amount, lock(&now.with[0].modulation)), (engine::Source::Bass, 0.0, Some(1.0)));
+}
+
 /// A port draft stays open while it is typed in (it is edited where it lives, never taken out and
 /// put back) and Enter applies and closes it.
 #[test]

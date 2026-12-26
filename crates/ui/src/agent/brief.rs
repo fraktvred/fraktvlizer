@@ -70,6 +70,7 @@ pub(super) fn brief() -> String {
         Target::ClipParam { layer: 0, column: 0, param: 0 },
         Target::PatchParam { layer: 0, column: 0, index: 0 },
         Target::ObjectValue { object: 0, child: Some(0), param: 0 },
+        Target::LayerOpacity(0).knob(0, crate::controls::Dial::Amount).expect("an opacity takes modulators"),
         Target::MasterOpacity,
         Target::MasterSpeed,
         Target::Blackout,

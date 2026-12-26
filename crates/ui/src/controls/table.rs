@@ -711,7 +711,7 @@ impl App {
     /// Show where a target lives: Perform with its layer picked and its clip picked.
     fn show_target(&mut self, target: Target, show: &Show) {
         self.workspace = crate::Workspace::Perform;
-        let (layer, column) = match target {
+        let (layer, column) = match target.of_value() {
             Target::Clip { layer, column }
             | Target::ClipEffect { layer, column, .. }
             | Target::ClipParam { layer, column, .. }
@@ -733,7 +733,7 @@ impl App {
     /// Start Learn for `target` from wherever it was asked (a menu's Map to control…, Map mode): a
     /// new mapping that takes the next input as its source.
     pub fn map_to(&mut self, target: Target, show: &Show) {
-        self.mappings.push(Mapping::new(None, target));
+        self.mappings.push(Mapping { range: target.start_range(show), ..Mapping::new(None, target) });
         self.learning = Some(self.mappings.len() - 1);
         self.mapping_picked = self.learning;
         let said = format!("Learning: move a knob, press a pad or key for {}. Esc cancels.", target.label(show));

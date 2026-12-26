@@ -1,6 +1,7 @@
 //! A value that a modulator can move: `Param`, its `Modulation` and the sources, shapes and envelope it reads.
 
 use super::*;
+use crate::random::{Random, RandomKind};
 
 #[cfg(test)]
 mod tests;
@@ -120,7 +121,25 @@ impl Modulation {
         }
     }
 
-    /// It and those after it have a source `is` holds for.
+    /// Itself for 0, then those after it.
+    pub fn nth(&self, at: usize) -> Option<&Modulation> {
+        if at == 0 { Some(self) } else { self.with.get(at - 1).map(|with| &with.modulation) }
+    }
+
+    pub fn nth_mut(&mut self, at: usize) -> Option<&mut Modulation> {
+        if at == 0 { Some(self) } else { self.with.get_mut(at - 1).map(|with| &mut with.modulation) }
+    }
+
+    /// Takes `random` and the rate `beats` at beat count `beat`. A loop goes on with the pattern it plays.
+    pub fn set_random(&mut self, mut random: Random, beats: f32, beat: f32) {
+        if let Some(was) = self.random.as_deref().filter(|was| was.kind == RandomKind::Loop) {
+            random.caught(was, beat / self.beats.max(0.01), beat / beats.max(0.01));
+        }
+        self.beats = beats;
+        self.random = Some(Box::new(random));
+    }
+
+    /// It or one of those after it has a source `is` holds for.
     pub fn any_source(&self, is: impl Fn(Source) -> bool) -> bool {
         is(self.source) || self.with.iter().any(|with| is(with.modulation.source))
     }

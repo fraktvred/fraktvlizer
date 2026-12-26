@@ -312,6 +312,7 @@ impl App {
         // another show loaded: its patches are not the ones the mappings followed
         if show_changed && self.edits.loaded.is_none() {
             self.follow_patch_values(&before.0, &show);
+            self.follow_modulators(&before.0, &show);
         }
         let setup_changed = setup != *before.1;
         // what Autopilot landed is no undo step: the history goes on from it

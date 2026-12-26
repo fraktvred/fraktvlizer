@@ -3,8 +3,10 @@
 
 use super::*;
 
+mod knob;
 mod mode_controls;
 
+pub use knob::{Dial, Knob};
 pub use mode_controls::{AutopilotControl, DeskControl, JamControl, LightsControl};
 
 /// A control of the show an input can drive. Layers, columns, effects and parameters are named by
@@ -156,6 +158,9 @@ pub enum Target {
     LargeProgram,
     /// Perform's Audio and Composition panels folded to a line, or shown, on each press.
     Panels,
+    /// The Amount or Lock of one of a value's modulators. Whatever renumbers or reads the value it belongs to
+    /// goes through `of_value` / `with_value`.
+    Knob(Knob),
 }
 
 /// Whether Speed reads `at` as its box shows it (two places): the ×2 / ×½ toggles are lit by the
@@ -306,6 +311,8 @@ impl Target {
                 }
             }
         }
+        // each value's knobs right after it
+        let mut all: Vec<Target> = all.into_iter().flat_map(|target| std::iter::once(target).chain(target.knobs(show))).collect();
         all.extend(Target::colours(show));
         all
     }
@@ -434,6 +441,7 @@ impl Target {
                 let row = object.children.get(child).map_or_else(gone, |child| child.kind.clone());
                 format!("3D › {} › {row} › {what}", object.name)
             }
+            Target::Knob(knob) => knob.label(show),
             // named after Perform's Composition panel, where these controls are
             Target::MasterOpacity => "Composition › opacity".into(),
             Target::MasterSpeed => "Composition › speed".into(),
@@ -514,7 +522,8 @@ impl Target {
             | Target::Colour { .. }
             | Target::ObjectValue { .. }
             | Target::ObjectSwitch { .. }
-            | Target::ObjectDice { .. } => "Parameter".into(),
+            | Target::ObjectDice { .. }
+            | Target::Knob(_) => "Parameter".into(),
         }
     }
 
@@ -549,6 +558,7 @@ impl Target {
             Target::GroupSolo(group) | Target::GroupBypass(group) => places.group = Some(group),
             Target::GroupColumn { group, column } => (places.group, places.column) = (Some(group), Some(column)),
             Target::Deck(deck) => places.deck = Some(deck),
+            Target::Knob(knob) => (places.layer, places.column) = (knob.layer.as_mut(), knob.column.as_mut()),
             Target::MasterOpacity
             | Target::MasterSpeed
             | Target::Blackout
@@ -618,7 +628,7 @@ impl Target {
 
     /// Where a 3D target points: the source's place and the row's (None: the source's own value).
     pub fn object_place(&self) -> Option<(usize, Option<usize>)> {
-        match *self {
+        match self.of_value() {
             Target::ObjectValue { object, child, .. } => Some((object, child)),
             Target::ObjectSwitch { object, child } | Target::ObjectDice { object, child } => Some((object, Some(child))),
             _ => None,
@@ -627,12 +637,12 @@ impl Target {
 
     /// The same 3D target at another place. A row's switch or Dice needs a row: without one it stays.
     pub fn at_object(self, at: usize, row: Option<usize>) -> Target {
-        match self {
+        self.with_value(|value| match value {
             Target::ObjectValue { param, .. } => Target::ObjectValue { object: at, child: row, param },
             Target::ObjectSwitch { child, .. } => Target::ObjectSwitch { object: at, child: row.unwrap_or(child) },
             Target::ObjectDice { child, .. } => Target::ObjectDice { object: at, child: row.unwrap_or(child) },
             other => other,
-        }
+        })
     }
 
     /// The same target after layers or columns were renumbered; None when what it named is gone.
@@ -660,6 +670,7 @@ impl Target {
             Target::Lights(LightsControl::Master) => Some(show.master.lights),
             Target::MasterSpeed => Some(show.master.speed / 2.0), // the Speed slider's range
             Target::Crossfader => Some(show.crossfader.position),
+            Target::Knob(knob) => knob.level(show),
             _ => self.param(show).map(|param| param.value),
         }
     }
@@ -732,6 +743,7 @@ impl Target {
             | Target::LightFeature { .. }
             | Target::Bpm
             | Target::ObjectValue { .. }
+            | Target::Knob(_)
             | Target::Gate(_) => false,
         }
     }
@@ -882,6 +894,7 @@ impl Target {
                     child.enabled = !child.enabled;
                 }
             }
+            Target::Knob(knob) => knob.apply(value, show, tempo.beat(now)),
             // the sliders `param` finds
             Target::LayerOpacity(_)
             | Target::LayerEffect { .. }

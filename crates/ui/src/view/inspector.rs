@@ -40,14 +40,21 @@ pub(crate) fn effect_submenu(ui: &mut Ui, effects: &mut Vec<Effect>, body: &str)
     menu::submenu(ui, "Add effect", body, |ui| effect_items(ui, |name| add_effect(effects, name)));
 }
 
-/// A parameter that can be mapped: its menu's Map to control…, and its place for Map mode.
+/// A parameter that can be mapped: its menu's Map to control…, and its place for Map mode. Its modulators' own
+/// knobs too, while its modulation row is open.
 pub(crate) fn mappable(response: &egui::Response, target: Target, spots: &mut Vec<(Rect, Target)>, mapped: &mut Option<Target>) {
-    spots.push((response.rect, target));
-    menu::context(response, |ui| {
-        if menu::item(ui, "Map to control…", "⌘M", "The next knob, pad or key you move drives this value.") {
-            *mapped = Some(target);
-        }
-    });
+    let mut offer = |response: &egui::Response, target: Target| {
+        spots.push((response.rect, target));
+        menu::context(response, |ui| {
+            if menu::item(ui, "Map to control…", "⌘M", "The next knob, pad or key you move drives this value.") {
+                *mapped = Some(target);
+            }
+        });
+    };
+    offer(response, target);
+    for (modulator, dial, response) in crate::params::knobs(response) {
+        target.knob(modulator, dial).into_iter().for_each(|target| offer(&response, target));
+    }
 }
 
 /// The camera or Kinect `device` that something reading `feed` draws from: the default, or one found. Listed

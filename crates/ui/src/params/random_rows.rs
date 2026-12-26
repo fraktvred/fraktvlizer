@@ -4,20 +4,22 @@ use super::{LFO_BEATS, rate_label};
 use crate::info::{Figure, Hint};
 use crate::menu;
 use crate::widgets::{Value, picker};
-use eframe::egui::Ui;
+use eframe::egui::{Response, Ui};
 use engine::Modulation;
 use engine::random::{Axis, MOST_LOOP, MOST_OCTAVES, Random, RandomKind, System};
 
-/// `beat` is the beat count now, from which a changed loop goes on with the pattern it plays.
-pub(super) fn rows(ui: &mut Ui, m: &mut Modulation, beat: f32, half: f32) {
+/// `beat` is the beat count now, from which a changed loop goes on with the pattern it plays. Returns a loop's Lock,
+/// which can be mapped.
+pub(super) fn rows(ui: &mut Ui, m: &mut Modulation, beat: f32, half: f32) -> Option<Response> {
+    let mut lock = None;
     // one with no settings yet (Jam's, an older file's) plays its shape until something here changes
     let was = m.random.as_deref().cloned().unwrap_or_else(|| Random::fresh(m.shape));
     let mut random = was.clone();
-    let beats = m.beats;
+    let mut beats = m.beats;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         choose(ui, "Type", &mut random.kind, RandomKind::ALL, RandomKind::name, half, "random-type");
-        choose(ui, "Every", &mut m.beats, LFO_BEATS, rate_label, half, "random-every");
+        choose(ui, "Every", &mut beats, LFO_BEATS, rate_label, half, "random-every");
     });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -29,7 +31,7 @@ pub(super) fn rows(ui: &mut Ui, m: &mut Modulation, beat: f32, half: f32) {
             }
             RandomKind::Loop => {
                 count(ui, "Steps", &mut random.steps, (MOST_LOOP, 8), half, "random-steps");
-                share(ui, "Lock", &mut random.lock, 0.9, half, "random-lock");
+                lock = Some(share(ui, "Lock", &mut random.lock, 0.9, half, "random-lock"));
             }
             RandomKind::Attractor => {
                 choose(ui, "System", &mut random.system, System::ALL, System::name, half, "random-system");
@@ -45,11 +47,10 @@ pub(super) fn rows(ui: &mut Ui, m: &mut Modulation, beat: f32, half: f32) {
         glide(ui, &mut random, half);
     }
     if random != was || (m.random.is_some() && m.beats != beats) {
-        if was.kind == RandomKind::Loop {
-            random.caught(&was, beat / beats.max(0.01), beat / m.beats.max(0.01));
-        }
-        m.random = Some(Box::new(random));
+        m.set_random(random, beats, beat);
     }
+    m.beats = beats;
+    lock
 }
 
 /// A picker of `options` by name. A value not among them (a hand-edited rate) shows as it is until one is picked.
@@ -73,8 +74,8 @@ fn choose<T: Copy + PartialEq, N: AsRef<str>>(
     .hint(ui, hint);
 }
 
-fn share(ui: &mut Ui, name: &'static str, value: &mut f32, default: f32, width: f32, hint: &'static str) {
-    Value::new(name, value, 0.0..=1.0).default(default).percent().show(ui, width).hint(ui, hint);
+fn share(ui: &mut Ui, name: &'static str, value: &mut f32, default: f32, width: f32, hint: &'static str) -> Response {
+    Value::new(name, value, 0.0..=1.0).default(default).percent().show(ui, width).hint(ui, hint)
 }
 
 /// A whole number from 1 to `most`.

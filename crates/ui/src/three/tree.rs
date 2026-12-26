@@ -111,9 +111,16 @@ impl App {
     /// A mappable control of the right column: a Map mode spot over it, and ⌘M maps it while
     /// the pointer is on it.
     fn three_mappable(&mut self, response: &egui::Response, target: Target) {
-        self.three.spots.push((response.rect, target));
-        if response.hovered() || response.contains_pointer() {
-            self.three.hovered = Some(target);
+        let mut offer = |response: &egui::Response, target: Target| {
+            self.three.spots.push((response.rect, target));
+            if response.hovered() || response.contains_pointer() {
+                self.three.hovered = Some(target);
+            }
+        };
+        offer(response, target);
+        // its modulators' own knobs, while its modulation row is open
+        for (modulator, dial, response) in crate::params::knobs(response) {
+            target.knob(modulator, dial).into_iter().for_each(|target| offer(&response, target));
         }
     }
 

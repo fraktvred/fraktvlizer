@@ -261,7 +261,8 @@ impl App {
         let object = &show.objects[place];
         self.mappings
             .iter()
-            .filter_map(|mapping| match mapping.target {
+            // a modulator's knob too: a tile that stilled its value would leave the knob dead
+            .filter_map(|mapping| match mapping.target.of_value() {
                 Target::ObjectValue { object: at, child, param } if at == place => match child {
                     None => Some((None, param)),
                     Some(row) => object.children.get(row).map(|child| (Some(child.id), param)),
