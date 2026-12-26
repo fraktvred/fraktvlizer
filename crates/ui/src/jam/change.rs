@@ -670,10 +670,10 @@ pub(crate) fn motion_step(
         })
         .collect();
     let moving: Vec<usize> = (0..all.len()).filter(|at| param(clip, all[*at].0).modulation.is_some()).collect();
-    let source = |clip: &Clip, at: usize| param(clip, all[at].0).modulation.as_ref().map(|modulation| modulation.source);
     // a breakdown has no kick: what moves with the drums holds still instead
-    let drums: Vec<usize> =
-        moving.iter().copied().filter(|at| matches!(source(clip, *at), Some(Source::Kick | Source::Bass | Source::Hats))).collect();
+    let drums: Vec<usize> = (moving.iter().copied())
+        .filter(|at| param(clip, all[*at].0).modulation.as_ref().is_some_and(|modulation| modulation.any_source(drummed)))
+        .collect();
     if vibe == Vibe::Breakdown
         && let Some(at) = one(rng, &drums)
     {
@@ -762,20 +762,29 @@ pub(crate) fn motion_step(
 /// its own range and stops there, so three picks of one vibe do not run the timings to an end
 /// (halving on every pick left every LFO at one beat).
 pub(crate) fn pace(clip: &mut Clip, vibe: Vibe) {
-    let drums = |source: Source| matches!(source, Source::Kick | Source::Bass | Source::Hats);
     // the Tunnel wrap's roll is `tunnel`'s
     let effects = clip.effects.iter_mut().filter(|effect| effect.kind != WRAP).flat_map(|effect| effect.params.iter_mut());
     for modulation in clip.params.iter_mut().chain(effects).filter_map(|param| param.modulation.as_mut()) {
-        let timed = matches!(modulation.source, Source::Lfo | Source::Random);
-        match vibe {
-            Vibe::Drop if timed && modulation.beats > 4.0 => modulation.beats = (modulation.beats / 2.0).max(4.0),
-            Vibe::Chill if timed && modulation.beats < 8.0 => modulation.beats = (modulation.beats * 2.0).min(8.0),
-            Vibe::Breakdown if timed && modulation.beats < 16.0 => modulation.beats = (modulation.beats * 2.0).min(16.0),
-            Vibe::Chill if drums(modulation.source) => modulation.amount = modulation.amount.clamp(-0.5, 0.5),
-            Vibe::Breakdown if drums(modulation.source) => modulation.amount = modulation.amount.clamp(-0.3, 0.3),
-            _ => {}
-        }
+        paced(modulation, vibe);
+        modulation.with.iter_mut().for_each(|with| paced(&mut with.modulation, vibe));
     }
+}
+
+fn paced(modulation: &mut Modulation, vibe: Vibe) {
+    let timed = matches!(modulation.source, Source::Lfo | Source::Random);
+    match vibe {
+        Vibe::Drop if timed && modulation.beats > 4.0 => modulation.beats = (modulation.beats / 2.0).max(4.0),
+        Vibe::Chill if timed && modulation.beats < 8.0 => modulation.beats = (modulation.beats * 2.0).min(8.0),
+        Vibe::Breakdown if timed && modulation.beats < 16.0 => modulation.beats = (modulation.beats * 2.0).min(16.0),
+        Vibe::Chill if drummed(modulation.source) => modulation.amount = modulation.amount.clamp(-0.5, 0.5),
+        Vibe::Breakdown if drummed(modulation.source) => modulation.amount = modulation.amount.clamp(-0.3, 0.3),
+        _ => {}
+    }
+}
+
+/// Moves with the drums.
+fn drummed(source: Source) -> bool {
+    matches!(source, Source::Kick | Source::Bass | Source::Hats)
 }
 
 /// The look's own answer to the kick (the Kick value most generators and some effects have) goes

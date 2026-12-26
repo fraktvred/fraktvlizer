@@ -120,6 +120,11 @@ impl Modulation {
         }
     }
 
+    /// It and those after it have a source `is` holds for.
+    pub fn any_source(&self, is: impl Fn(Source) -> bool) -> bool {
+        is(self.source) || self.with.iter().any(|with| is(with.modulation.source))
+    }
+
     /// Takes the LFO `other` (a preset, or one copied) with its amount and rate, keeping what is not the LFO's:
     /// the gate, Random's settings and the modulators after it.
     pub fn take_lfo(&mut self, other: Modulation) {

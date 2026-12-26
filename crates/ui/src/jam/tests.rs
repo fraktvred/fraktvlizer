@@ -670,6 +670,24 @@ fn a_vibe_paces_towards_its_range_and_stops() {
     assert_eq!(after(&clip, Vibe::Breakdown), (32.0, 16.0, 0.3));
 }
 
+/// The vibe's limits hold for a value's further modulators too, and a Breakdown stills what a further one moves
+/// with the drums.
+#[test]
+fn a_vibe_reaches_every_modulator_of_a_value() {
+    let of = |source| Modulation { source, amount: 0.9, beats: 1.0, ..Default::default() };
+    let stack = Modulation { with: vec![engine::With { how: engine::How::Add, modulation: of(Source::Kick) }], ..of(Source::Lfo) };
+    let def = generator(&live()).unwrap();
+    let mut clip = live();
+    pad(&mut clip, def);
+    clip.params[3].modulation = Some(stack);
+    let mut paced = clip.clone();
+    pace(&mut paced, Vibe::Chill);
+    let soft = paced.params[3].modulation.as_ref().unwrap();
+    assert_eq!((soft.beats, soft.amount, soft.with[0].modulation.amount), (2.0, 0.9, 0.5));
+    let said = change::motion_step(&mut clip, def, false, Vibe::Breakdown, 0.0, 0.0, &Homes::default(), &mut Rng(5)).unwrap();
+    assert!(said.ends_with("holds still") && clip.params[3].modulation.is_none(), "{said}");
+}
+
 /// A long jam of Motion picks does not end with everything moving, and its chain stays short.
 #[test]
 fn a_long_jam_keeps_a_look_readable() {
