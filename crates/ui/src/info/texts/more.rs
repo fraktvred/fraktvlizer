@@ -180,7 +180,7 @@ pub const TEXTS: &[Text] = &[
     (
         "more-mod-source",
         "Modulation source",
-        "Picks what moves this value.\n- *LFO* a wave in time with the tempo\n- *Random* a new value every step\n\
+        "Picks what moves this value.\n- *LFO* a wave in time with the tempo\n- *Random* steps, noise or loops\n\
          - *Sound* Bass, Mid, High, Kick or Hats\n- *Envelope* rises and falls on a kick or a held pad",
         &[],
     ),
@@ -198,10 +198,48 @@ pub const TEXTS: &[Text] = &[
     ),
     (
         "more-random",
-        "Random",
-        "Sets how it reaches each new value.\n- *Hold* jumps to it each step\n- *Glide* slides into it over the step",
+        "Glide",
+        "Sets how much of each step slides into the next value. At 0% it holds, then jumps.",
+        &[("Double-click", "Reset")],
+    ),
+    (
+        "mod-add",
+        "Add modulator",
+        "Puts another modulator on this value, up to four in all, so an LFO, Random and a sound can work together.",
         &[],
     ),
+    (
+        "mod-mix",
+        "Mix",
+        "Sets how this modulator joins those above it.\n- *Add* moves the value as well\n- *Multiply* scales what those above do",
+        &[],
+    ),
+    (
+        "random-type",
+        "Random type",
+        "Picks the kind of random.\n- *S&H* a new value each step\n- *Perlin* smooth noise\n- *Loop* a pattern that repeats and mutates\n\
+         - *Attractor* a chaotic orbit\n- *Bernoulli* full or nothing, by chance",
+        &[],
+    ),
+    ("random-every", "Random rate", "Sets how long one step or swing takes, in beats, so it follows the tempo.", &[]),
+    ("random-octaves", "Octaves", "Sets how many layers of finer, faster noise are added up. At 1 it only drifts.", &[]),
+    ("random-roughness", "Roughness", "Sets how strong each finer layer of noise is. At 0% only the slow one is left.", &[]),
+    ("random-steps", "Loop steps", "Sets how many random values the loop has before it repeats.", &[]),
+    (
+        "random-lock",
+        "Loop lock",
+        "Sets how much the loop stays the same. 100% repeats the pattern playing now, 0% draws every step anew.",
+        &[],
+    ),
+    (
+        "random-system",
+        "Attractor",
+        "Picks the chaotic system.\n- *Lorenz* circles one side, then flips over\n- *Rössler* an even swing with bursts\n\
+         - *Thomas* a slow, smooth wander",
+        &[],
+    ),
+    ("random-axis", "Axis", "Picks which side of the orbit moves the value. Rössler's Z rests low and spikes.", &[]),
+    ("random-chance", "Chance", "Sets how likely each step is to be full instead of nothing.", &[]),
     ("more-lfo-shape", "LFO shape", "Picks the wave the LFO follows, once per swing; the lit one is in use.", &[]),
     ("more-lfo-rate", "LFO rate", "Sets how long one swing takes, in beats, so it follows the tempo.", &[]),
     ("more-hex", "Hex", "Sets the colour from six hex digits, as #9045FA. Modulations run on from it.", &[("↵", "Take it")]),

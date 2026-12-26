@@ -281,7 +281,7 @@ impl Rigging {
             Some(Driver::Modulator(mut param)) => {
                 let before = param.clone();
                 Value::new("Value", &mut param.value, 0.0..=1.0).default(0.0).show(ui, width).hint(ui, "lights-rest");
-                crate::params::modulation_row(ui, &mut param, width, false);
+                crate::params::modulation_row(ui, &mut param, width, false, self.beat);
                 if param != before
                     && let Some(own) = fixture.drivers.iter_mut().find(|d| &d.feature == feature)
                 {
@@ -461,7 +461,7 @@ pub(super) fn set_driver(fixture: &mut Fixture, feature: &Feature, word: &str, h
                 shape: engine::Shape::Sine,
                 beats: 16.0,
                 gate: 0.0,
-                lfo: None,
+                ..Default::default()
             };
             Some(Driver::Modulator(engine::Param { value: (rest - 0.25).max(0.0), modulation: Some(modulation) }))
         }

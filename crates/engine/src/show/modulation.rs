@@ -42,6 +42,179 @@ pub struct Modulation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub lfo: Option<Box<crate::Lfo>>,
+    /// Random's own settings, in place of `shape` for the Random source; None plays `shape` exactly as before
+    /// there were any. Boxed and out of the Agent's schema as `lfo` is, for the same reasons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub random: Option<Box<crate::Random>>,
+    /// More modulators on the same value, taken in order after this one, at most `MOST_WITH`. Out of the
+    /// Agent's schema too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub with: Vec<With>,
+}
+
+/// Most modulators a value has beside its first.
+pub const MOST_WITH: usize = 3;
+
+/// A further modulator of a value, and how it joins those before it. Its own `with` is always empty (`mend`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct With {
+    pub how: How,
+    pub modulation: Modulation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum How {
+    /// Moves the value as well.
+    Add,
+    /// Scales what the modulators before it do: by its signal at amount 1, by one minus it at -1, not at all at 0.
+    Multiply,
+}
+
+impl How {
+    pub const ALL: [How; 2] = [How::Add, How::Multiply];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            How::Add => "Add",
+            How::Multiply => "Multiply",
+        }
+    }
+}
+
+impl Default for Modulation {
+    fn default() -> Modulation {
+        Modulation {
+            source: Source::Lfo,
+            amount: 0.5,
+            shape: Shape::Sine,
+            beats: 1.0,
+            gate: 0.0,
+            lfo: None,
+            random: None,
+            with: Vec::new(),
+        }
+    }
+}
+
+impl Modulation {
+    fn mend(&mut self) {
+        let finite = |x: f32, or: f32| if x.is_finite() { x } else { or };
+        self.amount = finite(self.amount, 0.0).clamp(-1.0, 1.0);
+        self.beats = finite(self.beats, 1.0);
+        self.gate = finite(self.gate, 0.0);
+        if let Source::Envelope(envelope) = &mut self.source {
+            envelope.mend();
+        }
+        if let Some(lfo) = &mut self.lfo {
+            lfo.mend();
+        }
+        if let Some(random) = &mut self.random {
+            random.mend();
+        }
+        self.with.truncate(MOST_WITH);
+        for with in &mut self.with {
+            with.modulation.with.clear();
+            with.modulation.mend();
+        }
+    }
+
+    /// Takes the LFO `other` (a preset, or one copied) with its amount and rate, keeping what is not the LFO's:
+    /// the gate, Random's settings and the modulators after it.
+    pub fn take_lfo(&mut self, other: Modulation) {
+        (self.source, self.amount, self.shape, self.beats, self.lfo) = (other.source, other.amount, other.shape, other.beats, other.lfo);
+    }
+
+    /// Steps of Random (or cycles of a plain LFO) since the downbeat.
+    fn steps(&self, signals: &Signals) -> f32 {
+        signals.beat / self.beats.max(0.01)
+    }
+
+    /// Its signal this frame, 0..1, `amount` and `with` aside.
+    fn level(&self, signals: &Signals) -> f32 {
+        // a NaN gate from a hand-written file reads as no gate
+        let gate = if self.gate.is_nan() { 0.0 } else { self.gate.clamp(0.0, 0.95) };
+        let gated = |level: f32| ((level - gate) / (1.0 - gate)).max(0.0);
+        match self.source {
+            Source::Lfo => match &self.lfo {
+                Some(lfo) => lfo.wave_at(lfo.cycles(signals, self.beats), self.amount),
+                None => self.shape.at(self.steps(signals).rem_euclid(1.0)),
+            },
+            Source::Bass => gated(signals.bands[0]),
+            Source::Mid => gated(signals.bands[1]),
+            Source::High => gated(signals.bands[2]),
+            Source::Kick => gated(signals.loudest(KICK_HZ.0, KICK_HZ.1)),
+            Source::Hats => gated(signals.loudest(HATS_HZ.0, HATS_HZ.1)),
+            Source::Random => match &self.random {
+                Some(random) => random.at(self.steps(signals)),
+                // the amount salts it, so two Random parameters differ when their amounts do
+                None => {
+                    let glide = if self.shape == Shape::Sine { 1.0 } else { 0.0 };
+                    random_at(self.steps(signals), glide, (self.amount.to_bits() as u64) << 32)
+                }
+            },
+            Source::Envelope(envelope) => envelope.at(signals),
+        }
+    }
+
+    /// Whether it moves the value either side of where it is set, not one way from it.
+    fn bipolar(&self) -> bool {
+        self.source == Source::Lfo && self.lfo.as_deref().is_some_and(|lfo| lfo.bipolar)
+    }
+
+    /// How far it moves the value by itself, `with` aside.
+    fn alone(&self, signals: &Signals) -> f32 {
+        match (self.source, &self.lfo) {
+            (Source::Lfo, Some(lfo)) => lfo.moved(signals, self.beats, self.amount),
+            _ => self.amount * self.level(signals),
+        }
+    }
+
+    /// How far it and its `with` move the value this frame.
+    fn moved(&self, signals: &Signals) -> f32 {
+        self.with.iter().fold(self.alone(signals), |moved, with| match with.how {
+            How::Add => moved + with.modulation.alone(signals),
+            How::Multiply => {
+                let (amount, level) = (with.modulation.amount, with.modulation.level(signals));
+                moved * if amount >= 0.0 { 1.0 - amount + amount * level } else { 1.0 + amount * level }
+            }
+        })
+    }
+
+    /// The least and the most it can move the value. What multiplies only ever brings it nearer to 0.
+    fn reach(&self) -> (f32, f32) {
+        let alone = |m: &Modulation| if m.bipolar() { (-m.amount.abs(), m.amount.abs()) } else { (m.amount.min(0.0), m.amount.max(0.0)) };
+        let added = self.with.iter().filter(|with| with.how == How::Add);
+        added.map(|with| alone(&with.modulation)).fold(alone(self), |(low, high), (a, b)| (low + a, high + b))
+    }
+
+    /// The same moving `t` times as far, for a Morph. What multiplies stays as it is: it scales what is scaled already.
+    pub fn scaled(mut self, t: f32) -> Modulation {
+        self.amount *= t;
+        for with in self.with.iter_mut().filter(|with| with.how == How::Add) {
+            with.modulation.amount *= t;
+        }
+        self
+    }
+
+    /// Whether `other` has the same sources joined the same way, so a Morph can glide from one to the other.
+    pub fn glides_to(&self, other: &Modulation) -> bool {
+        self.source == other.source
+            && self.with.len() == other.with.len()
+            && self.with.iter().zip(&other.with).all(|(a, b)| a.how == b.how && a.modulation.source == b.modulation.source)
+    }
+
+    /// `other` with the amounts and gates `t` of the way there from this one's (`glides_to`).
+    pub fn glided(&self, other: Modulation, t: f32) -> Modulation {
+        let mut glided =
+            Modulation { amount: self.amount + (other.amount - self.amount) * t, gate: self.gate + (other.gate - self.gate) * t, ..other };
+        for (from, to) in self.with.iter().zip(&mut glided.with) {
+            to.modulation.amount = from.modulation.amount + (to.modulation.amount - from.modulation.amount) * t;
+            to.modulation.gate = from.modulation.gate + (to.modulation.gate - from.modulation.gate) * t;
+        }
+        glided
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -207,16 +380,7 @@ impl Param {
     pub fn mend(&mut self) {
         self.value = if self.value.is_finite() { self.value.clamp(0.0, 1.0) } else { 0.0 };
         if let Some(modulation) = &mut self.modulation {
-            let finite = |x: f32, or: f32| if x.is_finite() { x } else { or };
-            modulation.amount = finite(modulation.amount, 0.0).clamp(-1.0, 1.0);
-            modulation.beats = finite(modulation.beats, 1.0);
-            modulation.gate = finite(modulation.gate, 0.0);
-            if let Source::Envelope(envelope) = &mut modulation.source {
-                envelope.mend();
-            }
-            if let Some(lfo) = &mut modulation.lfo {
-                lfo.mend();
-            }
+            modulation.mend();
         }
     }
 
@@ -227,27 +391,14 @@ impl Param {
 
     /// How far the modulation moves the value this frame, before clamping (a colour's Hue wraps it instead).
     pub fn moved(&self, signals: &Signals) -> f32 {
-        self.modulation.as_ref().map_or(0.0, |m| {
-            if let (Source::Lfo, Some(lfo)) = (m.source, &m.lfo) {
-                return lfo.moved(signals, m.beats, m.amount);
-            }
-            // a NaN gate from a hand-written file reads as no gate
-            let gate = if m.gate.is_nan() { 0.0 } else { m.gate.clamp(0.0, 0.95) };
-            let gated = |level: f32| ((level - gate) / (1.0 - gate)).max(0.0);
-            m.amount
-                * match m.source {
-                    Source::Lfo => m.shape.at((signals.beat / m.beats.max(0.01)).rem_euclid(1.0)),
-                    Source::Bass => gated(signals.bands[0]),
-                    Source::Mid => gated(signals.bands[1]),
-                    Source::High => gated(signals.bands[2]),
-                    Source::Kick => gated(signals.loudest(KICK_HZ.0, KICK_HZ.1)),
-                    Source::Hats => gated(signals.loudest(HATS_HZ.0, HATS_HZ.1)),
-                    // the amount salts it, so two Random parameters differ when their amounts do
-                    Source::Random => {
-                        random_at(signals.beat / m.beats.max(0.01), m.shape == Shape::Sine, (m.amount.to_bits() as u64) << 32)
-                    }
-                    Source::Envelope(envelope) => envelope.at(signals),
-                }
+        self.modulation.as_ref().map_or(0.0, |m| m.moved(signals))
+    }
+
+    /// The lowest and highest value its modulation can take it to, before clamping; None without one.
+    pub fn range(&self) -> Option<(f32, f32)> {
+        self.modulation.as_ref().map(|m| {
+            let (low, high) = m.reach();
+            (self.value + low, self.value + high)
         })
     }
 }
@@ -266,20 +417,30 @@ pub fn fix_random_seed(seed: u64) -> bool {
     SEED.set(seed).is_ok()
 }
 
-pub(crate) fn random_at(steps: f32, glide: bool, salt: u64) -> f32 {
+pub(crate) fn random_at(steps: f32, glide: f32, salt: u64) -> f32 {
+    glided(steps, glide, |step| drawn(step, salt))
+}
+
+/// The random 0..1 of step `n`.
+pub(crate) fn drawn(n: i64, salt: u64) -> f32 {
     let seed =
         *SEED.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos() as u64));
+    // splitmix64's finaliser over the step number
+    let mut x = (n as u64).wrapping_add(seed ^ salt).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ (x >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// `value` of the step `steps` is in, sliding into the next one's over the last `glide` (0..1) of it, so the
+/// new value lands on the step.
+pub(crate) fn glided(steps: f32, glide: f32, value: impl Fn(i64) -> f32) -> f32 {
     let step = steps.floor();
-    let value = |n: f32| {
-        // splitmix64's finaliser over the step number
-        let mut x = (n as i64 as u64).wrapping_add(seed ^ salt).wrapping_add(0x9E37_79B9_7F4A_7C15);
-        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((x ^ (x >> 31)) >> 40) as f32 / (1u64 << 24) as f32
-    };
-    if !glide {
-        return value(step);
+    let from = value(step as i64);
+    let into = steps - step - (1.0 - glide);
+    if into <= 0.0 {
+        return from;
     }
-    let f = steps - step;
-    value(step) + (value(step + 1.0) - value(step)) * f * f * (3.0 - 2.0 * f)
+    let f = into / glide;
+    from + (value(step as i64 + 1) - from) * f * f * (3.0 - 2.0 * f)
 }

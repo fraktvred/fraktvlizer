@@ -99,8 +99,8 @@ fn phase_feel_rate_and_polarity() {
             amount: 1.0,
             shape: Shape::Sine,
             beats: 4.0,
-            gate: 0.0,
             lfo: Some(Box::new(bipolar)),
+            ..Default::default()
         }),
     };
     assert_eq!(param.at(&signals(0.0, 0.0)), 0.0);
@@ -110,7 +110,7 @@ fn phase_feel_rate_and_polarity() {
 /// Without `lfo` an LFO plays its old shape; with one, its wave.
 #[test]
 fn an_lfo_takes_over_from_the_shape() {
-    let mut modulation = Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Square, beats: 1.0, gate: 0.0, lfo: None };
+    let mut modulation = Modulation { source: Source::Lfo, amount: 1.0, shape: Shape::Square, beats: 1.0, gate: 0.0, ..Default::default() };
     let param = |modulation: &Modulation| Param { value: 0.0, modulation: Some(modulation.clone()) };
     let at = |beat| Signals { beat, ..Signals::default() };
     assert_eq!(param(&modulation).at(&at(0.75)), 0.0);
@@ -171,7 +171,8 @@ fn the_built_in_presets_are_whole_and_play_themselves() {
         let mut mended = preset.clone();
         mended.mend();
         assert_eq!(&mended, preset, "{} is out of range", preset.name);
-        let mut modulation = Modulation { source: Source::Bass, amount: 0.1, shape: Shape::Saw, beats: 1.0, gate: 0.3, lfo: None };
+        let mut modulation =
+            Modulation { source: Source::Bass, amount: 0.1, shape: Shape::Saw, beats: 1.0, gate: 0.3, ..Default::default() };
         preset.apply(&mut modulation);
         assert!(preset.plays(&modulation), "{}", preset.name);
         assert_eq!(modulation.gate, 0.3, "the gate stays");
@@ -278,7 +279,7 @@ fn mend_is_idempotent_and_leaves_no_nan() {
 #[ignore]
 fn time_an_lfo() {
     let dearest = Lfo { shape: Wave::Draw, smooth: 1.0, steps: 8, points: lfo(Wave::Drift).points_from(0.5), ..Lfo::default() };
-    let old = Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None };
+    let old = Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0, ..Default::default() };
     let new = Modulation { lfo: Some(Box::new(dearest)), ..old.clone() };
     for (name, modulation) in [("old shape", old), ("smoothed Draw", new)] {
         let param = Param { value: 0.5, modulation: Some(modulation) };

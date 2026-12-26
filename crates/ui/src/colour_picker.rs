@@ -220,10 +220,7 @@ fn channel_row(
     let param = colour.channels_mut().into_iter().nth(channel).expect("three channels");
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let band = param.modulation.as_ref().map(|m| {
-            let end = param.value + m.amount;
-            (param.value, if channel == 0 { end } else { end.clamp(0.0, 1.0) })
-        });
+        let band = param.range().map(|(low, high)| if channel == 0 { (low, high) } else { (low.clamp(0.0, 1.0), high.clamp(0.0, 1.0)) });
         let reading = if channel == 0 { Reading::Range { min: 0.0, max: 360.0 } } else { Reading::Plain };
         let default = [0.0, 1.0, 1.0][channel];
         let mut value = Value::new(NAMES[channel], &mut param.value, 0.0..=1.0).default(default).strip(&strip);
@@ -261,7 +258,7 @@ fn channel_row(
         }
     });
     if open {
-        modulation_row(ui, param, width, false);
+        modulation_row(ui, param, width, false, signals.beat);
     }
     ui.data_mut(|data| data.insert_temp(open_id, open));
     map

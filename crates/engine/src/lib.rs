@@ -50,6 +50,8 @@ mod plan;
 mod plugins;
 mod presets;
 pub mod program;
+pub mod random;
+pub use random::Random;
 mod reading;
 mod resources;
 mod rhythm;
@@ -119,9 +121,9 @@ pub use rhythm::Rhythm;
 pub use shader_check::*;
 pub use shapes::{Order, ShapeEffect, ShapeKind};
 pub use show::{
-    AutoNext, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE, Master,
-    Modulation, NEVER, NEVER_GATE, OwnAutopilot, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals, Source, StrobeShows,
-    fit_in_f32, fix_random_seed, spectrum_hz, write_whole,
+    AutoNext, Clip, ColumnAuto, Deck, Effect, Envelope, GATES, Group, HATS_HZ, Held, How, KICK_HZ, Launch, Layer, LightsOn, MAX_SIDE,
+    MOST_WITH, Master, Modulation, NEVER, NEVER_GATE, OwnAutopilot, Param, SPECTRUM_BINS, Shape, SharedShow, Show, ShowFile, Signals,
+    Source, StrobeShows, With, fit_in_f32, fix_random_seed, spectrum_hz, write_whole,
 };
 use steps::*;
 pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};

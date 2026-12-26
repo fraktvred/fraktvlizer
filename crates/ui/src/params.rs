@@ -1,5 +1,6 @@
 //! A parameter: its value box, the wave button that opens its modulation row, and that row
-//! (source, amount, for the LFO its shape and rate, for a sound its gate). Modulation shows in the value box as a
+//! (source, amount, for the LFO its shape and rate, for a sound its gate, Random's own in `random_rows`; then the
+//! same for each further modulator, and + Modulator). Modulation shows in the value box as a
 //! violet band (the range the modulator moves it over) and a tick (where it is this frame); the
 //! Info View names the exact value and what moves it.
 use crate::colour_picker::{Offers, colour_button};
@@ -10,7 +11,10 @@ use crate::shell::mod_icon;
 use crate::style::ROW;
 use crate::widgets::{Button, Value, picker};
 use eframe::egui::{Id, Response, Ui, Vec2};
-use engine::{Colour, Envelope, Modulation, Param, Reading, Shape, Signals, Source};
+use engine::random::{Random, RandomKind};
+use engine::{Colour, Envelope, How, Modulation, Param, Reading, Shape, Signals, Source, With};
+
+mod random_rows;
 
 /// LFO periods the rate picker offers, in beats.
 /// Up to 256: a tunnel's slow drifts (a turn over 64 bars) are what keep a look alive over a long run.
@@ -65,21 +69,49 @@ pub fn source_label(source: Option<Source>) -> &'static str {
     }
 }
 
-/// Random has two ways, kept in the LFO's shape: Sine glides into the next value, any other holds.
-fn random_label(shape: Shape) -> &'static str {
-    if shape == Shape::Sine { "Glide" } else { "Hold" }
+/// Set what modulates a parameter. Amount, shape, rate and further modulators survive a change of source, not a
+/// trip through off.
+pub fn set_source(param: &mut Param, source: Option<Source>) {
+    let Some(source) = source else {
+        param.modulation = None;
+        return;
+    };
+    let modulation = param.modulation.get_or_insert_with(|| Modulation { source, ..Default::default() });
+    if !same_kind(Some(source), Some(modulation.source)) {
+        modulation.source = source;
+    }
+    // settings of its own from the start, so two Randoms of the same amount don't move as one
+    if source == Source::Random && modulation.random.is_none() {
+        modulation.random = Some(Box::new(Random::fresh(modulation.shape)));
+    }
 }
 
-/// Set what modulates a parameter. Amount, shape and rate survive a change of source, not a trip through off.
-pub fn set_source(param: &mut Param, source: Option<Source>) {
-    match (source, &mut param.modulation) {
-        (None, modulation) => *modulation = None,
-        (Some(source), Some(modulation)) if !same_kind(Some(source), Some(modulation.source)) => modulation.source = source,
-        (Some(_), Some(_)) => {}
-        (Some(source), None) => {
-            param.modulation = Some(Modulation { source, amount: 0.5, shape: Shape::Sine, beats: 1.0, gate: 0.0, lfo: None })
-        }
+/// Off in the first modulator's row takes only that one away: the next moves up into its place.
+fn drop_first(param: &mut Param) {
+    let Some(mut first) = param.modulation.take() else { return };
+    if !first.with.is_empty() {
+        let next = first.with.remove(0).modulation;
+        param.modulation = Some(Modulation { with: first.with, ..next });
     }
+}
+
+/// Hands each further modulator to `draw` as a value of its own, so whatever shows and edits a value's
+/// modulation takes it as it is. One turned off goes.
+fn each_with(param: &mut Param, mut draw: impl FnMut(usize, &mut How, &mut Param)) {
+    let value = param.value;
+    let Some(modulation) = &mut param.modulation else { return };
+    let mut index = 0;
+    modulation.with.retain_mut(|with| {
+        let mut own = Param { value, modulation: Some(with.modulation.clone()) };
+        draw(index, &mut with.how, &mut own);
+        index += 1;
+        own.modulation.map(|changed| with.modulation = changed).is_some()
+    });
+}
+
+/// The row id and name of a value's further modulator `index`, for the LFO editor.
+fn with_place(id: Id, name: &str, index: usize) -> (Id, String) {
+    (id.with(("with", index)), format!("{name}, modulator {}", index + 2))
 }
 
 /// "Moved by an LFO, sine, every 4 beats, amount +0.60."
@@ -92,7 +124,17 @@ pub fn describe(modulation: &Modulation) -> String {
         Source::Kick => "the kick drum's range (40–120 Hz)".into(),
         Source::Hats => "the hi-hats' range (6–14 kHz)".into(),
         Source::Random => {
-            format!("a random value every {}, {}", rate_label(modulation.beats), random_label(modulation.shape).to_lowercase())
+            let every = rate_label(modulation.beats);
+            match modulation.random.as_deref() {
+                None => format!("a random value every {every}, {}", if modulation.shape == Shape::Sine { "glide" } else { "hold" }),
+                Some(random) => match random.kind {
+                    RandomKind::Steps => format!("a random value every {every}, glide {:.0}%", random.glide * 100.0),
+                    RandomKind::Perlin => format!("Perlin noise, a swing every {every}"),
+                    RandomKind::Loop => format!("a loop of {} random steps, one every {every}", random.steps),
+                    RandomKind::Attractor => format!("the {} attractor, a swing every {every}", random.system.name()),
+                    RandomKind::Bernoulli => format!("a {:.0}% chance every {every}", random.chance * 100.0),
+                },
+            }
         }
         Source::Envelope(e) => format!(
             "an envelope started by {} (attack {} ms, decay {} ms, sustain {} %, release {} ms)",
@@ -104,7 +146,10 @@ pub fn describe(modulation: &Modulation) -> String {
         ),
     };
     let gate = if timed(modulation.source) || modulation.gate <= 0.0 { String::new() } else { format!(", gate {:.2}", modulation.gate) };
-    format!("Moved by {by}, amount {:+.2}{gate}.", modulation.amount)
+    let with: String = (modulation.with.iter())
+        .map(|with| format!(", {} {}", if with.how == How::Add { "+" } else { "×" }, source_label(Some(with.modulation.source))))
+        .collect();
+    format!("Moved by {by}, amount {:+.2}{gate}{with}.", modulation.amount)
 }
 
 /// The Info View text of a parameter, its value read as the box reads it (`percent` or `reading`);
@@ -246,17 +291,8 @@ fn param_inner(
             let response = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let band = param.modulation.as_ref().filter(|_| !mixed.value && !mixed.modulation).map(|modulation| {
-                        // a bipolar LFO moves the value either side of where it rests
-                        let bipolar = modulation.lfo.as_deref().is_some_and(|lfo| lfo.bipolar);
-                        let reach = modulation.amount;
-                        let (from, to) = if bipolar {
-                            (param.value - reach.abs(), param.value + reach.abs())
-                        } else {
-                            (param.value, param.value + reach)
-                        };
-                        ((from.clamp(0.0, 1.0), to.clamp(0.0, 1.0)), param.at(signals))
-                    });
+                    let band = (param.range().filter(|_| !mixed.value && !mixed.modulation))
+                        .map(|(low, high)| ((low.clamp(0.0, 1.0), high.clamp(0.0, 1.0)), param.at(signals)));
                     let mut value = Value::new(name, &mut param.value, 0.0..=1.0).default(default).reading(reading).mixed(mixed.value);
                     if let Some((band, live)) = band {
                         value = value.modulated(band, live);
@@ -293,9 +329,13 @@ fn param_inner(
                 })
                 .inner;
             if open {
-                modulation_row_at(ui, param, width, mixed.modulation, Some(LfoPlace { id, name, signals }));
+                modulation_row_at(ui, param, width, mixed.modulation, signals.beat, Some(LfoPlace { id, name, signals }));
             }
             crate::lfo_editor::attach(ui, id, name, param, signals);
+            each_with(param, |index, _, own| {
+                let (id, name) = with_place(id, name, index);
+                crate::lfo_editor::attach(ui, id, &name, own, signals);
+            });
             response
         })
         .inner;
@@ -399,10 +439,10 @@ fn stage(ui: &mut Ui, name: &'static str, value: &mut u32, most: f32, default: f
     }
 }
 
-/// Source and amount, and for the LFO its shape and rate, two to a line. While the owners it
-/// stands for are modulated differently (`mixed`), only the source shows, as "Mixed".
-pub(crate) fn modulation_row(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool) {
-    modulation_row_at(ui, param, width, mixed, None);
+/// The modulation row of a value with no place for the LFO editor. `beat` is the beat count now, which Random's
+/// loop goes on from when it is changed.
+pub(crate) fn modulation_row(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32) {
+    modulation_row_at(ui, param, width, mixed, beat, None);
 }
 
 /// Where a value row stands, for the LFO's strip, presets and editor: its row's id, its name, the signals.
@@ -412,9 +452,43 @@ pub(crate) struct LfoPlace<'a> {
     pub signals: &'a Signals,
 }
 
-/// The modulation row; with a `place`, an LFO shows its live wave, its preset and Edit LFO… (rows that have
-/// no place, as a colour's channels and the lights' drivers, keep the shape and rate pickers).
-pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, place: Option<LfoPlace>) {
+/// Every modulator of a value, one under the other, and + Modulator. While the owners it stands for are
+/// modulated differently (`mixed`), only the first's source shows, as "Mixed".
+pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<LfoPlace>) {
+    modulator(ui, param, width, mixed, beat, place.as_ref());
+    if mixed {
+        return;
+    }
+    let half = (width - 4.0) / 2.0;
+    each_with(param, |index, how, own| {
+        ui.add_space(6.0);
+        ui.push_id(("with", index), |ui| {
+            let was = *how;
+            picker(ui, "Mix", was.name(), half, |ui| {
+                for option in How::ALL {
+                    if menu::choice(ui, option.name(), "", option == was) {
+                        *how = option;
+                    }
+                }
+            })
+            .hint(ui, "mod-mix");
+            let named = place.as_ref().map(|place| (with_place(place.id, place.name, index), place.signals));
+            let place = named.as_ref().map(|((id, name), signals)| LfoPlace { id: *id, name, signals });
+            modulator(ui, own, width, false, beat, place.as_ref());
+        });
+    });
+    let Some(modulation) = &mut param.modulation else { return };
+    if modulation.with.len() < engine::MOST_WITH && Button::new("+ Modulator").quiet().show(ui).hint(ui, "mod-add").clicked() {
+        // a sound beside what moves by time, an LFO beside a sound
+        let source = if timed(modulation.source) { Source::Bass } else { Source::Lfo };
+        modulation.with.push(With { how: How::Add, modulation: Modulation { source, beats: 4.0, ..Default::default() } });
+    }
+}
+
+/// One modulator: source and amount, then what its source has, two to a line. With a `place`, an LFO shows its
+/// live wave, its preset and Edit LFO… (rows that have no place, as a colour's channels and the lights' drivers,
+/// keep the shape and rate pickers).
+fn modulator(ui: &mut Ui, param: &mut Param, width: f32, mixed: bool, beat: f32, place: Option<&LfoPlace>) {
     let half = (width - 4.0) / 2.0;
     let mut chose = false;
     ui.horizontal(|ui| {
@@ -430,7 +504,10 @@ pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixe
         })
         .hint(ui, "more-mod-source");
         if let Some(source) = picked {
-            set_source(param, source);
+            match source {
+                None => drop_first(param),
+                source => set_source(param, source),
+            }
             chose = true;
         }
         if mixed && !chose {
@@ -452,37 +529,27 @@ pub(crate) fn modulation_row_at(ui: &mut Ui, param: &mut Param, width: f32, mixe
         Value::new("Gate", &mut modulation.gate, 0.0..=0.95).default(0.0).show(ui, half).hint(ui, "more-mod-gate");
         return;
     }
-    if let (Source::Lfo, Some(place)) = (modulation.source, &place) {
+    if modulation.source == Source::Random {
+        return random_rows::rows(ui, modulation, beat, half);
+    }
+    if let (Source::Lfo, Some(place)) = (modulation.source, place) {
         return crate::lfo_editor::rows(ui, modulation, place, width);
     }
     if modulation.source == Source::Lfo && modulation.lfo.is_some() {
         return crate::lfo_editor::own_wave_row(ui, modulation, half);
     }
-    let random = modulation.source == Source::Random;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let mut shape = None;
-        let random_figure = usize::from(random_label(modulation.shape) == "Glide");
         let wave_figure = Shape::ALL.iter().position(|s| *s == modulation.shape).unwrap_or(0);
-        if random {
-            picker(ui, "Shape", random_label(modulation.shape), half, |ui| {
-                for option in [Shape::Square, Shape::Sine] {
-                    if menu::choice(ui, random_label(option), "", random_label(option) == random_label(modulation.shape)) {
-                        shape = Some(option);
-                    }
+        picker(ui, "Shape", modulation.shape.name(), half, |ui| {
+            for option in Shape::ALL {
+                if menu::choice(ui, option.name(), "", option == modulation.shape) {
+                    shape = Some(option);
                 }
-            })
-            .hint_with(ui, || crate::info::text("more-random").figure(crate::info::Figure::Random(random_figure)));
-        } else {
-            picker(ui, "Shape", modulation.shape.name(), half, |ui| {
-                for option in Shape::ALL {
-                    if menu::choice(ui, option.name(), "", option == modulation.shape) {
-                        shape = Some(option);
-                    }
-                }
-            })
-            .hint_with(ui, || crate::info::text("more-lfo-shape").figure(crate::info::Figure::Waves(wave_figure)));
-        }
+            }
+        })
+        .hint_with(ui, || crate::info::text("more-lfo-shape").figure(crate::info::Figure::Waves(wave_figure)));
         if let Some(shape) = shape {
             modulation.shape = shape;
         }
@@ -526,7 +593,7 @@ mod tests {
         assert_eq!(describe(param.modulation.as_ref().unwrap()), "Moved by the bass band, amount -0.25.");
         set_source(&mut param, None);
         assert_eq!(param.modulation, None);
-        let lfo = Modulation { source: Source::Lfo, amount: 0.6, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None };
+        let lfo = Modulation { source: Source::Lfo, amount: 0.6, shape: Shape::Sine, beats: 4.0, gate: 0.0, ..Default::default() };
         assert_eq!(describe(&lfo), "Moved by an LFO, sine, every 4 beats, amount +0.60.");
         assert_eq!((rate_label(0.25), rate_label(1.0)), ("1/4 beat".to_string(), "1 beat".to_string()));
     }

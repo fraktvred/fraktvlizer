@@ -51,7 +51,7 @@ pub(super) fn brief() -> String {
         .collect();
     let modulated = Param {
         value: 0.3,
-        modulation: Some(Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0, lfo: None }),
+        modulation: Some(Modulation { source: Source::Lfo, amount: 0.5, shape: Shape::Sine, beats: 4.0, gate: 0.0, ..Default::default() }),
     };
     let (clip, patch) = (finished_clip(), finished_patch());
     let sources = [
@@ -145,7 +145,8 @@ A Model or File object's \"texture\" (a parameter, 1 for a new one) is how far i
 Example object (a torus spinning, ringed, rim-lit): {object}
 Effects, for a clip's or a layer's \"effects\", as kind [parameter default, ...]; \"params\" lists every parameter in that order:
 {effects}
-Every parameter is {{\"value\": 0..1}} and may be modulated, e.g. {modulated}: source is Lfo, Random, Bass, Mid or High (audio bands), Kick (40–120 Hz) or Hats (6–14 kHz) (narrower parts of the spectrum), amount -1..1 is added times the signal, shape (Sine, Saw, Decay, Square) and beats (period) matter for Lfo and Random only; Random takes a new value every beats (good on stepped parameters such as Sides, Shape, Pattern), held, or glided into the next with shape Sine. Source {{\"Envelope\": {{\"attack\", \"decay\", \"sustain\", \"release\", \"trigger\"}}}} is an ADSR envelope (times in ms, sustain 0..100 %): trigger 0 starts it on every kick, trigger 1 to 4 while a pad mapped to that gate (Target Gate 0 to 3) is held; use the kick unless a gate is mapped.
+Every parameter is {{\"value\": 0..1}} and may be modulated, e.g. {modulated}: source is Lfo, Random, Bass, Mid or High (audio bands), Kick (40–120 Hz) or Hats (6–14 kHz) (narrower parts of the spectrum), amount -1..1 is added times the signal, shape (Sine, Saw, Decay, Square) and beats (period) matter for Lfo and Random only; Random takes a new value every beats (good on stepped parameters such as Sides, Shape, Pattern), held, or glided into the next with shape Sine. \
+A Random may have settings of its own, \"random\": {{\"kind\": Steps, Perlin, Loop, Attractor or Bernoulli, \"glide\" 0..1, \"octaves\" 1..6 and \"roughness\" 0..1 for Perlin, \"steps\" 1..32 and \"lock\" 0..1 (1 repeats forever) for Loop, \"system\" Lorenz, Rossler or Thomas and \"axis\" X, Y or Z for Attractor, \"chance\" 0..1 for Bernoulli}}; and any modulation up to three more in \"with\": [{{\"how\": Add or Multiply (scales those before it), \"modulation\": like this one}}], e.g. an Lfo multiplied by the Bass. Leave either out to keep what a value has.Source {{\"Envelope\": {{\"attack\", \"decay\", \"sustain\", \"release\", \"trigger\"}}}} is an ADSR envelope (times in ms, sustain 0..100 %): trigger 0 starts it on every kick, trigger 1 to 4 while a pad mapped to that gate (Target Gate 0 to 3) is held; use the kick unless a gate is mapped.
 
 PATCH. A node graph compiled to one shader. Node kinds: Output (exactly one, its input 0 is the picture), any generator, any effect (one input), the operators {operators} (one that speaks of a and b reads inputs 0 and 1, the others input 0; parameter values are 0..1 like every other, also where the editor shows a range), and Shader. \
 Node ids are unique; a wire feeds node \"from\" into input \"input\" (0 or 1) of node \"to\"; no loops. \"ports\" holds a node's parameters in order ({{\"param\": ..., \"exposed\": true}} shows it as a slider on the clip); \"pos\" is its place in the editor, spread nodes about 180 apart left to right. \
@@ -189,7 +190,7 @@ MAPPINGS. Which input drives which control, by position in the show. One example
 fn tune(params: &mut [Param], table: &[(&str, f32)], name: &str, value: f32, modulation: Option<Swing>) {
     let at = table.iter().position(|(param, _)| *param == name).unwrap_or_else(|| panic!("no parameter {name}"));
     let modulation =
-        modulation.map(|(source, amount, beats)| Modulation { source, amount, shape: Shape::Sine, beats, gate: 0.0, lfo: None });
+        modulation.map(|(source, amount, beats)| Modulation { source, amount, shape: Shape::Sine, beats, gate: 0.0, ..Default::default() });
     params[at] = Param { value, modulation };
 }
 

@@ -282,13 +282,13 @@ fn an_envelope_shows_its_start_and_stages_and_a_gate_keeps_its_times() {
         shape: engine::Shape::Sine,
         beats: 1.0,
         gate: 0.0,
-        lfo: None,
+        ..Default::default()
     };
     let param = engine::Param { value: 0.2, modulation: Some(modulation) };
     let mut harness = Harness::builder()
         .with_size(Vec2::new(300.0, 160.0))
         .with_step_dt(STEP)
-        .build_ui_state(|ui, param: &mut engine::Param| crate::params::modulation_row(ui, param, 260.0, false), param);
+        .build_ui_state(|ui, param: &mut engine::Param| crate::params::modulation_row(ui, param, 260.0, false, 0.0), param);
     harness.run_steps(2);
     let left = harness.get_by_label_contains("Start: Kick").rect().left();
     for label in ["Attack", "Decay", "Sustain %", "Release"] {
@@ -303,6 +303,111 @@ fn an_envelope_shows_its_start_and_stages_and_a_gate_keeps_its_times() {
         panic!("still an envelope")
     };
     assert_eq!(now, engine::Envelope { trigger: 2, ..envelope });
+}
+
+fn on(source: engine::Source) -> engine::Param {
+    engine::Param { value: 0.2, modulation: Some(engine::Modulation { source, ..Default::default() }) }
+}
+
+/// A value's modulation row, open, 280 wide, at the beat in `beat`.
+fn modulation_rows(param: engine::Param, height: f32, beat: f32) -> Harness<'static, engine::Param> {
+    Harness::builder().with_size(Vec2::new(300.0, height)).with_step_dt(STEP).build_ui_state(
+        move |ui, param: &mut engine::Param| {
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                style::theme(ui.ctx()); // the fonts are used from the next frame
+                ui.data_mut(|data| data.insert_temp(egui::Id::unique(("param", "zoom")).with("open"), true));
+                return;
+            }
+            ui.painter().rect_filled(ui.max_rect(), 0.0, style::PANEL);
+            let signals = engine::Signals { beat, bpm: 128.0, bands: [0.6, 0.3, 0.2], ..Default::default() };
+            let meta = (0.5, engine::Reading::Plain, "");
+            crate::params::param_with(ui, "zoom", "Zoom", param, meta, &signals, 280.0, 0.0, |_| {});
+        },
+        param,
+    )
+}
+
+fn pick(harness: &mut Harness<'static, engine::Param>, picker: &str, option: &str) {
+    harness.get_by_label_contains(picker).click();
+    harness.run_steps(3);
+    harness.get_by_label(option).click();
+    harness.run_steps(3);
+}
+
+/// + Modulator puts a sound beside an LFO, Mix changes how it joins, and Off takes away only its own row.
+#[test]
+fn a_value_takes_a_second_modulator_and_gives_up_either() {
+    let mut harness = modulation_rows(on(engine::Source::Lfo), 420.0, 1.0);
+    harness.run_steps(3);
+    harness.get_by_label("+ Modulator").click();
+    harness.run_steps(3);
+    let with = |harness: &Harness<'static, engine::Param>| harness.state().modulation.as_ref().unwrap().with.clone();
+    assert_eq!((with(&harness).len(), with(&harness)[0].how), (1, engine::How::Add));
+    assert_eq!(with(&harness)[0].modulation.source, engine::Source::Bass);
+    pick(&mut harness, "Mix: ", "Multiply");
+    assert_eq!(with(&harness)[0].how, engine::How::Multiply);
+    let mut other = modulation_rows(harness.state().clone(), 420.0, 1.0);
+    other.run_steps(3);
+    // the second's Off leaves the first
+    pick(&mut harness, "Source: Bass", "Off");
+    assert_eq!((harness.state().modulation.as_ref().unwrap().source, with(&harness).len()), (engine::Source::Lfo, 0));
+    // the first's Off moves the second up
+    pick(&mut other, "Source: LFO", "Off");
+    assert_eq!((other.state().modulation.as_ref().unwrap().source, with(&other).len()), (engine::Source::Bass, 0));
+}
+
+/// Every type of Random shows its own values inside the row, and one never touched stays as it was.
+#[test]
+fn random_shows_what_its_type_has_and_a_locked_loop_keeps_what_plays() {
+    let mut harness = modulation_rows(on(engine::Source::Random), 300.0, 100.0);
+    harness.run_steps(3);
+    assert_eq!(harness.state().modulation.as_ref().unwrap().random, None, "looking changes nothing");
+    let types: [(&str, &[&str]); 5] = [
+        ("Perlin", &["Octaves", "Roughness"]),
+        ("Loop", &["Steps", "Lock", "Glide"]),
+        ("Attractor", &["System: Lorenz", "Axis: X"]),
+        ("Bernoulli", &["Chance", "Glide"]),
+        ("S&H", &["Glide"]),
+    ];
+    for (name, values) in types {
+        pick(&mut harness, "Type: ", name);
+        for value in values {
+            let rect = harness.get_by_label_contains(value).rect();
+            assert!(rect.right() <= 290.0, "{name}'s {value} runs past the row: {rect:?}");
+        }
+    }
+    pick(&mut harness, "Type: ", "Loop");
+    let random = |harness: &Harness<'static, engine::Param>| harness.state().modulation.as_ref().unwrap().random.clone().unwrap();
+    let before = random(&harness);
+    let heard: Vec<f32> = (96..104).map(|step| before.at(step as f32)).collect();
+    let lock = harness.get_by_label_contains("Lock").rect();
+    drag(&mut harness, lock.center(), Vec2::new(200.0, 0.0), Modifiers::NONE);
+    let locked = random(&harness);
+    assert_eq!(locked.lock, 1.0);
+    let after: Vec<f32> = (960..968).map(|step| locked.at(step as f32)).collect();
+    assert_eq!(after, heard, "locked, the loop goes on as it was heard");
+}
+
+/// `FRAKTVLIZER_SHOT=<folder>`: each type of Random, and a value with three modulators.
+#[test]
+#[ignore = "writes pictures"]
+fn render_the_modulators() {
+    let Ok(out) = std::env::var("FRAKTVLIZER_SHOT") else { return };
+    let save = |name: String, param, height| {
+        let mut harness = modulation_rows(param, height, 1.25);
+        harness.run_steps(4);
+        harness.render().expect("a GPU to render with").save(std::path::Path::new(&out).join(name)).unwrap();
+    };
+    for kind in engine::random::RandomKind::ALL {
+        let mut param = on(engine::Source::Random);
+        param.modulation.as_mut().unwrap().random = Some(Box::new(engine::Random { kind, ..Default::default() }));
+        save(format!("random-{kind:?}.png"), param, 160.0);
+    }
+    let mut param = on(engine::Source::Lfo);
+    let with = |how, source| engine::With { how, modulation: on(source).modulation.unwrap() };
+    param.modulation.as_mut().unwrap().with =
+        vec![with(engine::How::Multiply, engine::Source::Bass), with(engine::How::Add, engine::Source::Random)];
+    save("stack.png".into(), param, 380.0);
 }
 
 const TYPES: [&str; 7] = ["Cut", "Fade", "Wipe", "Slide", "Zoom", "Luma", "Dissolve"];
@@ -525,7 +630,7 @@ fn render_the_colour_picker() {
         shape: engine::Shape::Sine,
         beats: 1.0,
         gate: 0.0,
-        lfo: None,
+        ..Default::default()
     });
     let mut harness = Harness::builder().with_size(Vec2::new(360.0, 440.0)).with_pixels_per_point(2.0).with_step_dt(STEP).build_ui_state(
         |ui, colour: &mut engine::Colour| {

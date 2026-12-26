@@ -52,7 +52,9 @@ fn an_answer_with_a_setup_keeps_the_lights() {
 #[test]
 fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
     let (mut show, mut setup, mut mappings, mut tempo) = (Show::demo(), Setup::default(), Vec::new(), Tempo::default());
-    let kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap().modulation();
+    let mut kick = engine::lfo::built_in().iter().find(|preset| preset.name == "Kick pump").unwrap().modulation();
+    kick.random = Some(Box::new(engine::Random::fresh(engine::Shape::Sine)));
+    kick.with = vec![engine::With { how: engine::How::Multiply, modulation: engine::Modulation::default() }];
     let (layer, column) = show
         .layers
         .iter()
@@ -65,8 +67,9 @@ fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
     // the answer as the schema lets the Agent write it: no own waves, and one value moved by the bass now
     let mut answer = show.clone();
     let clip = answer.layers[layer].clips[column].as_mut().unwrap();
-    clip.params[0].modulation.as_mut().unwrap().lfo = None;
-    clip.params[1].modulation = Some(engine::Modulation { source: engine::Source::Bass, lfo: None, ..kick.clone() });
+    let seen = engine::Modulation { lfo: None, random: None, with: Vec::new(), ..kick.clone() };
+    clip.params[0].modulation = Some(seen.clone());
+    clip.params[1].modulation = Some(engine::Modulation { source: engine::Source::Bass, ..seen });
     let reply = format!("{{\"show\": {}}}", serde_json::to_string(&answer).unwrap());
     apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
     let clip = show.layers[layer].clips[column].as_ref().unwrap();

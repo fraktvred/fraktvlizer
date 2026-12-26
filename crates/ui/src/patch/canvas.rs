@@ -687,11 +687,7 @@ impl App {
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(value_rect).id_salt(("on node", id, port_index)));
                     let (name, default) = names.get(port_index).cloned().unwrap_or_default();
                     let port = &mut patch.nodes[index].ports[port_index];
-                    let band = port
-                        .param
-                        .modulation
-                        .as_ref()
-                        .map(|m| ((port.param.value, (port.param.value + m.amount).clamp(0.0, 1.0)), port.param.at(&signals)));
+                    let band = port.param.range().map(|(low, high)| ((low.clamp(0.0, 1.0), high.clamp(0.0, 1.0)), port.param.at(&signals)));
                     let reading = readings.get(port_index).copied().unwrap_or(engine::Reading::Plain);
                     let mut value = Value::new(&name, &mut port.param.value, 0.0..=1.0).default(default).height(18.0).reading(reading);
                     if let Some((band, live)) = band {

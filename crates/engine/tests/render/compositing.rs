@@ -174,7 +174,7 @@ fn modulators_and_master_change_the_picture() {
     let mut e = engine();
     let modulated = |source, amount| Param {
         value: 0.25,
-        modulation: Some(Modulation { source, amount, shape: Shape::Decay, beats: 2.0, gate: 0.0, lfo: None }),
+        modulation: Some(Modulation { source, amount, shape: Shape::Decay, beats: 2.0, gate: 0.0, ..Default::default() }),
     };
     let signals = Signals { beat: 3.0, bands: [0.5, 0.0, 1.0], ..Signals::default() };
     assert_eq!(modulated(Source::Bass, 1.0).at(&signals), 0.75);
@@ -220,7 +220,7 @@ fn show_file_round_trips_with_what_plays_and_without_other_live_state() {
     let mut show = Show::demo();
     show.layers[1].effects.push(Effect::new("Kaleido").unwrap());
     show.layers[1].opacity.modulation =
-        Some(Modulation { source: Source::Lfo, amount: -0.5, shape: Shape::Saw, beats: 4.0, gate: 0.0, lfo: None });
+        Some(Modulation { source: Source::Lfo, amount: -0.5, shape: Shape::Saw, beats: 4.0, gate: 0.0, ..Default::default() });
     show.layers[2].clips[5] = Some(Clip::patch());
     let patch = show.layers[2].clips[5].as_mut().unwrap().patch.as_mut().unwrap();
     patch.nodes[1].bypass = true;

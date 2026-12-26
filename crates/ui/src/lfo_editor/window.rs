@@ -780,13 +780,11 @@ fn side(
         lfo.bipolar = pick == 1;
     }
     // what it moves: the value's box with the band it sweeps and where it is now (clamped at 0 and 1)
-    let live = {
-        let shown = Param { value, modulation: Some(Modulation { lfo: Some(Box::new(lfo.clone())), ..m.clone() }) };
-        shown.at(signals)
-    };
-    let (low, high) = if lfo.bipolar { (value - m.amount.abs(), value + m.amount.abs()) } else { (value, value + m.amount) };
+    let shown = Param { value, modulation: Some(Modulation { lfo: Some(Box::new(lfo.clone())), ..m.clone() }) };
+    let live = shown.at(signals);
+    let (low, high) = shown.range().unwrap_or((value, value));
     let mut shown_value = value;
-    let band = (low.min(high).clamp(0.0, 1.0), low.max(high).clamp(0.0, 1.0));
+    let band = (low.clamp(0.0, 1.0), high.clamp(0.0, 1.0));
     ui.add_enabled_ui(false, |ui| {
         Value::new(&state.name, &mut shown_value, 0.0..=1.0).modulated(band, live).show(ui, width);
     })
@@ -815,8 +813,7 @@ fn side(
         if Button::new("Paste").width(third).enabled(copied.is_some()).show(ui).hint(ui, "lfo-paste").clicked()
             && let Some(copied) = copied
         {
-            let gate = m.gate;
-            *m = Modulation { gate, ..copied };
+            m.take_lfo(copied);
             *lfo = lfo_of(m);
         }
     });

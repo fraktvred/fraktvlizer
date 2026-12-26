@@ -242,6 +242,8 @@ pub enum Direction {
 }
 
 /// Where a chase's lit colour comes from.
+// a rig has a few chases, so the room a colour takes in each costs nothing
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChaseColour {
     Own(engine::Colour),
@@ -451,6 +453,8 @@ pub struct PadsLive {
 }
 
 /// A chase, move or preset tried before it is kept.
+// at most one at a time
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Trial {
     Chase(Chase),

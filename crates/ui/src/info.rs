@@ -1021,7 +1021,7 @@ mod tests {
                 shape: engine::Shape::Sine,
                 beats: 1.0,
                 gate: 0.0,
-                lfo: None,
+                ..Default::default()
             }),
         };
         let mut too_long = Vec::new();
@@ -1092,7 +1092,7 @@ mod tests {
                 shape: engine::Shape::Sine,
                 beats: 1.0,
                 gate: 0.0,
-                lfo: None,
+                ..Default::default()
             }),
         };
         let signals = engine::Signals::default();

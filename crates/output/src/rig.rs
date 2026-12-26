@@ -684,9 +684,8 @@ impl Rig {
                 match &mut driver.driver {
                     Driver::Fixed(value) => *value = within(*value, 0.0..=1.0, 0.0),
                     Driver::Modulator(param) => {
-                        param.value = within(param.value, 0.0..=1.0, 0.0);
+                        param.mend();
                         if let Some(m) = &mut param.modulation {
-                            m.amount = within(m.amount, -1.0..=1.0, 0.0);
                             m.beats = within(m.beats, 0.01..=64.0, 1.0);
                         }
                     }

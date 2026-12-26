@@ -308,8 +308,8 @@ impl Lfo {
                     0.0
                 }
             }
-            Wave::Hold => random_at((cycle + w) * HOLD_STEPS, false, salt),
-            Wave::Drift => random_at((cycle + w) * DRIFT_STEPS, true, salt),
+            Wave::Hold => random_at((cycle + w) * HOLD_STEPS, 0.0, salt),
+            Wave::Drift => random_at((cycle + w) * DRIFT_STEPS, 1.0, salt),
             Wave::Draw => drawn(&self.points, w),
         }
     }

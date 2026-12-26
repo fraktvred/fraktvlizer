@@ -614,7 +614,7 @@ mod tests {
             shape: engine::Shape::Sine,
             beats: 1.0,
             gate: 0.0,
-            lfo: None,
+            ..Default::default()
         });
         let before = clip.params[1].value;
         // parameter 2 is mapped, 1 modulated, the last four aim or open the tunnel: four of ten change

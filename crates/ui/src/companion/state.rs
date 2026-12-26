@@ -43,7 +43,7 @@ fn hex(colour: eframe::egui::Color32) -> String {
 /// One value box: its target, name, value and default (0..1), the text the laptop shows for it,
 /// and, modulated, the range the modulator moves it over.
 fn value(target: Target, name: &str, param: &Param, default: f32, reading: Reading) -> Value {
-    let band = param.modulation.as_ref().map(|modulation| [param.value, (param.value + modulation.amount).clamp(0.0, 1.0)]);
+    let band = param.range().map(|(low, high)| [low.clamp(0.0, 1.0), high.clamp(0.0, 1.0)]);
     json!({ "target": target, "name": name, "value": param.value, "default": default, "text": reading.show(param.value), "band": band })
 }
 

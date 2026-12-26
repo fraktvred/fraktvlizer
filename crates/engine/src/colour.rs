@@ -68,6 +68,7 @@ impl<'de> Deserialize<'de> for Colour {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Colour, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged)]
+        #[allow(clippy::large_enum_variant)] // one at a time, gone once read
         enum Stored {
             Rgb([f32; 3]),
             Hsb { hue: Param, saturation: Param, brightness: Param },
@@ -136,7 +137,8 @@ mod tests {
     fn hue_wraps_round_and_a_grey_keeps_its_hue() {
         let mut colour = Colour::from([1.0, 0.0, 0.0]);
         colour.hue.value = 0.9;
-        colour.hue.modulation = Some(Modulation { source: Source::Lfo, amount: 0.2, shape: Shape::Saw, beats: 1.0, gate: 0.0, lfo: None });
+        colour.hue.modulation =
+            Some(Modulation { source: Source::Lfo, amount: 0.2, shape: Shape::Saw, beats: 1.0, gate: 0.0, ..Default::default() });
         let signals = Signals { beat: 0.5, ..Signals::default() };
         // 0.9 + 0.2 × the saw at half = 1.0, round to red, not clamped at the pink of 1.0 either way
         let [r, g, b] = colour.at(&signals);

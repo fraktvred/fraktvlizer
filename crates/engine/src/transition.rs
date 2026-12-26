@@ -2,7 +2,7 @@
 //! of the show; the renderer reads a running `Fade` and draws both clips.
 use serde::{Deserialize, Serialize};
 
-use crate::{Clip, Colour, EFFECTS, Effect, GENERATORS, Modulation, Object, Param, Signals};
+use crate::{Clip, Colour, EFFECTS, Effect, GENERATORS, Object, Param, Signals};
 
 /// How two pictures mix: a layer onto what is below it (`Layer::blend`, `Group::blend`) and the clip
 /// going out into the one coming in (`Transition::kind`). One list for both (user, 2026-12-18), so
@@ -456,14 +456,10 @@ fn between(from: &[Param], to: &[Param], defaults: &[(&str, f32)], t: f32) -> Ve
         .map(|index| {
             let (old, new) = (stored(from, index), stored(to, index));
             let modulation = match (old.modulation, new.modulation) {
-                (Some(old), Some(new)) if old.source == new.source => Some(Modulation {
-                    amount: old.amount + (new.amount - old.amount) * t,
-                    gate: old.gate + (new.gate - old.gate) * t,
-                    ..new
-                }),
+                (Some(old), Some(new)) if old.glides_to(&new) => Some(old.glided(new, t)),
                 // a new modulator comes in from nothing, an old one goes out to nothing
-                (_, Some(new)) => Some(Modulation { amount: new.amount * t, ..new }),
-                (Some(old), None) => Some(Modulation { amount: old.amount * (1.0 - t), ..old }),
+                (_, Some(new)) => Some(new.scaled(t)),
+                (Some(old), None) => Some(old.scaled(1.0 - t)),
                 (None, None) => None,
             };
             Param { value: old.value + (new.value - old.value) * t, modulation }
@@ -642,8 +638,14 @@ mod tests {
             GENERATORS.iter().find(|def| def.name == "Tunnel").unwrap().params.iter().map(|(_, default)| Param::new(*default)).collect();
         let (was, now) = (to.params[0].value, if to.params[0].value < 0.5 { 1.0 } else { 0.0 });
         to.params[0].value = now;
-        to.params[1].modulation =
-            Some(Modulation { source: crate::Source::Kick, amount: 0.8, shape: crate::Shape::Decay, beats: 1.0, gate: 0.0, lfo: None });
+        to.params[1].modulation = Some(crate::Modulation {
+            source: crate::Source::Kick,
+            amount: 0.8,
+            shape: crate::Shape::Decay,
+            beats: 1.0,
+            gate: 0.0,
+            ..Default::default()
+        });
         // `from` stores no values: they are the defaults
         assert_eq!(morph(&from, &to, 0.0).unwrap().params[0].value, was);
         let half = morph(&from, &to, 0.5).unwrap();

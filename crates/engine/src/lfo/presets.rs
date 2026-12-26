@@ -32,13 +32,19 @@ impl Preset {
     pub fn modulation(&self) -> Modulation {
         let mut lfo = self.lfo.clone();
         lfo.preset = Some(self.name.clone());
-        Modulation { source: Source::Lfo, amount: self.amount, shape: Shape::Sine, beats: self.beats, gate: 0.0, lfo: Some(Box::new(lfo)) }
+        Modulation {
+            source: Source::Lfo,
+            amount: self.amount,
+            shape: Shape::Sine,
+            beats: self.beats,
+            lfo: Some(Box::new(lfo)),
+            ..Modulation::default()
+        }
     }
 
-    /// Puts this preset into `modulation` (its source becomes the LFO), keeping the gate.
+    /// Puts this preset into `modulation`.
     pub fn apply(&self, modulation: &mut Modulation) {
-        let gate = modulation.gate;
-        *modulation = Modulation { gate, ..self.modulation() };
+        modulation.take_lfo(self.modulation());
     }
 
     /// A preset from a value's modulation, as Save as preset makes it.

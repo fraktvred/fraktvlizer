@@ -344,7 +344,7 @@ pub(crate) fn rate_tag(lfo: &Lfo, beats: f32) -> String {
 
 /// A modulation as the LFO editor sets it on a value that had none: Sine, a bar, Amount 0.5 (⌥-click).
 pub(crate) fn fresh() -> Modulation {
-    Modulation { source: Source::Lfo, amount: 0.5, shape: engine::Shape::Sine, beats: 4.0, gate: 0.0, lfo: Some(Box::new(Lfo::default())) }
+    Modulation { beats: 4.0, lfo: Some(Box::new(Lfo::default())), ..Modulation::default() }
 }
 
 /// The shapes in the editor's order, with their names.

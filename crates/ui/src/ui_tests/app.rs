@@ -494,7 +494,7 @@ fn render_the_info_view_texts() {
             shape: engine::Shape::Sine,
             beats: 1.0,
             gate: 0.0,
-            lfo: None,
+            ..Default::default()
         }),
     };
     let about = crate::params::about_value("Rings", 0, "");

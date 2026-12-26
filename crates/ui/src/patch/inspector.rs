@@ -595,9 +595,8 @@ impl App {
                 let band = snapshots
                     .blend
                     .param
-                    .modulation
-                    .as_ref()
-                    .map(|m| ((before, (before + m.amount).clamp(0.0, 1.0)), snapshots.blend.param.at(&self.signals())));
+                    .range()
+                    .map(|(low, high)| ((low.clamp(0.0, 1.0), high.clamp(0.0, 1.0)), snapshots.blend.param.at(&self.signals())));
                 let mut value = Value::new("Blend", &mut snapshots.blend.param.value, 0.0..=1.0).default(0.0);
                 if let Some((band, live)) = band {
                     value = value.modulated(band, live);
@@ -638,7 +637,7 @@ impl App {
                 }
             });
             if open {
-                crate::params::modulation_row(ui, &mut snapshots.blend.param, width, false);
+                crate::params::modulation_row(ui, &mut snapshots.blend.param, width, false, self.signals().beat);
             }
             ui.data_mut(|data| data.insert_temp(open_id, open));
             if *snapshots == engine::Snapshots::default() {

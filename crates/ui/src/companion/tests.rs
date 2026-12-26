@@ -98,7 +98,7 @@ fn serve_the_page_for_a_minute() {
                 shape: engine::Shape::Sine,
                 beats: 4.0,
                 gate: 0.0,
-                lfo: None,
+                ..Default::default()
             });
         }
     }
