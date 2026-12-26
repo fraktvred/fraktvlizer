@@ -447,7 +447,7 @@ impl App {
         let kept: Vec<usize> = self
             .mappings
             .iter()
-            .filter_map(|mapping| match mapping.target {
+            .filter_map(|mapping| match mapping.target.of_value() {
                 crate::controls::Target::ObjectValue { object: at, child: Some(child), param } if (at, child) == (object, row) => {
                     Some(param)
                 }

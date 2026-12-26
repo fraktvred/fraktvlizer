@@ -56,6 +56,14 @@ fn a_fader_far_from_its_value_moves_it_only_after_passing_it() {
     assert_eq!(moved(&mut app, &mut show, 0.1), 0.5);
     assert_eq!(moved(&mut app, &mut show, 0.3), 0.5);
     assert_eq!(moved(&mut app, &mut show, 0.6), 0.6, "passed 0.5");
+    // a value outside the mapping's range is taken at the range's end, the nearest the fader gets
+    app.mappings[0].range = [0.5, 1.0];
+    show.master.opacity = 0.2;
+    assert_eq!(moved(&mut app, &mut show, 0.4), 0.2);
+    assert_eq!(moved(&mut app, &mut show, 0.0), 0.5);
+    app.mappings[0].range = [0.0, 1.0];
+    show.master.opacity = 0.6;
+    assert_eq!(moved(&mut app, &mut show, 0.6), 0.6);
     assert_eq!(moved(&mut app, &mut show, 0.2), 0.2);
     app.prefs.pickup = false;
     show.master.opacity = 0.9;

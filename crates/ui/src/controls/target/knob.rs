@@ -196,6 +196,45 @@ impl Target {
         (0..=modulation.with.len()).flat_map(of).collect()
     }
 
+    /// What tells the value it drives from another one at the same place: the ids round it, what kind its owner is,
+    /// a patch's node and port. shortcut: a clip replaced by another of the same source and effects in one slot
+    /// reads as the same; clips would need ids.
+    fn owner(&self, show: &Show) -> (Vec<Option<u32>>, Vec<String>) {
+        let kinds = |effects: &[Effect]| effects.iter().map(|effect| effect.kind.clone()).collect::<Vec<_>>();
+        let layer = |at: usize| show.layers.get(at).map(|layer| layer.id);
+        match *self {
+            Target::LayerOpacity(at) => (vec![layer(at)], Vec::new()),
+            Target::CompositionEffect { .. } => (Vec::new(), kinds(&show.effects)),
+            Target::LayerEffect { layer: at, .. } => {
+                (vec![layer(at)], show.layers.get(at).map_or(Vec::new(), |layer| kinds(&layer.effects)))
+            }
+            Target::ClipParam { layer: at, column, .. }
+            | Target::ClipEffect { layer: at, column, .. }
+            | Target::PatchParam { layer: at, column, .. } => {
+                let mut ids = vec![layer(at), show.column_ids.get(column).copied()];
+                let Some(clip) = show.layers.get(at).and_then(|layer| layer.clips.get(column)?.as_ref()) else { return (ids, Vec::new()) };
+                if let (Target::PatchParam { index, .. }, Some(patch)) = (*self, &clip.patch) {
+                    let ports =
+                        patch.nodes.iter().flat_map(|node| node.ports.iter().enumerate().map(move |(port, value)| (node.id, port, value)));
+                    let shown = ports.filter(|(_, _, value)| value.exposed).nth(index);
+                    ids.extend([shown.map(|(node, ..)| node), shown.map(|(_, port, _)| port as u32)]);
+                }
+                let mut names = kinds(&clip.effects);
+                names.push(clip.generator.clone());
+                (ids, names)
+            }
+            Target::ObjectValue { object, child, .. } => {
+                let object = show.objects.get(object);
+                let child = child.and_then(|child| object?.children.get(child));
+                (
+                    vec![object.map(|object| object.id), child.map(|child| child.id)],
+                    child.map(|child| child.kind.clone()).into_iter().collect(),
+                )
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// What moves the value it drives. Reads only, where `param` may fill in a short list.
     fn modulation(&self, show: &Show) -> Option<Modulation> {
         let clip = |layer: usize, column: usize| show.layers.get(layer)?.clips.get(column)?.as_ref();
@@ -256,6 +295,10 @@ impl App {
     pub(crate) fn follow_modulators(&mut self, before: &Show, show: &Show) {
         for mapping in &mut self.mappings {
             let Target::Knob(knob) = &mut mapping.target else { continue };
+            // another value stood there before (a layer moved, a clip dropped in): its list says nothing about this one
+            if knob.value().owner(before) != knob.value().owner(show) {
+                continue;
+            }
             let (was, now) = (knob.value().modulation(before), knob.value().modulation(show));
             fn all(modulation: &Option<Modulation>) -> Vec<&Modulation> {
                 modulation.iter().flat_map(|m| (0..=m.with.len()).filter_map(|at| m.nth(at))).collect()
@@ -373,6 +416,62 @@ mod tests {
         assert_eq!(knob.at_column(4).of_value(), SPEED.at_column(4));
         let object = Target::ObjectValue { object: 1, child: Some(2), param: 3 }.knob(1, Dial::Amount).unwrap();
         assert_eq!(object.at_object(5, None), Target::ObjectValue { object: 5, child: None, param: 3 }.knob(1, Dial::Amount).unwrap());
+    }
+
+    /// `modulation` finds each value by hand, since it may not edit: the same one `param` hands to a knob's apply.
+    #[test]
+    fn a_knob_reads_the_value_it_sets() {
+        let mut show = Show::demo();
+        let mut object = engine::Object::text("A");
+        object.children.push(engine::Child::new("Twist").unwrap());
+        show.objects.push(object);
+        show.effects.extend(Effect::new("Kaleido"));
+        show.layers[0].effects.extend(Effect::new("Kaleido"));
+        for clip in show.layers.iter_mut().flat_map(|layer| layer.clips.iter_mut().flatten()) {
+            clip.effects.extend(Effect::new("Kaleido"));
+            // every other one, so a place among those shown is not the place among all
+            let ports = clip.patch.iter_mut().flat_map(|patch| patch.nodes.iter_mut().flat_map(|node| &mut node.ports));
+            ports.step_by(2).for_each(|port| port.exposed = true);
+        }
+        show.mend();
+        let values: Vec<Target> = Target::all(&show).into_iter().filter(|target| target.knob(0, Dial::Amount).is_some()).collect();
+        for (at, value) in values.iter().enumerate() {
+            // one amount each, so a neighbour's would show
+            let modulation = Modulation { amount: at as f32 / values.len() as f32, ..of(Signal::Lfo) };
+            value.param(&mut show).unwrap().modulation = Some(modulation);
+        }
+        for value in &values {
+            let read = value.modulation(&show);
+            assert!(read.is_some() && read == value.param(&mut show).unwrap().modulation, "{value:?}");
+        }
+        let kinds: std::collections::HashSet<_> = values.iter().map(std::mem::discriminant).collect();
+        assert_eq!(kinds.len(), 7, "every kind of value is in the show");
+    }
+
+    /// A value and a copy of it with one modulator less change places: the mapping went with its column already, and
+    /// what stood there before is another value.
+    #[test]
+    fn a_knob_is_left_alone_when_another_value_stood_there() {
+        let mut before = moved_by(&[Signal::Lfo, Signal::Bass]);
+        before.mend();
+        let clip = before.layers[0].clips[0].clone();
+        before.layers[0].clips[1] = clip;
+        SPEED.at_column(1).param(&mut before).unwrap().modulation = Some(of(Signal::Bass));
+        let mut after = before.clone();
+        after.layers[0].clips.swap(0, 1);
+        after.column_ids.swap(0, 1);
+        let mut app = crate::test_app(crate::Workspace::Perform);
+        // on the copy's Bass, which the move has brought to column 0
+        let knob = SPEED.knob(0, Dial::Amount).unwrap();
+        app.mappings = vec![Mapping::new(None, knob)];
+        app.follow_modulators(&before, &after);
+        assert_eq!(app.mappings[0].target, knob);
+        // the same value with its LFO gone does move its Bass
+        after = before.clone();
+        SPEED.param(&mut after).unwrap().modulation = Some(of(Signal::Bass));
+        app.mappings = vec![Mapping::new(None, SPEED.knob(1, Dial::Amount).unwrap())];
+        app.follow_modulators(&before, &after);
+        assert_eq!(app.mappings[0].target, knob);
     }
 
     #[test]

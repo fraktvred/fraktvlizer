@@ -78,7 +78,8 @@ impl App {
         }
         // in Jam a column input picks a tile, and a second press on the waiting tile calls it off: only a press counts
         let tiles = self.jam.on && self.workspace == crate::Workspace::Perform;
-        let targets: Vec<(Target, f32, Option<f32>)> = self
+        // the last is the range, whose ends stand in for a value outside it: the control could never reach that
+        let targets: Vec<(Target, f32, Option<f32>, [f32; 2])> = self
             .mappings
             .iter()
             .filter(|mapping| mapping.source.as_ref() == Some(&event.source))
@@ -89,13 +90,13 @@ impl App {
                 !(mapping.target.presses_once() || tiles && matches!(mapping.target, Target::Column(_)))
                     || before.is_none_or(|before| mapping.value(before) <= 0.5)
             })
-            .map(|mapping| (mapping.target, mapping.value(event.value), before.map(|before| mapping.value(before))))
+            .map(|mapping| (mapping.target, mapping.value(event.value), before.map(|before| mapping.value(before)), mapping.range))
             .collect();
-        for (target, value, was) in targets {
+        for (target, value, was, [from, to]) in targets {
             // Settings › Knobs and faders › Pick up: a knob takes over a value only once it reaches it
             if self.prefs.pickup
                 && matches!(event.source, Source::Cc { .. })
-                && let Some(level) = target.level(show)
+                && let Some(level) = target.level(show).map(|level| level.max(from.min(to)).min(from.max(to)))
                 && !catches(was, value, level)
             {
                 self.say(Ok(format!("{} picks up at {level:.2}: move it past there", source_text(&event.source))));

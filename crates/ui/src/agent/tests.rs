@@ -321,6 +321,17 @@ fn an_answer_with_a_huge_number_keeps_the_show_saveable() {
     assert_eq!(reply.show.unwrap().master.speed, f32::MAX);
 }
 
+/// An answer replaces all mappings, so one of a modulator's knob must come back as it went out.
+#[test]
+fn an_answer_with_mappings_keeps_a_modulators_knob() {
+    let knob = Target::LayerOpacity(1).knob(1, crate::controls::Dial::Lock).unwrap();
+    let mappings = vec![Mapping::new(Some(Input::Key("Q".into())), knob)];
+    let sent = serde_json::to_string(&mappings).unwrap();
+    let reply = printed(&format!("{{\"mappings\": {sent}, \"say\": \"\", \"suggestions\": []}}")).unwrap();
+    assert_eq!(reply.mappings.unwrap(), mappings);
+    assert!(schema().contains("\"Knob\""), "the schema lets it through");
+}
+
 /// What the program prints with `--output-format json`, around a reply.
 fn printed(reply: &str) -> Result<Reply, String> {
     parse::<Reply>(&format!("{{\"type\": \"result\", \"result\": \"\", \"structured_output\": {reply}}}"))
