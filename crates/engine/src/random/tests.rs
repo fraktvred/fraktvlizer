@@ -30,9 +30,10 @@ fn every_kind_stays_in_range_moves_and_uses_most_of_it() {
 #[test]
 fn perlin_and_the_attractors_are_smooth() {
     for system in System::ALL {
-        let random = Random { system, ..random(RandomKind::Attractor) };
-        let most = (0..300 * 200).map(|i| (random.at((i + 1) as f32 / 200.0) - random.at(i as f32 / 200.0)).abs()).fold(0.0, f32::max);
-        assert!(most < 0.06, "{system:?} jumps by {most}");
+        // from half way in, over the seam and on
+        let at = |i: i32| attractor::at(system, Axis::X, attractor::ORBITS as f32 + i as f32 / 128.0);
+        let most = (-100 * 128..100 * 128).map(|i| (at(i + 1) - at(i)).abs()).fold(0.0, f32::max);
+        assert!(most < 0.09, "{system:?} jumps by {most}");
     }
     let perlin = random(RandomKind::Perlin);
     let most = (0..20_000).map(|i| (perlin.at((i + 1) as f32 / 200.0) - perlin.at(i as f32 / 200.0)).abs()).fold(0.0, f32::max);

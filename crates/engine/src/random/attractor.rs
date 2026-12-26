@@ -1,13 +1,13 @@
 //! Chaotic orbits as tables. An orbit can only be followed step by step, and modulation keeps no state, so each
-//! system is integrated once, at its first use, and read by position from then on.
+//! system is integrated once (`warm` as the app starts, else at its first use) and read by position from then on.
 
 use std::sync::OnceLock;
 
 use super::{Axis, System};
 
-/// Orbits in a table. shortcut: then it repeats (at 4 beats an orbit and 130 BPM after 8 minutes); more orbits
-/// if that shows.
-pub const ORBITS: usize = 256;
+/// Orbits in a table, 3 MB a system. shortcut: then it repeats (at a beat an orbit and 128 BPM after 32 minutes);
+/// more orbits if that shows.
+pub const ORBITS: usize = 4096;
 const SAMPLES: usize = 64;
 const LENGTH: usize = ORBITS * SAMPLES;
 /// Integration steps between two samples.
@@ -74,10 +74,24 @@ fn table(system: System) -> Vec<Point> {
     points
 }
 
+fn points(system: System) -> &'static [Point] {
+    static TABLES: [OnceLock<Vec<Point>>; 3] = [const { OnceLock::new() }; 3];
+    TABLES[system as usize].get_or_init(|| table(system))
+}
+
+/// Works the tables out on a thread of its own, so the first attractor picked never holds up a frame.
+pub fn warm() {
+    // a thread that won't start only means the first use works its table out
+    let _ = std::thread::Builder::new().name("attractors".into()).spawn(|| {
+        for system in System::ALL {
+            points(system);
+        }
+    });
+}
+
 /// 0..1, `orbits` orbits in.
 pub fn at(system: System, axis: Axis, orbits: f32) -> f32 {
-    static TABLES: [OnceLock<Vec<Point>>; 3] = [const { OnceLock::new() }; 3];
-    let points = TABLES[system as usize].get_or_init(|| table(system));
+    let points = points(system);
     let place = orbits.rem_euclid(ORBITS as f32) * SAMPLES as f32;
     let i = place as usize;
     let [a, b] = [points[i % LENGTH], points[(i + 1) % LENGTH]].map(|point| point[axis as usize]);

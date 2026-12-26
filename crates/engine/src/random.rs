@@ -11,6 +11,8 @@ mod attractor;
 #[cfg(test)]
 mod tests;
 
+pub use attractor::warm;
+
 /// Most octaves of Perlin noise.
 pub const MOST_OCTAVES: u32 = 6;
 /// Most steps a looping pattern has.

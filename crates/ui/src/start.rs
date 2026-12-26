@@ -461,6 +461,7 @@ pub(crate) fn run() {
     engine::choose_camera(prefs.camera.clone());
     engine::choose_camera_size(prefs.camera_height);
     engine::program::choose_ffmpeg(prefs.ffmpeg.clone());
+    engine::random::warm();
     if prefs.people_at_start {
         engine::people::load();
     }
