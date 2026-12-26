@@ -95,6 +95,7 @@ pub fn said(feature: &str) -> String {
         "palette.hues" => format!("{what}-colour palettes"),
         "mod.on" => format!("movement on the {what}"),
         "mod.speed" => format!("{what} movement"),
+        "mod.random" => format!("Random ({what})"),
         "mod.target" => format!("moving {}", possessive(what)),
         "mod" => match what.split_once('>') {
             // what a favourite carries: the source moving one value
@@ -126,6 +127,7 @@ mod tests {
             ("mod.target:Tunnel.Speed", "moving Tunnel’s Speed"),
             ("hue:Blue", "blue colours"),
             ("mod.speed:slow", "slow movement"),
+            ("mod.random:Loop", "Random (Loop)"),
             ("mod.target:Shapes.Size", "moving Shapes’ Size"),
             ("mod:LFO>Shapes.Size", "LFO moving Shapes’ Size"),
             ("plugin.value:FFGL Aurora (Aurora.bundle)>Width:high", "high Width on Aurora"),

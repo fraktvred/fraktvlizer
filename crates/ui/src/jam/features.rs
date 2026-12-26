@@ -121,6 +121,14 @@ fn motion(before: &Clip, after: &Clip, out: &mut Vec<String>) {
     let mut moved = |owner: &str, on: &str, names: &[(&str, f32)], was: &[Param], now: &[Param]| {
         for (index, param) in now.iter().enumerate() {
             let Some(modulation) = &param.modulation else { continue };
+            // beside the plain `mod:Random`, which stays as it was learnt; one with no type plays the old glide
+            let random_kind = |modulation: &Modulation| {
+                modulation.random.as_ref().filter(|_| modulation.source == Source::Random).map(|random| random.kind)
+            };
+            let kind = random_kind(modulation);
+            if kind != was.get(index).and_then(|param| random_kind(param.modulation.as_ref()?)) {
+                out.extend(kind.map(|kind| format!("mod.random:{}", kind.name())));
+            }
             if was.get(index).and_then(|param| param.modulation.as_ref()).is_some_and(|old| old.source == modulation.source) {
                 continue;
             }
@@ -246,6 +254,29 @@ mod tests {
         // under a new source, what moves its values came with the change
         let swapped = Clip { effects: after.effects.clone(), params: after.params.clone(), ..Clip::new("Tunnel bend") };
         assert!(has(&features(&after, &swapped, None, None, 0.5), "mod:Kick"));
+    }
+
+    /// A Random's type is learnt beside Random, so a vote down on a Loop sinks Loops most and Perlin only as a Random.
+    #[test]
+    fn a_randoms_type_is_a_feature_of_its_own() {
+        let of = |kind: Option<engine::random::RandomKind>| {
+            let random = kind.map(|kind| Box::new(engine::Random { kind, ..Default::default() }));
+            let mut clip = chained();
+            clip.params[0].modulation = Some(Modulation { source: Source::Random, random, ..Default::default() });
+            clip
+        };
+        use engine::random::RandomKind::{Loop, Perlin};
+        let plain = features(&chained(), &of(None), None, None, 0.5);
+        let looped = features(&chained(), &of(Some(Loop)), None, None, 0.5);
+        assert!(!plain.iter().any(|feature| feature.starts_with("mod.random:")), "as it was learnt before: {plain:?}");
+        assert!(plain.iter().all(|feature| has(&looped, feature)) && has(&looped, "mod.random:Loop"), "{looped:?}");
+        // another type on a value Random moved already is a change; the same one is none
+        assert_eq!(features(&of(Some(Loop)), &of(Some(Perlin)), None, None, 0.5), ["heat:mid", "mod.random:Perlin"]);
+        assert_eq!(features(&of(Some(Loop)), &of(Some(Loop)), None, None, 0.5), ["heat:mid"]);
+        // settings kept under another source play nothing
+        let mut kept = of(Some(Loop));
+        kept.params[0].modulation.as_mut().unwrap().source = Source::Lfo;
+        assert!(!has(&features(&chained(), &kept, None, None, 0.5), "mod.random:Loop"));
     }
 
     #[test]
