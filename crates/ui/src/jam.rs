@@ -41,7 +41,7 @@ pub(crate) mod words;
 /// their steering scores, and when.
 pub type Redraw = (u64, usize, Vec<(Variant, f32)>, std::time::Instant);
 use change::*;
-pub(crate) use change::{MORE_CHANGES, WRAP};
+pub(crate) use change::{MORE_CHANGES, WRAP, settled};
 use colour::*;
 pub use combos::Combos;
 pub use features::*;

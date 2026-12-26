@@ -1,6 +1,8 @@
 //! What a tile changes: a new source, effect, shape or motion, steered by its vibe, Heat and the mood, and
 //! the vibe's pace, kick and tunnel touches.
 
+use engine::random::{Random, RandomKind};
+
 use super::*;
 
 /// Heat above this lets a tile stray: outside its vibe's lists and its source's folder, values
@@ -753,8 +755,26 @@ pub(crate) fn motion_step(
         Source::Hats => 0.2,
         _ => 0.0,
     };
-    param_mut(clip, all[at].0).modulation = Some(Modulation { source, amount, shape, beats, gate, ..Default::default() });
-    Some(format!("{} → {}", source_name(source), shown(at)))
+    // a Drop's steps come round again, so they sit on the bar; a slow drift wanders
+    let kind = if recipe == Vibe::Drop { RandomKind::Loop } else { RandomKind::Perlin };
+    let random = if source == Source::Random { settled(kind, rng) } else { None };
+    let named = random.as_ref().map_or(source_name(source), |random| random.kind.name().to_string());
+    param_mut(clip, all[at].0).modulation = Some(Modulation { source, amount, shape, beats, gate, random, ..Default::default() });
+    Some(format!("{named} → {}", shown(at)))
+}
+
+/// Every other Random a Motion tile sets going has a type of its own: Perlin, or a Loop that never changes (user,
+/// 2026-12-26). Both glide all the way, as Jam's Random always does. The rest keep the plain glide. Guesses, untried.
+pub(crate) fn settled(kind: RandomKind, rng: &mut Rng) -> Option<Box<Random>> {
+    if rng.next() < 0.5 {
+        return None;
+    }
+    let steps = if rng.next() < 0.5 { 4 } else { 8 };
+    // the seed from Jam's own draws: the tiles are worked out anew every frame
+    let seed = (rng.next() * (1 << 24) as f32) as u32;
+    let mut random = Random { kind, glide: 1.0, octaves: 2, steps, lock: 1.0, seed, ..Random::default() };
+    random.mend();
+    Some(Box::new(random))
 }
 
 /// What already moves goes along with the vibe: faster for a Drop, slower and softer for Chill

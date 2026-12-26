@@ -714,7 +714,17 @@ fn motion(object: &mut Object, bold: bool, round: &mut Round, draws: &mut Draws)
         // slow: a few bars a sweep, never a beat rate of its own that moves
         _ => (0.15 + 0.25 * reach * (0.5 + round.heat), [8.0, 16.0, 32.0][((period * 3.0) as usize).min(2)], 0.0),
     };
-    let modulation = Modulation { source: signal, amount: amount.min(1.0), shape: Wave::Sine, beats, gate, ..Default::default() };
+    let perlin = engine::random::RandomKind::Perlin;
+    let random = if signal == Signal::Random { crate::jam::settled(perlin, &mut draws.values) } else { None };
+    let source = match signal {
+        Signal::Lfo => "LFO",
+        Signal::Random => random.as_ref().map_or("Random", |random| random.kind.name()),
+        Signal::Kick => "Kick",
+        Signal::Bass => "Bass",
+        Signal::Hats => "Hats",
+        _ => "Music",
+    };
+    let modulation = Modulation { source: signal, amount: amount.min(1.0), shape: Wave::Sine, beats, gate, random, ..Default::default() };
     round.moving.push(match spot {
         Spot::Row(row, index) => (Some(object.children[row].id), index),
         Spot::Own(index) => (None, index),
@@ -739,14 +749,6 @@ fn motion(object: &mut Object, bold: bool, round: &mut Round, draws: &mut Draws)
         param.value = on_the_wheel(0.5);
     }
     param.modulation = Some(modulation);
-    let source = match signal {
-        Signal::Lfo => "LFO",
-        Signal::Random => "Random",
-        Signal::Kick => "Kick",
-        Signal::Bass => "Bass",
-        Signal::Hats => "Hats",
-        _ => "Music",
-    };
     Some(match preset_name {
         Some(preset_name) => format!("{source} → {preset_name} {name}"),
         None => format!("{source} → {name}"),

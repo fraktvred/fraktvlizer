@@ -688,6 +688,32 @@ fn a_vibe_reaches_every_modulator_of_a_value() {
     assert!(said.ends_with("holds still") && clip.params[3].modulation.is_none(), "{said}");
 }
 
+/// Motion's Random is a plain glide, a Loop that never changes in a Drop, or Perlin elsewhere, each with a seed of
+/// its own, and the same each time the round is worked out.
+#[test]
+fn jams_random_takes_perlin_and_locked_loops() {
+    use engine::random::RandomKind;
+    let round = |seed| variants(&live(), seed, 0.3, 0.0, 0.0, [true, true, true, false], None);
+    let (mut plain, mut seeds) = (0, [Vec::new(), Vec::new()]);
+    for seed in 1..200 {
+        for (tile, again) in round(seed).iter().zip(round(seed)) {
+            assert!(tile.clip == again.clip);
+            for (.., modulation) in moving(&tile.clip).into_iter().filter(|(.., modulation)| modulation.source == Source::Random) {
+                let Some(random) = modulation.random else {
+                    plain += 1;
+                    continue;
+                };
+                assert_eq!((random.glide, random.lock), (1.0, 1.0));
+                assert_eq!(random.kind, if tile.vibe == Vibe::Drop { RandomKind::Loop } else { RandomKind::Perlin });
+                seeds[usize::from(random.kind == RandomKind::Loop)].push(random.seed);
+            }
+        }
+    }
+    assert!(plain > 50 && seeds.iter().all(|seeds| seeds.len() > 20), "{plain} plain, {} Perlin, {} loops", seeds[0].len(), seeds[1].len());
+    seeds.iter_mut().for_each(|seeds| seeds.dedup());
+    assert!(seeds.iter().all(|seeds| seeds.len() > 20), "seeds repeat");
+}
+
 /// A long jam of Motion picks does not end with everything moving, and its chain stays short.
 #[test]
 fn a_long_jam_keeps_a_look_readable() {
