@@ -114,8 +114,15 @@ fn with_place(id: Id, name: &str, index: usize) -> (Id, String) {
     (id.with(("with", index)), format!("{name}, modulator {}", index + 2))
 }
 
-/// "Moved by an LFO, sine, every 4 beats, amount +0.60."
+/// "Moved by an LFO, sine, every 4 beats, amount +0.60.", or for several "Moved by LFO × Bass + Random.": the
+/// Info View has no room for each in full.
 pub fn describe(modulation: &Modulation) -> String {
+    if !modulation.with.is_empty() {
+        let with: String = (modulation.with.iter())
+            .map(|with| format!(" {} {}", if with.how == How::Add { "+" } else { "×" }, source_label(Some(with.modulation.source))))
+            .collect();
+        return format!("Moved by {}{with}.", source_label(Some(modulation.source)));
+    }
     let by = match modulation.source {
         Source::Lfo => format!("an LFO, {}, every {}", modulation.shape.name().to_lowercase(), rate_label(modulation.beats)),
         Source::Bass => "the bass band".into(),
@@ -146,10 +153,7 @@ pub fn describe(modulation: &Modulation) -> String {
         ),
     };
     let gate = if timed(modulation.source) || modulation.gate <= 0.0 { String::new() } else { format!(", gate {:.2}", modulation.gate) };
-    let with: String = (modulation.with.iter())
-        .map(|with| format!(", {} {}", if with.how == How::Add { "+" } else { "×" }, source_label(Some(with.modulation.source))))
-        .collect();
-    format!("Moved by {by}, amount {:+.2}{gate}{with}.", modulation.amount)
+    format!("Moved by {by}, amount {:+.2}{gate}.", modulation.amount)
 }
 
 /// The Info View text of a parameter, its value read as the box reads it (`percent` or `reading`);

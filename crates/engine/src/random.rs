@@ -105,6 +105,8 @@ pub struct Random {
     /// locked while it plays stays the one heard, in the saved show too.
     pub pattern: Vec<f32>,
     /// The time round `pattern` was caught in. Not saved: the beat count starts over with the app.
+    /// shortcut: a loop that went through JSON in the same run (a kept Agent answer) mutates from the downbeat
+    /// again and differs from itself before; carry this across there if a jump shows.
     #[serde(skip)]
     pub since: i64,
     /// Bernoulli, 0..1.

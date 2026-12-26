@@ -74,7 +74,21 @@ fn an_answer_with_a_show_keeps_the_lfos_it_cannot_see() {
     apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
     let clip = show.layers[layer].clips[column].as_ref().unwrap();
     assert_eq!(clip.params[0].modulation.as_ref(), Some(&kick));
-    assert_eq!(clip.params[1].modulation.as_ref().unwrap().lfo, None);
+    let changed = clip.params[1].modulation.as_ref().unwrap();
+    assert_eq!((&changed.lfo, &changed.random, &changed.with), (&None, &None, &kick.with), "the second modulator stays");
+    // what the brief tells it of Random and further modulators, written by hand, lands
+    let mut answer = serde_json::to_value(&show).unwrap();
+    answer["layers"][layer]["clips"][column]["params"][0]["modulation"] = serde_json::json!({
+        "source": "Random", "amount": 0.5, "shape": "Square", "beats": 1.0,
+        "random": {"kind": "Loop", "steps": 5, "lock": 1, "seed": 7},
+        "with": [{"how": "Multiply", "modulation": {"source": "Bass", "amount": 0.4, "shape": "Sine", "beats": 1.0}}],
+    });
+    let reply = serde_json::json!({ "show": answer }).to_string();
+    apply(printed(&reply).unwrap(), &mut show, &mut setup, &mut mappings, &mut tempo);
+    let written = show.layers[layer].clips[column].as_ref().unwrap().params[0].modulation.clone().unwrap();
+    let random = written.random.unwrap();
+    assert_eq!((random.kind, random.steps, random.seed), (engine::random::RandomKind::Loop, 5, 7));
+    assert_eq!((written.with.len(), written.with[0].modulation.source), (1, engine::Source::Bass));
 }
 
 /// Own Autopilots are not in the Agent's schema either: an answer keeps a layer's, a group's and a clip's.

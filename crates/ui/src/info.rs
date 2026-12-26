@@ -1084,6 +1084,8 @@ mod tests {
     fn every_value_text_fits_its_box() {
         let ctx = themed();
         let envelope = engine::Envelope { attack: 1000, decay: 1000, sustain: 100, release: 1000, trigger: 4 };
+        let by = |source| engine::Modulation { source, ..Default::default() };
+        let with = engine::With { how: engine::How::Add, modulation: by(engine::Source::Envelope(envelope)) };
         let moved = engine::Param {
             value: 0.0,
             modulation: Some(engine::Modulation {
@@ -1092,6 +1094,7 @@ mod tests {
                 shape: engine::Shape::Sine,
                 beats: 1.0,
                 gate: 0.0,
+                with: vec![with; engine::MOST_WITH],
                 ..Default::default()
             }),
         };

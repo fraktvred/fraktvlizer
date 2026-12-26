@@ -222,8 +222,9 @@ pub(super) fn keep_decks(new: &mut Show, old: &Show) {
 }
 
 /// An LFO's own wave is not in the Agent's schema (`Modulation::lfo`), nor are Random's settings (`random`) and
-/// further modulators (`with`), called waves here too, so an answer's show never carries one: each value of `new` moved by the same source and shape as the value in the same place of `old` gets its
-/// wave back, wherever a value sits (clips, effects, colours, 3D sources, patches), matched on the JSON so no
+/// further modulators (`with`), called waves here too, so an answer seldom carries one: each value of `new` moved
+/// by the same source and shape as the value in the same place of `old` gets its wave back (Random's settings by
+/// the source alone, further modulators whatever moves it now), wherever a value sits (clips, effects, colours, 3D sources, patches), matched on the JSON so no
 /// list of places can miss one. Layers, groups and columns are lined up first as `App::replaced` does
 /// (by id), lists of things with ids (3D sources, patch nodes) by id, and a wave never crosses into another
 /// effect, generator or node (`kind`, `generator`): nearly every LFO is a Sine, so a place shifted by an
@@ -239,12 +240,17 @@ pub(super) fn keep_lfos(new: &mut Show, old: &Show) {
                     return false;
                 }
                 let mut carried = false;
-                if new.contains_key("source") && new.get("source") == old.get("source") && new.get("shape") == old.get("shape") {
-                    for unseen in ["lfo", "random", "with"] {
-                        if let Some(was) = old.get(unseen).filter(|_| !new.contains_key(unseen)) {
-                            new.insert(unseen.into(), was.clone());
-                            carried = true;
-                        }
+                let same = |key: &str| new.get(key) == old.get(key);
+                let (source, shape) = (same("source"), same("shape"));
+                // the further modulators stand on their own, so they outlive a change of the first
+                for (unseen, keeps) in [("lfo", source && shape), ("random", source), ("with", true)] {
+                    if keeps
+                        && new.contains_key("source")
+                        && !new.contains_key(unseen)
+                        && let Some(was) = old.get(unseen)
+                    {
+                        new.insert(unseen.into(), was.clone());
+                        carried = true;
                     }
                 }
                 for (key, value) in new.iter_mut() {

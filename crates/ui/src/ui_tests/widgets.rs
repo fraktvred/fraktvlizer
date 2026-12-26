@@ -356,6 +356,27 @@ fn a_value_takes_a_second_modulator_and_gives_up_either() {
     assert_eq!((other.state().modulation.as_ref().unwrap().source, with(&other).len()), (engine::Source::Bass, 0));
 }
 
+/// The LFO editor opened from a further modulator names that one, and leaves the value alone once it is gone from there.
+#[test]
+fn the_lfo_editor_opens_on_a_second_modulator() {
+    let mut param = on(engine::Source::Bass);
+    let lfo = on(engine::Source::Lfo).modulation.unwrap();
+    param.modulation.as_mut().unwrap().with = vec![engine::With { how: engine::How::Add, modulation: lfo }];
+    let mut harness = modulation_rows(param, 420.0, 1.0);
+    harness.set_size(Vec2::new(1400.0, 1000.0));
+    harness.run_steps(3);
+    harness.get_by_label("Edit LFO…").click();
+    harness.run_steps(4);
+    // drawn inside the harness's own window, as it has only one
+    assert!(harness.query_by_label_contains("modulator 2").is_some(), "the editor names the second modulator");
+    assert_eq!(harness.state().modulation.as_ref().unwrap().with.len(), 1);
+    // as Off on the first leaves it (the editor covers its picker here, in the app it is a window of its own)
+    let promoted = on(engine::Source::Lfo);
+    *harness.state_mut() = promoted.clone();
+    harness.run_steps(4);
+    assert_eq!(*harness.state(), promoted, "an editor whose modulator moved up changes nothing");
+}
+
 /// Every type of Random shows its own values inside the row, and one never touched stays as it was.
 #[test]
 fn random_shows_what_its_type_has_and_a_locked_loop_keeps_what_plays() {
@@ -407,7 +428,7 @@ fn render_the_modulators() {
     let with = |how, source| engine::With { how, modulation: on(source).modulation.unwrap() };
     param.modulation.as_mut().unwrap().with =
         vec![with(engine::How::Multiply, engine::Source::Bass), with(engine::How::Add, engine::Source::Random)];
-    save("stack.png".into(), param, 380.0);
+    save("stack.png".into(), param, 410.0);
 }
 
 const TYPES: [&str; 7] = ["Cut", "Fade", "Wipe", "Slide", "Zoom", "Luma", "Dissolve"];
