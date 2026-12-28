@@ -73,6 +73,9 @@ impl App {
         if crate::clips::clip(show, self.patch_at).is_none() {
             self.follow_picked_patch(show);
         }
+        if patch_in(show, self.patch_at).is_some() {
+            self.patch_back = Some(self.patch_at);
+        }
         let has = |id: &u32| patch_in(show, self.patch_at).is_some_and(|patch| patch.node(*id).is_some());
         (self.node, self.solo_node) = (self.node.filter(has), self.solo_node.filter(has));
         self.nodes_picked.retain(|id| has(id));
@@ -104,6 +107,19 @@ impl App {
         let page =
             Stage { title: &title, sentence: &sentence, button: why_not.is_none().then_some(&*button), lands: &[], sketch_height: 0.0 };
         let answer = page.show(ui, area, |_, _| {});
+        // under the default answer; a deck switch or a load may have put something else where the patch was
+        if let Some(back) = self.patch_back.filter(|back| patch_in(show, *back).is_some()) {
+            let label = format!("Back to {}", crate::clips::clip(show, back).map_or("the patch".into(), |clip| clip.title()));
+            let row = Rect::from_center_size(Pos2::new(area.center().x, area.center().y + 38.0), Vec2::new(540.0, ROW));
+            let layout = egui::Layout::top_down(egui::Align::Center);
+            let mut under = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(layout).id_salt("back to the patch"));
+            if Button::new(&label).quiet().show(&mut under).clicked() {
+                self.open_patch(back);
+                self.pick_clip(back);
+                self.selected = back.0;
+                return;
+            }
+        }
         if answer.pressed || answer.enter && self.patch_page_has_keys() {
             self.convert_clip(show, at, false);
         }

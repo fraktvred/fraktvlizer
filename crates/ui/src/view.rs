@@ -553,7 +553,7 @@ impl App {
         self.selected = moved.layer(self.selected).unwrap_or(0).min(show.layers.len().saturating_sub(1));
         (self.clip_picked, self.cue) = (self.clip_picked.and_then(slot), self.cue.and_then(slot));
         self.also_picked = std::mem::take(&mut self.also_picked).into_iter().filter_map(slot).collect();
-        self.patch_at = slot(self.patch_at).unwrap_or((0, 0));
+        (self.patch_at, self.patch_back) = (slot(self.patch_at).unwrap_or((0, 0)), self.patch_back.and_then(slot));
         self.started_blank = std::mem::take(&mut self.started_blank).into_iter().filter_map(slot).collect();
         (self.queued, self.renaming) = (Vec::new(), None);
         self.forget_pictures();

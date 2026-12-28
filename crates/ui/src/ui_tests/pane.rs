@@ -49,6 +49,12 @@ fn a_name_brings_its_patch_and_a_picture_only_plays() {
     click_name(&mut harness, other);
     assert_eq!(harness.state().patch_at, other);
     let title = show(&harness).layers[other.0].clips[other.1].as_ref().unwrap().title().to_string();
+    // back to the patch shown before, and here again
+    harness.get_by_label_contains("Back to ").click();
+    harness.run_steps(3);
+    assert_eq!((harness.state().patch_at, harness.state().clip_picked), (PATCH, Some(PATCH)));
+    harness.run_steps(20);
+    click_name(&mut harness, other);
     // ↵ is the deck's until the pane is clicked
     harness.key_press(Key::Enter);
     harness.run_steps(3);
@@ -76,9 +82,13 @@ fn the_half_clicked_last_has_the_keys() {
     harness.run_steps(2);
     harness.key_press(Key::Escape);
     harness.run_steps(2);
-    let after = show(&harness);
-    assert_eq!(after.layers.len(), before.layers.len());
-    assert!(after.layers[0].clips[4].is_some(), "⌫ left the clip");
+    harness.state_mut().selected = 0;
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run_steps(2);
+    let deck = |show: engine::Show| -> Vec<(String, Vec<bool>)> {
+        show.layers.iter().map(|layer| (layer.name.clone(), layer.clips.iter().map(Option::is_some).collect())).collect()
+    };
+    assert_eq!(deck(show(&harness)), deck(before), "no clip or layer gone, copied or moved");
     assert_eq!(harness.state().clip_picked, Some(PATCH), "Esc left the pick");
     // a node goes with ⌫, and one ⌘Z brings it back
     harness.state_mut().node = Some(2);
@@ -136,47 +146,70 @@ fn the_tabs_swap_program_and_patch_and_expand_opens_the_tab() {
     harness.get_by_label("Large Program").click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Program height").is_some() && !harness.state().prefs.patch_under);
-    harness.state_mut().prefs.patch_under = true;
+    // the workspace is called Patch too, and so is the clip
+    let below = harness.get_by_label("Program height").rect().bottom();
+    let tabs = harness.get_all_by_label("Patch").map(|tab| tab.rect().center());
+    let tab = tabs.filter(|at| (below..below + 24.0).contains(&at.y)).min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    click(&mut harness, tab);
     harness.run_steps(3);
+    assert!(harness.state().prefs.patch_under && harness.query_by_label("Patch height").is_some());
     harness.get_by_label("Open in the Patch tab").click();
     harness.run_steps(3);
     assert!(harness.state().workspace == crate::Workspace::Patch && harness.state().patch_at == PATCH);
 }
 
-/// `FRAKTVLIZER_SHOT=<folder>`: the pane's states, which also draws every hint in them.
+const STATES: [&str; 8] = ["deck", "node", "search", "code", "convert", "blank", "template", "video"];
+
+/// The pane in one of `STATES`, in a window of `size`.
+fn in_state(state: &str, size: Vec2) -> Harness<'static, crate::App> {
+    let mut harness = pane();
+    harness.set_size(size);
+    harness.run_steps(3);
+    let other = plain(&harness);
+    let app = harness.state_mut();
+    app.pane_clicked = state != "deck";
+    let mut show = (**app.show.lock().unwrap()).clone();
+    let clip = &mut show.layers[0].clips[4];
+    match state {
+        "node" => (app.node, app.solo_node) = (Some(2), Some(2)),
+        "search" => app.open_quick_after_picked(app.patch_view.area.left_top() + Vec2::new(120.0, 4.0)),
+        "convert" => app.open_patch(other),
+        "blank" => app.new_patch_clip(&mut show),
+        "code" => {
+            let patch = clip.as_mut().unwrap().patch.as_mut().unwrap();
+            app.node = Some(crate::patch::add_after(patch, Some(2), engine::SHADER));
+        }
+        "template" => {
+            app.prefs.master_layer = false;
+            let looks = engine::templates();
+            clip.as_mut().unwrap().patch = Some(looks.iter().find(|(name, _, _)| *name == "Kick corridor").unwrap().2.clone());
+        }
+        "video" => *clip = Some(engine::Clip::video(std::path::Path::new("loop.mp4"))),
+        _ => {}
+    }
+    *app.show.lock().unwrap() = std::sync::Arc::new(show);
+    app.fit = true;
+    harness.run_steps(6);
+    harness
+}
+
+/// Drawn at all: a hint that is not in the texts panics.
+#[test]
+fn every_state_draws() {
+    for state in STATES {
+        in_state(state, Vec2::new(1440.0, 900.0));
+    }
+}
+
+/// Not a check: every state at three sizes, into the folder `FRAKTVLIZER_SHOT`.
 #[test]
 #[ignore]
 fn render_the_patch_under_the_deck() {
-    let dir = std::env::var("FRAKTVLIZER_SHOT").ok();
+    let Ok(dir) = std::env::var("FRAKTVLIZER_SHOT") else { return };
     for (name, width, height) in [("wide", 1680.0, 975.0), ("laptop", 1440.0, 900.0), ("narrow", 1030.0, 900.0)] {
-        for state in ["deck", "node", "search", "code", "convert", "blank"] {
-            let mut harness = pane();
-            harness.set_size(Vec2::new(width, height));
-            harness.run_steps(3);
-            let other = plain(&harness);
-            let app = harness.state_mut();
-            app.pane_clicked = state != "deck";
-            match state {
-                "node" => (app.node, app.solo_node) = (Some(2), Some(2)),
-                "search" => app.open_quick_after_picked(app.patch_view.area.left_top() + Vec2::new(120.0, 4.0)),
-                "convert" => app.open_patch(other),
-                "blank" => {
-                    let mut show = (**app.show.lock().unwrap()).clone();
-                    app.new_patch_clip(&mut show);
-                    *app.show.lock().unwrap() = std::sync::Arc::new(show);
-                }
-                "code" => {
-                    let mut shared = app.show.lock().unwrap();
-                    let show = std::sync::Arc::make_mut(&mut shared);
-                    let patch = show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap();
-                    app.node = Some(crate::patch::add_after(patch, Some(2), engine::SHADER));
-                }
-                _ => {}
-            }
-            harness.run_steps(6);
-            if let Some(dir) = &dir {
-                harness.render().expect("a GPU to render with").save(format!("{dir}/{name}-{state}.png")).unwrap();
-            }
+        for state in STATES {
+            let mut harness = in_state(state, Vec2::new(width, height));
+            harness.render().expect("a GPU to render with").save(format!("{dir}/{name}-{state}.png")).unwrap();
         }
     }
 }

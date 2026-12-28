@@ -402,7 +402,8 @@ impl App {
                 }
                 continue;
             }
-            if self.workspace == Workspace::Perform && modifiers.alt && !modifiers.shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
+            let deck = self.workspace == Workspace::Perform && !self.pane_has_keys();
+            if deck && modifiers.alt && !modifiers.shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
                 if pressed && !show.layers.is_empty() {
                     self.act(crate::deck::Act::MoveLayer(self.selected, key == Key::ArrowUp), show);
                 }

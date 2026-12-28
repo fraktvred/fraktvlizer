@@ -588,7 +588,7 @@ pub(super) fn why_not_convert(clip: &Clip) -> Option<&'static str> {
     } else if simulates(clip) {
         Some("A simulation plays only as a clip")
     } else {
-        Some("Has no generator to convert")
+        Some("It has no generator to convert")
     }
 }
 

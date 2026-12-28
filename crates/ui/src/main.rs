@@ -378,6 +378,8 @@ struct App {
     /// The patch under the deck was clicked last, not the deck: it has the keys while it shows
     /// (`App::pane_has_keys`).
     pane_clicked: bool,
+    /// The patch it showed last: the way back from a clip that is none.
+    patch_back: Option<clips::Slot>,
     /// Perform: the cued clip (Preview), the picked clip (what ⌘C and ⌫ act on, and what the
     /// inspector shows), the clips ⇧- or ⌘-picked with it, the copied clips.
     cue: Option<clips::Slot>,
@@ -650,6 +652,7 @@ impl App {
             lit: Vec::new(),
             program_room: false,
             pane_clicked: false,
+            patch_back: None,
             conflict: None,
             parked: Vec::new(),
             mapping_filter: 0,
