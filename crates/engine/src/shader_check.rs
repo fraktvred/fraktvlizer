@@ -5,14 +5,14 @@ use super::*;
 /// A patch's WGSL (from `Patch::compile`, or the last of `Patch::compile_with_passes`) as the whole
 /// shader the renderer draws.
 pub(crate) fn patch_source(wgsl: &str) -> String {
-    format!("{VERTEX}{UNIFORM}{CAMERA}{GLYPHS}{}{GENERATOR_FRAGMENT}{wgsl}", patch_passes())
+    format!("{VERTEX}{UNIFORM}{CAMERA}{}{GENERATOR_FRAGMENT}{wgsl}", patch_passes())
 }
 
 /// One of a patch's passes (`Patch::compile_with_passes`): its node's picture into a texture, not
 /// clipped, as the function call it replaces returned it.
 pub(crate) fn patch_pass_source(wgsl: &str) -> String {
     format!(
-        "{VERTEX}{UNIFORM}{CAMERA}{GLYPHS}{}\n@fragment fn fs(v: V) -> @location(0) vec4f {{ return vec4f(gen(v.uv, u.time), 1.0); }}\n{wgsl}",
+        "{VERTEX}{UNIFORM}{CAMERA}{}\n@fragment fn fs(v: V) -> @location(0) vec4f {{ return vec4f(gen(v.uv, u.time), 1.0); }}\n{wgsl}",
         patch_passes()
     )
 }
@@ -32,8 +32,7 @@ pub(crate) struct PatchTargets {
 pub(crate) const PATCH_HIST_AT: usize = MOST_PASSES + 1;
 
 /// The binding in group 3 of the patch's media (`patch_media`, a layer per media node, `Patch::media_layers`):
-/// after the frames. The last group 3 binding: 15 of the 16 sampled textures a stage may have with the camera's
-/// and the glyphs'.
+/// after the frames. The last group 3 binding: 14 of the 16 sampled textures a stage may have with the camera's.
 pub(crate) const PATCH_MEDIA_AT: usize = PATCH_HIST_AT + MOST_PASSES;
 
 /// Group 3 of every patch's shader: the textures its passes drew (`patch_pass0`...), their sampler, and the
@@ -58,11 +57,11 @@ fn patch_media_at(uv: vec2f, layer: i32) -> vec3f {{
 }
 
 /// What naga accepts in a patch's shader but its pipeline cannot hold: the pipeline has the
-/// uniform, the camera's and the glyphs' two bindings each, the passes' and the frames' (`patch_passes`), and
+/// uniform, the camera's two bindings, the passes' and the frames' (`patch_passes`), and
 /// sets no overrides. Said here so the editor does not call such a shader "compiles" while the engine
 /// refuses to build it.
 pub(crate) fn fits(module: &wgpu::naga::Module) -> Result<(), String> {
-    if module.global_variables.iter().filter(|(_, variable)| variable.binding.is_some()).count() > 7 + 2 * MOST_PASSES {
+    if module.global_variables.iter().filter(|(_, variable)| variable.binding.is_some()).count() > 5 + 2 * MOST_PASSES {
         return Err("A shader node cannot declare bindings of its own (@group, @binding)".into());
     }
     if !module.overrides.is_empty() {

@@ -418,7 +418,6 @@ impl Engine {
                     drawing.set_pipeline(self.pipelines.get(Key::PatchPass(*graph, index)));
                     drawing.set_bind_group(0, &self.uniform.1, &offset);
                     drawing.set_bind_group(1, self.feed_bind(crate::Feed::Camera, camera.as_deref()), &[]);
-                    drawing.set_bind_group(2, &self.glyphs, &[]);
                     drawing.set_bind_group(3, own.as_ref().unwrap_or(&self.patch_targets[&pass.size].reads[index]), &[]);
                     drawing.draw(0..3, 0..1);
                     continue;
@@ -455,7 +454,6 @@ impl Engine {
                 drawing.set_pipeline(self.pipelines.get(Key::PatchPass(*graph, *index)));
                 drawing.set_bind_group(0, &self.uniform.1, &offset);
                 drawing.set_bind_group(1, &self.camera.2, &[]);
-                drawing.set_bind_group(2, &self.glyphs, &[]);
                 drawing.set_bind_group(3, &self.patch_targets[&size].reads[*index], &[]);
                 drawing.draw(0..3, 0..1);
                 continue;
@@ -554,7 +552,6 @@ impl Engine {
                 // the output of a patch: the shader that samples its passes, or the whole patch as one, with its media
                 let count = self.patch_split.get(graph).copied().unwrap_or(0);
                 let reads = &self.patch_targets[&pass.size].reads[count];
-                drawing.set_bind_group(2, &self.glyphs, &[]);
                 drawing.set_bind_group(3, reads, &[]);
             }
             // HAP Q Alpha's alpha; the other HAP kinds read none, and get their own texture again

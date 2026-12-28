@@ -1,7 +1,8 @@
-//! Text clips: typed lines drawn in one of the app's fonts. The glyphs are rasterized on the CPU
-//! into a texture (`raster`), cached by what they depend on, and a pass places it on the
-//! composition: size, tracking and position are the clip's parameters (`TEXT_PARAMS`), so they
-//! can be modulated and mapped like a generator's; scrolling and flashing follow the beat.
+//! Text clips and a patch's Text nodes: typed lines drawn in one of the app's fonts. The glyphs are
+//! rasterized on the CPU into a texture (`raster`), cached by what they depend on, and a pass places
+//! it on the composition, or on the patch's media: size, tracking and position are the clip's or
+//! node's parameters (`TEXT_PARAMS`), so they can be modulated and mapped like a generator's;
+//! scrolling and flashing follow the beat.
 use crate::Signals;
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _, VariableFont as _};
 use serde::{Deserialize, Serialize};
@@ -233,6 +234,19 @@ impl Default for Text {
 }
 
 impl Text {
+    /// What a patch's Text node starts with: `lines` in pure white, so they mask and tint cleanly.
+    pub(crate) fn white(lines: String) -> Text {
+        Text { lines, colour: [1.0; 3].into(), ..Text::default() }
+    }
+
+    /// `Show::mend`'s part: its colour within 0..1, no NaN.
+    pub(crate) fn mend(&mut self) {
+        self.colour.mend();
+        if !self.every.is_finite() {
+            self.every = Text::default().every;
+        }
+    }
+
     /// The lines that show now, with their tokens (`TOKENS`) filled in.
     pub fn shown(&self, signals: &Signals) -> Vec<String> {
         let lines: Vec<&str> = self.lines.lines().collect();
@@ -288,119 +302,6 @@ pub fn until_seconds(until: &str) -> Option<u32> {
     let (h, m) = until.trim().split_once([':', '.'])?;
     let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);
     (h < 24 && m < 60).then_some(h * 3600 + m * 60)
-}
-
-/// Text nodes draw from one atlas of glyphs, bound to every patch (`GLYPHS` in wgsl.rs): a patch is
-/// one shader with no texture of its own, so its words are baked into the node's WGSL as places in
-/// this atlas. Each glyph sits in a square cell, its pen `GLYPH_PAD` px in from the cell's left
-/// and its baseline `GLYPH_PAD` px plus the ascent down from its top.
-const GLYPH_CELL: u32 = 128;
-const GLYPH_PX: f32 = 88.0;
-const GLYPH_PAD: f32 = 20.0;
-const GLYPH_COLUMNS: u32 = 16;
-/// Printable ASCII and Latin-1 (umlauts, accents): 191 cells, 12 rows.
-const GLYPH_ROWS: u32 = 12;
-/// shortcut: Russo One only and Latin-1 only (no €), the font the Text clip starts with; a font
-/// choice needs an atlas per font and the advances of each baked into the node.
-const NODE_FONT: Font = Font::RussoOne;
-/// shortcut: every pixel loops over the node's glyphs, so a long text gets slow; past this many
-/// the rest is left out. A pass of its own per Text node would lift it.
-const MOST_GLYPHS: usize = 256;
-
-/// The atlas cell of `c`, None for a space; a character it lacks draws as `?`.
-fn glyph_slot(c: char) -> Option<u32> {
-    match c as u32 {
-        n @ 33..=126 => Some(n - 32),
-        n @ 161..=255 => Some(n - 161 + 95),
-        _ if c.is_whitespace() => None,
-        _ => glyph_slot('?'),
-    }
-}
-
-/// The glyph atlas as RGBA rows, and its size; drawn once a run.
-pub(crate) fn glyph_atlas() -> &'static (Vec<u8>, (u32, u32)) {
-    static ATLAS: std::sync::OnceLock<(Vec<u8>, (u32, u32))> = std::sync::OnceLock::new();
-    ATLAS.get_or_init(|| {
-        let font = FontRef::try_from_slice(NODE_FONT.bytes()).expect("a bundled font is valid");
-        let scaled = font.as_scaled(PxScale::from(GLYPH_PX));
-        let (width, height) = (GLYPH_COLUMNS * GLYPH_CELL, GLYPH_ROWS * GLYPH_CELL);
-        let mut pixels = vec![0u8; (width * height * 4) as usize];
-        for c in (33..=126u32).chain(161..=255).filter_map(char::from_u32) {
-            let Some(slot) = glyph_slot(c) else { continue };
-            let (left, top) = ((slot % GLYPH_COLUMNS * GLYPH_CELL) as f32, (slot / GLYPH_COLUMNS * GLYPH_CELL) as f32);
-            let at = ab_glyph::point(left + GLYPH_PAD, top + GLYPH_PAD + scaled.ascent());
-            let Some(outline) = font.outline_glyph(scaled.glyph_id(c).with_scale_and_position(PxScale::from(GLYPH_PX), at)) else {
-                continue;
-            };
-            let bounds = outline.px_bounds();
-            outline.draw(|gx, gy, coverage| {
-                let (px, py) = (bounds.min.x as i64 + gx as i64, bounds.min.y as i64 + gy as i64);
-                let inside = |p: i64, start: f32| p >= start as i64 && p < start as i64 + GLYPH_CELL as i64;
-                if inside(px, left) && inside(py, top) {
-                    let v = (coverage.min(1.0) * 255.0).round() as u8;
-                    let at = ((py as u32 * width + px as u32) * 4) as usize;
-                    pixels[at..at + 4].copy_from_slice(&[v, v, v, 255]);
-                }
-            });
-        }
-        (pixels, (width, height))
-    })
-}
-
-/// A Text node's WGSL in the node convention: `words` white on black, one line per row, centred
-/// on X and Y, with the Text clip's Size and Tracking (`TEXT_PARAMS`).
-pub(crate) fn text_node(words: &str) -> String {
-    let scaled = FontRef::try_from_slice(NODE_FONT.bytes()).expect("a bundled font is valid").into_scaled(PxScale::from(GLYPH_PX));
-    let line = scaled.height();
-    let rows: Vec<&str> = words.lines().collect();
-    // per glyph: pen x without tracking and the letters from the line's middle (both in lines), row top, cell
-    let mut glyphs = Vec::new();
-    for (row, text) in rows.iter().enumerate() {
-        let (mut x, mut previous, mut placed) = (0.0, None, Vec::new());
-        let count = text.chars().count();
-        for (index, c) in text.chars().enumerate() {
-            let shown = if (c as u32) <= 255 || c.is_whitespace() { c } else { '?' };
-            let id = scaled.glyph_id(shown);
-            if let Some(previous) = previous {
-                x += scaled.kern(previous, id);
-            }
-            placed.push((glyph_slot(shown), x, index));
-            x += scaled.h_advance(id);
-            previous = Some(id);
-        }
-        for (slot, pen, index) in placed {
-            if let Some(slot) = slot {
-                let middle = index as f32 - (count as f32 - 1.0) / 2.0;
-                glyphs.push([(pen - x / 2.0) / line, middle, row as f32 - rows.len() as f32 / 2.0, slot as f32]);
-            }
-        }
-    }
-    glyphs.truncate(MOST_GLYPHS);
-    let params =
-        TEXT_PARAMS.iter().map(|(name, default)| format!("uniform {}: f32 = {default:?};\n", name.to_lowercase())).collect::<String>();
-    if glyphs.is_empty() {
-        return format!("{params}fn node(uv: vec2f) -> vec3f {{ return vec3f(0.0); }}");
-    }
-    let list: Vec<String> = glyphs.iter().map(|[a, b, c, d]| format!("vec4f({a:?}, {b:?}, {c:?}, {d:?})")).collect();
-    format!(
-        "{params}fn node(uv: vec2f) -> vec3f {{
-    var glyphs = array<vec4f, {count}>({list});
-    let p = (uv - vec2f(x, y)) * vec2f(u.aspect, 1.0) / max(size * 0.5, 0.0001);
-    var c = 0.0;
-    for (var i = 0u; i < {count}u; i++) {{
-        let g = glyphs[i];
-        let px = (p - vec2f(g.x + g.y * tracking * 0.5, g.z)) * {line:?} + {GLYPH_PAD:?};
-        if all(px >= vec2f(0.0)) && all(px < vec2f({cell:?})) {{
-            let slot = u32(g.w);
-            c = max(c, text_glyph(vec2f(f32(slot % {GLYPH_COLUMNS}u), f32(slot / {GLYPH_COLUMNS}u)) * {cell:?} + px));
-        }}
-    }}
-    return vec3f(c);
-}}",
-        count = glyphs.len(),
-        list = list.join(", "),
-        cell = GLYPH_CELL as f32,
-    )
 }
 
 /// `lines` drawn white on black, `LINE_PIXELS` a line, aligned, with `tracking` (0..1, a share of

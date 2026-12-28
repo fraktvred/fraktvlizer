@@ -255,6 +255,36 @@ fn a_ramp_s_stops_drag_add_and_remove_on_its_bar() {
     assert_eq!(count(&harness), 3, "double-clicked onto the bar");
 }
 
+/// A Text node's inspector has the settings of a Text clip (user, 2026-12-28: it had no font to pick): a font is
+/// picked from its list, and the node's values stand among them. `FRAKTVLIZER_SHOT=<file>.png` saves the tab.
+#[test]
+fn a_text_node_has_a_text_clip_s_settings() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    let text = {
+        let mut shared = harness.state_mut().show.lock().unwrap();
+        let show = std::sync::Arc::make_mut(&mut shared);
+        crate::patch::add_after(show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap(), Some(2), engine::TEXT_NODE)
+    };
+    harness.state_mut().node = Some(text);
+    harness.run_steps(3);
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        harness.render().expect("a GPU to render with").save(path).unwrap();
+    }
+    for label in ["Move: Still", "Advance: All lines", "Flash: Off", "Text colour 2"] {
+        assert!(harness.query_by_label(label).is_some(), "{label}");
+    }
+    harness.get_by_label("Font: Russo One").click();
+    harness.run_steps(3);
+    harness.get_by_label("Monoton").click();
+    harness.run_steps(2);
+    harness.get_by_label("Text colour 2").click();
+    harness.run_steps(2);
+    let node = patch(&harness).node(text).unwrap().clone();
+    let set = node.text.expect("a Text node's settings");
+    assert_eq!((set.font, set.lines.as_str()), (engine::Font::Monoton, "FRAKTVRED"));
+    assert_ne!(set.colour.rgb(), [1.0; 3]);
+}
+
 /// Delete in a node's right-click menu: the loop over the nodes went on with the indices of the
 /// patch before, which aborted the app.
 #[test]

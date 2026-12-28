@@ -132,10 +132,15 @@ fn media_block(ui: &mut Ui, node: &mut engine::Node, past_room: bool) {
         node.path = Some(path.to_string_lossy().into_owned());
     }
     if past_room {
-        let why = format!("Shows black: a patch draws {} pictures at most.", engine::MOST_MEDIA);
-        ui.label(egui::RichText::new(why).font(body(11.0)).color(ORANGE));
+        past_room_line(ui);
     }
     ui.add_space(4.0);
+}
+
+/// Why a media node past `MOST_MEDIA` shows black.
+fn past_room_line(ui: &mut Ui) {
+    let why = format!("Shows black: a patch draws {} pictures and texts at most.", engine::MOST_MEDIA);
+    ui.label(egui::RichText::new(why).font(body(11.0)).color(ORANGE));
 }
 
 /// A 3D object node's source: a picker of the show's 3D sources by name (`objects`: id and name), None among them;
@@ -157,8 +162,7 @@ fn object_block(ui: &mut Ui, node: &mut engine::Node, objects: &[(u32, String)],
         crate::widgets::note(ui, "This show has no 3D source yet: add one in the 3D tab.");
     }
     if past_room {
-        let why = format!("Shows black: a patch draws {} pictures at most.", engine::MOST_MEDIA);
-        ui.label(egui::RichText::new(why).font(body(11.0)).color(ORANGE));
+        past_room_line(ui);
     }
     ui.add_space(4.0);
 }
@@ -374,11 +378,13 @@ impl App {
                         }
                         ui.add_space(4.0);
                     }
-                    if node.kind == engine::TEXT_NODE {
-                        // the words are the code a Text node compiles from, so each edit builds its shader anew
-                        let edit = egui::TextEdit::multiline(&mut node.code).font(body(12.0)).margin(egui::Margin::symmetric(7, 4));
-                        ui.add_sized(Vec2::new(width, 58.0), edit).hint(ui, "patch-words");
-                        ui.add_space(4.0);
+                    // a Text clip's settings, its Size to Y being this node's values below
+                    if let Some(text) = &mut node.text {
+                        if past_room {
+                            past_room_line(ui);
+                        }
+                        crate::text_clip::words(ui, text, width);
+                        crate::text_clip::type_row(ui, text, width);
                     }
                     if forgetful {
                         // orange: what plays is not what the effect does on a clip (`Patch::forgetful`)
@@ -472,6 +478,14 @@ impl App {
                                 map = Some((node_id, index));
                             }
                         });
+                    }
+                    if let Some(text) = &mut node.text {
+                        // shortcut: its colour maps to no control, as `Target::Colour` names clips and effects only;
+                        // give it a place there if a knob on it is missed (a Tint node after it has values that map)
+                        let offers = crate::colour_picker::Offers { modulation: true, mapping: false };
+                        crate::text_clip::colour_row(ui, Some(node_id), text, &signals, offers);
+                        crate::text_clip::motion(ui, text, width);
+                        ui.add_space(4.0);
                     }
                     if node.kind != OUTPUT && Button::new("Delete node").danger().show(ui).clicked() {
                         remove = Some(node.id);

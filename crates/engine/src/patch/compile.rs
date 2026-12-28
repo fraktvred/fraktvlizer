@@ -10,9 +10,10 @@ pub const MOST_PASSES: usize = 6;
 /// only its own last output (`prev`, one texture) is not counted.
 pub const MOST_PAST_RINGS: usize = 2;
 
-/// Nodes of one patch that show media (a Texture node), each drawn into a layer of the patch's media at the
-/// composition's size first (`Patch::media_layers`). A guess (66 MB a layer at 4K); later ones draw black and are said.
-pub const MOST_MEDIA: usize = 4;
+/// Nodes of one patch that show media (a Texture or Text node), each drawn into a layer of the patch's media at the
+/// composition's size first (`Patch::media_layers`). A guess (66 MB a layer at 4K, made only for as many as a patch
+/// has; 4 until Text nodes joined, 2026-12-28); later ones draw black and are said.
+pub const MOST_MEDIA: usize = 8;
 
 /// A node of a patch drawn in passes that keeps frames (`Patch::remembering`): its pass, its id, what it keeps,
 /// and for `Memory::Input` where its input was drawn, which is copied into its ring before it is drawn.
@@ -57,7 +58,7 @@ fn chained(node: &Node) -> bool {
 
 /// Whether `node` shows media, drawn into a layer of the patch's media (`Patch::media_layers`).
 pub(crate) fn shows_media(node: &Node) -> bool {
-    [TEXTURE_NODE, VIDEO_NODE, OBJECT_NODE].contains(&node.kind.as_str())
+    [TEXT_NODE, TEXTURE_NODE, VIDEO_NODE, OBJECT_NODE].contains(&node.kind.as_str())
 }
 
 /// What `node` keeps of earlier frames: its effect's `Memory`, none when bypassed or not an effect.

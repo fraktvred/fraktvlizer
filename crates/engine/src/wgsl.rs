@@ -703,13 +703,6 @@ fn tr_mix(v: V) -> vec4f {
 }"
 );
 
-/// The Text nodes' glyph atlas in group 2 (`text::glyph_atlas`), and `text_glyph(px)`: its coverage at
-/// pixel `px` of the atlas. In every patch's shader, for the Text node (`text::text_node`).
-pub(crate) const GLYPHS: &str = "
-@group(2) @binding(0) var glyph_tex: texture_2d<f32>;
-@group(2) @binding(1) var glyph_smp: sampler;
-fn text_glyph(px: vec2f) -> f32 { return textureSampleLevel(glyph_tex, glyph_smp, px / vec2f(textureDimensions(glyph_tex)), 0.0).r; }";
-
 /// Where `uv` of the composition falls on a camera's picture of `size`: Fill crops it to the
 /// composition's shape, else it fits with black bars; outside 0..1 where it shows nothing.
 macro_rules! feed_place {

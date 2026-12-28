@@ -1,6 +1,7 @@
-//! The inspector of a text clip, after the Panels board: the text, its type (font, size, align,
-//! tracking, colour), where it sits, and its motion (scroll, advance a line, flash).
-use engine::{Advance, Align, Clip, Flash, Font, Motion, Param, Signals, TEXT_PARAMS};
+//! A text's settings in the inspector, after the Panels board: the text, its type (font, size, align,
+//! tracking, colour), where it sits, and its motion (scroll, advance a line, flash). `text_block` is a
+//! text clip's; a patch's Text node shows the same parts round its own value rows (`patch/inspector.rs`).
+use engine::{Advance, Align, Clip, Flash, Font, Motion, Param, Signals, TEXT_PARAMS, Text};
 
 use crate::colour_picker::{Offers, colour_button, hex};
 use crate::info::Hint;
@@ -21,6 +22,20 @@ pub fn text_block(ui: &mut Ui, clip: &mut Clip, signals: &Signals, width: f32, m
         clip.params.insert(index, Param::new(*default));
     }
     let text = clip.text.as_mut()?;
+    words(ui, text, width);
+    type_row(ui, text, width);
+    for (index, (name, default)) in TEXT_PARAMS.iter().enumerate() {
+        let response = param(ui, ("text", index), name, &mut clip.params[index], *default, signals, width);
+        map(&response, index);
+    }
+    let picked = colour_row(ui, None, text, signals, Offers::ALL);
+    motion(ui, text, width);
+    note(ui, "Size, tracking and position are parameters like any other: they can be modulated and mapped.");
+    picked
+}
+
+/// The words, and the time {left} counts down to once they say it.
+pub fn words(ui: &mut Ui, text: &mut Text, width: f32) {
     section(ui, "Text");
     ui.add_sized(Vec2::new(width, 58.0), egui::TextEdit::multiline(&mut text.lines).font(body(12.0)).margin(egui::Margin::symmetric(7, 4)))
         .hint(ui, "more-text");
@@ -38,6 +53,10 @@ pub fn text_block(ui: &mut Ui, clip: &mut Clip, signals: &Signals, width: f32, m
             .hint(ui, "more-until");
         });
     }
+}
+
+/// The Type section's first row: font and align. The values of `TEXT_PARAMS` go under it.
+pub fn type_row(ui: &mut Ui, text: &mut Text, width: f32) {
     section(ui, "Type");
     let half = (width - 4.0) / 2.0;
     ui.horizontal(|ui| {
@@ -63,12 +82,12 @@ pub fn text_block(ui: &mut Ui, clip: &mut Clip, signals: &Signals, width: f32, m
         }
         response.response.hint(ui, "more-align");
     });
-    for (index, (name, default)) in TEXT_PARAMS.iter().enumerate() {
-        let response = param(ui, ("text", index), name, &mut clip.params[index], *default, signals, width);
-        map(&response, index);
-    }
-    let text = clip.text.as_mut()?;
-    let picked = ui.horizontal(|ui| {
+}
+
+/// The text's colour: the swatches, then the picker. `node` keeps the pickers of a patch's Text nodes apart.
+/// Returns the channel Map to control… was chosen on, where `offers` has it.
+pub fn colour_row(ui: &mut Ui, node: Option<u32>, text: &mut Text, signals: &Signals, offers: Offers) -> Option<usize> {
+    let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.add_sized(Vec2::new(52.0, ROW), egui::Label::new(egui::RichText::new("Colour").font(body(12.0)).color(MUTE)));
         for (number, swatch) in SWATCHES.into_iter().enumerate() {
@@ -88,10 +107,15 @@ pub fn text_block(ui: &mut Ui, clip: &mut Clip, signals: &Signals, width: f32, m
             }
         }
         let hint = || crate::info::text("more-text-colour");
-        colour_button(ui, "text colour", &mut text.colour, signals, Vec2::new(40.0, ROW), Offers::ALL, hint)
+        colour_button(ui, ("text colour", node), &mut text.colour, signals, Vec2::new(40.0, ROW), offers, hint)
     });
-    let picked = picked.inner;
+    row.inner
+}
+
+/// How it moves with the beat: scroll, the next line, flash.
+pub fn motion(ui: &mut Ui, text: &mut Text, width: f32) {
     section(ui, "Motion");
+    let half = (width - 4.0) / 2.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let mut motion = None;
@@ -140,6 +164,4 @@ pub fn text_block(ui: &mut Ui, clip: &mut Clip, signals: &Signals, width: f32, m
             text.flash = flash;
         }
     });
-    note(ui, "Size, tracking and position are parameters like any other: they can be modulated and mapped.");
-    picked
 }

@@ -37,6 +37,8 @@ impl Engine {
         self.frame = Values::of_frame(time, signals, aspect);
         // per picture drawn: its cell in `atlas`, its passes (the source, then its effects), and where their values start
         let mut plans: Vec<PicturePlan> = Vec::new();
+        // per picture drawn: the media its patch reads, their values just before its first pass's
+        let mut media: Vec<Vec<Step>> = Vec::new();
         let mut drawn = Vec::new();
         let mut playing = Vec::new();
         for (clip, slot, cell) in pictures {
@@ -52,6 +54,9 @@ impl Engine {
                 && !clip.fx
                 && self.clip_steps(clip, *slot, self.picture_clock, Base::Comp, false, signals, &mut playing);
             let mut steps: Vec<Step> = self.steps.drain(..).map(|(step, _)| step).collect();
+            let fed = steps.iter().take_while(|step| matches!(step, Step::IntoMedia(..))).count();
+            let feeds: Vec<Step> = steps.drain(..fed).collect();
+            let first = first + fed;
             // a patch whose passes are still building is never drawn as one shader, where its sampling nodes multiply
             // each other's reads (White rush took 807 ms a picture and froze the app, 2026-12-02): the slot keeps the
             // graph it last drew in passes meanwhile, and one that has none waits
@@ -79,6 +84,7 @@ impl Engine {
             }
             if draws {
                 plans.push((*cell, steps, first, *slot));
+                media.push(feeds);
             }
         }
         // a picture's player no picture of this batch plays stops, so a file stops decoding once its tiles are gone
@@ -151,16 +157,22 @@ impl Engine {
             }
             self.values.push(values);
         }
-        // each picture's patch drawn in passes (its graph and their count), as the output draws it
-        let splits: Vec<Option<(u64, usize)>> = plans
+        // each picture's patch drawn in passes or reading media (its graph, the passes' count, the media), as the
+        // output draws it
+        let splits: Vec<Option<(u64, usize, Vec<Step>)>> = plans
             .iter()
-            .map(|(_, steps, _, _)| match steps.first() {
-                Some(Step::Patch(graph, ..)) => self.patch_split.get(graph).map(|count| (*graph, *count)),
+            .zip(media)
+            .map(|((_, steps, _, _), media)| match steps.first() {
+                Some(Step::Patch(graph, ..)) => {
+                    let count = self.patch_split.get(graph).copied();
+                    (count.is_some() || !media.is_empty()).then_some((*graph, count.unwrap_or(0), media))
+                }
                 _ => None,
             })
             .collect();
-        if let Some(most) = splits.iter().flatten().map(|(_, count)| *count).max() {
-            self.patch_targets_for(self.size, most, 0);
+        if let Some(most) = splits.iter().flatten().map(|(_, count, _)| *count).max() {
+            let layers = splits.iter().flatten().map(|(_, _, media)| media.len()).max().unwrap_or(0);
+            self.patch_targets_for(self.size, most, layers);
         }
         let remembers = self.picture_frames(&plans);
         let sims = self.take_sim_queue();
@@ -255,7 +267,7 @@ impl Engine {
                             Some(Step::Patch(..)) if splits[index].is_some() => continue,
                             Some(Step::Patch(key, _, camera)) => {
                                 let camera = self.feed_bind(crate::Feed::Camera, camera.as_deref());
-                                (self.pipelines.get(Key::Patch(*key)), Some(camera), Some(&self.glyphs))
+                                (self.pipelines.get(Key::Patch(*key)), Some(camera), None)
                             }
                             Some(Step::Camera(feed, which)) => {
                                 (self.feed_pipeline(*feed), Some(self.feed_bind(*feed, which.as_deref())), None)
@@ -316,7 +328,7 @@ impl Engine {
                         if let Some(frames) = frames {
                             pass.set_bind_group(2, frames, &[]);
                         }
-                        // a patch with no passes worth drawing apart is one shader
+                        // a patch with no passes worth drawing apart, and no words, is one shader
                         if let Some(Step::Patch(..)) = steps.get(level) {
                             pass.set_bind_group(3, &self.patch_none, &[]);
                         }
@@ -363,29 +375,52 @@ impl Engine {
         drawn
     }
 
-    /// The pictures whose patch `level` draws in passes (`splits`): its pass nodes into the pass textures at the
-    /// engine's size, then its output into its cell of `into` (the level's texture of the drawing atlas), with the
-    /// values at `base` as `render_pictures` staged them. One picture after another: they share the pass textures.
+    /// The pictures whose patch `level` draws in passes or reads media (`splits`): its words into the media layers
+    /// and its pass nodes into the pass textures at the engine's size, then its output into its cell of `into` (the
+    /// level's texture of the drawing atlas), with the values at `base` as `render_pictures` staged them. One
+    /// picture after another: they share those textures.
     fn encode_picture_patches(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         plans: &[PicturePlan],
-        splits: &[Option<(u64, usize)>],
+        splits: &[Option<(u64, usize, Vec<Step>)>],
         scales: &[Vec<f32>],
         (level, base, side): (usize, usize, u32),
         into: &wgpu::TextureView,
     ) {
         let (width, height) = (self.size.0 as f32, self.size.1 as f32);
         for (index, (_, steps, first, _)) in plans.iter().enumerate() {
-            let (Some(Step::Patch(_, _, camera)), Some((graph, count))) = (steps.get(level), splits[index]) else { continue };
+            let (Some(Step::Patch(_, _, camera)), Some((graph, count, media))) = (steps.get(level), &splits[index]) else { continue };
+            let (graph, count) = (*graph, *count);
+            for (at, step) in media.iter().enumerate() {
+                let Step::IntoMedia(source, layer) = step else { unreachable!("`render_pictures` takes only these") };
+                let slot = self.timing.as_mut().and_then(|timing| timing.pass(|| format!("Picture patch media {}", layer + 1)));
+                let writes = slot.and_then(|slot| Some(self.timing.as_ref()?.writes(slot)));
+                let view = self.view_at(Place::PatchMedia(self.size, *layer));
+                let text = if let Step::Text(key) = &**source { self.texts.get(key) } else { None };
+                let Some((text, _)) = text else {
+                    // nothing a picture shows: cleared, since the layer still holds another patch's
+                    drop(begin_with(encoder, view, Some(wgpu::Color::TRANSPARENT), writes));
+                    continue;
+                };
+                let mut drawing = begin_over(encoder, view, writes);
+                drawing.set_pipeline(&self.text_pipeline);
+                drawing.set_bind_group(0, &self.uniform.1, &[((base + first - media.len() + at) as u64 * self.uniform_stride) as u32]);
+                drawing.set_bind_group(1, text, &[]);
+                drawing.draw(0..3, 0..1);
+            }
             let offset = [((base + first + level) as u64 * self.uniform_stride) as u32];
             for at in 0..=count {
                 let label = || if at < count { format!("Picture patch pass {}", at + 1) } else { "Picture patch".into() };
                 let slot = self.timing.as_mut().and_then(|timing| timing.pass(label));
                 let writes = slot.and_then(|slot| Some(self.timing.as_ref()?.writes(slot)));
                 let targets = &self.patch_targets[&self.size];
-                let (view, key) =
-                    if at < count { (&targets.passes[at].0, Key::PatchPass(graph, at)) } else { (into, Key::PatchSplit(graph)) };
+                let (view, key) = match at {
+                    _ if at < count => (&targets.passes[at].0, Key::PatchPass(graph, at)),
+                    // no passes, only media: the whole patch as one shader
+                    0 => (into, Key::Patch(graph)),
+                    _ => (into, Key::PatchSplit(graph)),
+                };
                 let mut drawing = begin_over(encoder, view, writes);
                 if at == count {
                     let scale = scales[index][level];
@@ -395,7 +430,6 @@ impl Engine {
                 drawing.set_pipeline(self.pipelines.get(key));
                 drawing.set_bind_group(0, &self.uniform.1, &offset);
                 drawing.set_bind_group(1, self.feed_bind(crate::Feed::Camera, camera.as_deref()), &[]);
-                drawing.set_bind_group(2, &self.glyphs, &[]);
                 drawing.set_bind_group(3, &targets.reads[at], &[]);
                 drawing.draw(0..3, 0..1);
             }

@@ -686,6 +686,7 @@ impl Clip {
             for node in &mut patch.nodes {
                 node.ports.iter_mut().for_each(|port| port.param.mend());
                 node.pos.iter_mut().for_each(|x| finite(x, 0.0));
+                node.mend_text();
             }
         }
         if let Some(shape) = &mut self.shape {
@@ -694,8 +695,7 @@ impl Clip {
             finite(&mut shape.step, 1.0);
         }
         if let Some(text) = &mut self.text {
-            text.colour.mend();
-            finite(&mut text.every, 4.0);
+            text.mend();
         }
         if let Some(transition) = &mut self.transition {
             transition.mend();

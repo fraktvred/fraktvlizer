@@ -294,24 +294,115 @@ fn a_shader_clip_is_one_shader_node_with_its_parameters_shown() {
     assert!(pixels.chunks(4).any(|p| p[0] < 50), "rings, not a white screen");
 }
 
-/// A Text node writes its words white on black and other nodes can colour them; no words, black.
-/// `FRAKTVLIZER_SHOT=<file.png>` saves the picture to look at.
+/// A Text node (the second node) showing `text`, wired through `then` into the output.
+fn text_patch(text: engine::Text, then: &[&str]) -> Patch {
+    let mut patch = Patch { nodes: vec![Node::new(1, OUTPUT, [0.0; 2])], ..Patch::default() };
+    let mut last = patch.add(engine::TEXT_NODE, [0.0; 2]);
+    patch.nodes.last_mut().unwrap().text = Some(text);
+    for kind in then {
+        let node = patch.add(kind, [0.0; 2]);
+        patch.connect(last, node, 0);
+        last = node;
+    }
+    patch.connect(last, 1, 0);
+    patch
+}
+
+/// A Text node draws what a Text clip with its settings draws: font, align, colour, motion, one line a beat and
+/// {bpm} (user, 2026-12-28: the same system for both). Its values follow a snapshot blend.
 #[test]
-fn a_text_node_writes_its_words() {
+fn a_text_node_draws_as_a_text_clip() {
+    use engine::{Advance, Align, Flash, Font, Motion, Text};
+    let mut e = engine();
+    let text = Text {
+        lines: "ONE €\n{bpm} BPM".into(),
+        font: Font::Monoton,
+        align: Align::Left,
+        colour: [1.0, 0.3, 0.1].into(),
+        motion: Motion::ScrollUp,
+        every: 4.0,
+        advance: Advance::Beat,
+        flash: Flash::Bar,
+        ..Text::default()
+    };
+    let signals = Signals { beat: 1.7, bpm: 174.0, ..Signals::default() };
+    let mut draw = |clip: Clip| {
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Text", 1) };
+        e.render(&show(vec![layer]), 0.0, &signals);
+        e.read_preview()
+    };
+    let mut clip = Clip { text: Some(text.clone()), ..Clip::text() };
+    clip.params[0].value = 0.8;
+    clip.params[2].value = 0.2;
+    let of_clip = draw(clip.clone());
+    let mut patch = text_patch(text, &[]);
+    assert_eq!(
+        patch.nodes[1].params().iter().map(|(_, default)| *default).collect::<Vec<_>>(),
+        engine::TEXT_PARAMS.map(|(_, value)| value)
+    );
+    patch.nodes[1].ports[2].param.value = 0.2;
+    // Size half way from A's 0.6 to B's 1
+    for (b, size) in [(false, 0.6), (true, 1.0)] {
+        patch.nodes[1].ports[0].param.value = size;
+        patch.store(b);
+    }
+    patch.snapshots.as_mut().unwrap().blend.param.value = 0.5;
+    let of_node = draw(Clip { patch: Some(patch), ..Clip::new("Patch") });
+    assert!(of_clip.chunks(4).filter(|p| p[0] > 50).count() > 200, "the clip's words show");
+    let most = of_clip.iter().zip(&of_node).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(most <= 1, "{most} off the clip's picture");
+}
+
+/// A thumbnail or node picture of a patch shows its words, each patch of the batch its own though they share the
+/// media layers, in passes (through Kaleido) and as one shader; a patch without words beside them draws as before.
+#[test]
+fn a_text_node_shows_in_pictures() {
+    let (device, queue) = gpu();
+    let mut e = Engine::new(device.clone(), queue.clone(), 128, 72);
+    let block =
+        |colour: [f32; 3]| engine::Text { lines: "█".into(), font: engine::Font::GeistMono, colour: colour.into(), ..Default::default() };
+    let clip = |mut patch: Patch| {
+        if let Some(node) = patch.nodes.iter_mut().find(|node| node.kind == engine::TEXT_NODE) {
+            node.ports[0].param.value = 1.0;
+        }
+        Clip { patch: Some(patch), ..Clip::new("Patch") }
+    };
+    let mut wordless = Patch::starter();
+    wordless.nodes[1] = Node::new(2, SHADER, [0.0; 2]);
+    wordless.nodes[1].set_code("fn node(uv: vec2f) -> vec3f { return vec3f(0.0, 1.0, 1.0); }".into());
+    let clips = [
+        clip(text_patch(block([1.0, 0.0, 0.0]), &[])),
+        clip(text_patch(block([0.0, 1.0, 0.0]), &["Kaleido"])),
+        clip(text_patch(block([0.0, 0.0, 1.0]), &["Invert"])),
+        clip(wordless),
+    ];
+    let atlas = engine::preview_texture(&device, (64, 36));
+    let view = atlas.create_view(&Default::default());
+    let batch: Vec<_> = clips.iter().enumerate().map(|(i, clip)| (clip, (i, 0), i as u32)).collect();
+    assert_eq!(e.render_pictures(&batch, 0.0, &Signals::default(), &view, 2, (32, 18)), [true; 4]);
+    let pixels = texture_pixels(&device, &queue, &atlas);
+    let centre = |cell: usize| {
+        let at = ((cell / 2 * 18 + 9) * 64 + cell % 2 * 32 + 16) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]].map(|v| v > 127)
+    };
+    assert_eq!([0, 1, 2, 3].map(centre), [[true, false, false], [false, true, false], [true, true, false], [false, true, true]]);
+}
+
+/// A Text node of a show from before 2026-12-28 has its words in `code`: they are still drawn, white, in the font it
+/// had, and other nodes can colour them; no words, black. `FRAKTVLIZER_SHOT=<file.png>` saves the picture to look at.
+#[test]
+fn a_text_node_of_an_older_show_writes_its_words() {
     let (device, queue) = gpu();
     let mut e = Engine::new(device, queue, 640, 360);
     let mut draw = |words: &str| {
-        let mut patch = Patch::starter();
-        patch.nodes.retain(|node| node.kind == OUTPUT);
-        let output = patch.nodes[0].id;
-        let text = patch.add(engine::TEXT_NODE, [0.0; 2]);
-        patch.nodes.iter_mut().find(|node| node.id == text).unwrap().code = words.into();
-        let tint = patch.add("Tint", [0.0; 2]);
-        patch.nodes.iter_mut().find(|node| node.id == tint).unwrap().ports[2].param.value = 0.0;
-        patch.connect(text, tint, 0);
-        patch.connect(tint, output, 0);
+        let mut patch = text_patch(engine::Text::default(), &["Tint"]);
+        (patch.nodes[1].text, patch.nodes[1].code) = (None, words.into());
+        patch.nodes[2].ports[2].param.value = 0.0;
+        let mut show = Show { width: 640, height: 360, master: Master::default(), layers: vec![patched(&patch)], ..Show::new() };
+        show.mend();
+        let node = &show.layers[0].clips[0].as_ref().unwrap().patch.as_ref().unwrap().nodes[1];
+        assert_eq!((node.code.as_str(), node.text.as_ref().unwrap().lines.as_str()), ("", words));
         check_patch(&patch).expect("a Text node compiles");
-        let show = Show { width: 640, height: 360, master: Master::default(), layers: vec![patched(&patch)], ..Show::new() };
         e.render(&show, 0.0, &Signals::default());
         e.read_preview()
     };

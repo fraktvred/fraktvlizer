@@ -13,7 +13,7 @@ pub(crate) enum Step {
     /// A patch, with what its nodes that keep frames copy into them this render (empty in pictures, as one shader),
     /// and the camera its Camera node shows (None: the one Settings chose).
     Patch(u64, Vec<PatchRemember>, Option<String>),
-    /// A source step (an image, a clear for nothing to show) drawn into a layer of the next patch's media
+    /// A source step (an image, a text, a clear for nothing to show) drawn into a layer of the next patch's media
     /// (`Patch::media_layers`) instead of the layer so far.
     IntoMedia(Box<Step>, usize),
     /// Pass `.1` of the next patch's graph `.0` drawn its own way (`patch::Way`) instead of with its shader at the
@@ -238,26 +238,8 @@ impl Engine {
             self.step(step, values);
         } else if let Some(text) = &clip.text {
             let param = |i: usize| clip.params.get(i).map_or(TEXT_PARAMS[i].1, |param| param.at(signals));
-            let shown = text.shown(signals);
-            let key = (shown.join("\n"), text.font, text.align, (param(1) * 64.0).round() as u32);
-            if !self.texts.contains_key(&key) {
-                let lines: Vec<&str> = shown.iter().map(String::as_str).collect();
-                let made = self.text_texture(&lines, text, key.3 as f32 / 64.0);
-                self.texts.insert(key.clone(), made);
-            }
-            self.texts.mark(&key);
-            let (width, height) = self.texts[&key].1;
-            let align = match text.align {
-                Align::Left => 0.0,
-                Align::Centre => 1.0,
-                Align::Right => 2.0,
-            };
-            let [r, g, b] = text.colour.at(signals);
-            let motion = Motion::ALL.iter().position(|m| *m == text.motion).unwrap_or(0);
-            let values = (self.frame.text(text.brightness(signals.beat), motion))
-                .p([param(0), param(2), param(3), text.scrolled(signals.beat)])
-                .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
-            self.step(Step::Text(key), values);
+            let (step, values) = self.text_step(text, &param, signals);
+            self.step(step, values);
         } else if let Some(feed) = clip.feed {
             let defaults = feed.params();
             // up to 9: a depth picture's band (`DEPTH_FRAGMENT`) sits past its own values
@@ -287,11 +269,9 @@ impl Engine {
             if let Some(camera) = &camera {
                 self.update_feed(crate::Feed::Camera, None, camera.as_deref());
             }
-            if remember {
-                // a Video node follows the clip's own play state: its launch, hold and retrigger
-                let playing = (slot, clock, &clip.transport);
-                self.patch_media_steps(graph, patch, playing, signals, playing_videos);
-            }
+            // a Video node follows the clip's own play state: its launch, hold and retrigger
+            let playing = (slot, clock, &clip.transport);
+            self.patch_media_steps(graph, patch, playing, remember, signals, playing_videos);
             let values = self.frame.q(&patch.values(signals));
             let (values, remembers) = if remember { self.patch_frames(graph, slot, values) } else { (values, Vec::new()) };
             // pictures draw every pass with its own shader
@@ -506,33 +486,70 @@ impl Engine {
         Some((Step::Image(pictures[at].clone()), values))
     }
 
+    /// `text` as it shows now, Size, Tracking, X and Y given by `param` (`TEXT_PARAMS`): its step and values, for a
+    /// text clip and a patch's Text node alike. Its lines are rasterized the first time they show.
+    fn text_step(&mut self, text: &crate::Text, param: &dyn Fn(usize) -> f32, signals: &Signals) -> (Step, Values) {
+        let shown = text.shown(signals);
+        let key = (shown.join("\n"), text.font, text.align, (param(1) * 64.0).round() as u32);
+        if !self.texts.contains_key(&key) {
+            let lines: Vec<&str> = shown.iter().map(String::as_str).collect();
+            let made = self.text_texture(&lines, text, key.3 as f32 / 64.0);
+            self.texts.insert(key.clone(), made);
+        }
+        self.texts.mark(&key);
+        let (width, height) = self.texts[&key].1;
+        let align = match text.align {
+            Align::Left => 0.0,
+            Align::Centre => 1.0,
+            Align::Right => 2.0,
+        };
+        let [r, g, b] = text.colour.at(signals);
+        let motion = Motion::ALL.iter().position(|m| *m == text.motion).unwrap_or(0);
+        let values = (self.frame.text(text.brightness(signals.beat), motion))
+            .p([param(0), param(2), param(3), text.scrolled(signals.beat)])
+            .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
+        (Step::Text(key), values)
+    }
+
     /// Draw each media node of `graph` (the one `patch` plays, maybe a last good one while an edit builds) into its
     /// layer of the patch's media (`Patch::media_layers`, kept per graph as it compiled, `patch_media`) before the
     /// patch reads it, path and values from the node of that id in `patch` as it is now: a Texture node's picture as
     /// an Image clip's (`IMAGE_PARAMS`), a Video node's frame as a video clip's, at the place the clip in `slot` with
     /// its `clock` and `transport` has reached, each node its own player, a 3D object node's source as a 3D clip
-    /// of it on that layer draws it (`queue_object`, the engine's objects). A layer with nothing to show, or whose
-    /// node is gone, is cleared, since the layers are shared by every patch of the size.
+    /// of it on that layer draws it (`queue_object`, the engine's objects), a Text node's words as a text clip's
+    /// (`text_step`). A layer with nothing to show, or whose node is gone, is cleared, since the layers are shared by
+    /// every patch of the size.
     /// The looks thread draws them as the output does; it and the Agent's looks leave out patches with a Video node
     /// (`Patch::plays_video`), as they do video clips, so no player of their own starts there.
-    /// shortcut: pictures (thumbnails, node pictures) draw no media, so a media node is black there;
-    /// draw the layers in `render_pictures` too if that is missed.
+    /// shortcut: pictures (thumbnails, node pictures; no `remember`) draw a patch's words only, so any other media
+    /// node is black there; draw its step in `encode_picture_patches` too if that is missed.
     fn patch_media_steps(
         &mut self,
         graph: u64,
         patch: &Patch,
         (slot, clock, transport): ((usize, usize), Option<Clock>, &crate::Transport),
+        remember: bool,
         signals: &Signals,
         playing_videos: &mut Vec<VideoKey>,
     ) {
         if graph == patch.shape_hash() && !self.patch_media.contains_key(&graph) {
             self.patch_media.insert(graph, patch.media_layers());
         }
-        for (id, layer) in self.patch_media.get(&graph).cloned().unwrap_or_default() {
+        let layers = self.patch_media.get(&graph).cloned().unwrap_or_default();
+        // a picture with no words stays in the batch's shared pass
+        if !remember && !layers.iter().any(|(id, _)| patch.node(*id).is_some_and(|node| node.kind == crate::TEXT_NODE)) {
+            return;
+        }
+        for (id, layer) in layers {
             let node = patch.node(id);
             let drawn = node.and_then(|node| match node.kind.as_str() {
+                crate::TEXT_NODE => {
+                    let param = |i: usize| patch.port_at(node, i, signals).unwrap_or(TEXT_PARAMS[i].1);
+                    Some(self.text_step(node.text.as_ref()?, &param, signals))
+                }
+                _ if !remember => None,
                 crate::TEXTURE_NODE => {
-                    let param = |i: usize| node.ports.get(i).map_or(IMAGE_PARAMS[i].1, |port| port.param.at(signals));
+                    let param = |i: usize| patch.port_at(node, i, signals).unwrap_or(IMAGE_PARAMS[i].1);
                     self.still_step(node.path.as_deref()?, &param, signals.beat)
                 }
                 crate::VIDEO_NODE => self.video_step((slot, node.path.as_deref()?, Some(id)), transport, clock, signals, playing_videos),

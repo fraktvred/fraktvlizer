@@ -99,7 +99,7 @@ pub(crate) struct Layouts {
     pub below: wgpu::PipelineLayout,
     /// Group 3 of a patch: the textures of its passes and a sampler (`shader_check::patch_passes`).
     pub patch_bind: wgpu::BindGroupLayout,
-    /// For patches: the camera in group 1, the glyphs in 2, the passes in 3.
+    /// For patches: the camera in group 1, nothing in 2, the passes in 3.
     pub patch: wgpu::PipelineLayout,
     /// For effects that read earlier frames too.
     pub history: wgpu::PipelineLayout,
@@ -309,7 +309,7 @@ impl Pipelines {
             plain: pipeline_layout(&[Some(&uniform_bind)]),
             source: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind)]),
             below: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), Some(&blit_bind)]),
-            patch: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), Some(&blit_bind), Some(&patch_bind)]),
+            patch: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), None, Some(&patch_bind)]),
             patch_bind,
             history: pipeline_layout(&[Some(&uniform_bind), Some(&blit_bind), Some(&history_bind)]),
             generator_history: pipeline_layout(&[Some(&uniform_bind), None, Some(&history_bind)]),
@@ -534,7 +534,7 @@ impl Pipelines {
                 if !valid {
                     return None;
                 }
-                // group 1 is the camera (`CAMERA`), group 2 the glyphs (`GLYPHS`), 3 the passes, bound for every patch
+                // group 1 is the camera (`CAMERA`), 3 the passes, bound for every patch
                 (source, &self.layouts.patch)
             }
         };

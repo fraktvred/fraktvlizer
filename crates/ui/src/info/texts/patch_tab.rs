@@ -131,7 +131,6 @@ pub const TEXTS: &[Text] = &[
     ("patch-ramp-remove", "Remove", "Takes the picked stop off the ramp. A ramp keeps two.", &[]),
     ("patch-ramp-flip", "Flip", "Turns the ramp round: each stop to the other end.", &[]),
     ("patch-ramp-colour", "Stop colour", "Sets the picked stop's colour.", &[]),
-    ("patch-words", "Words", "Sets what the node writes, one line per row, white on black. Letters past Latin-1 show as ?.", &[]),
     (
         "patch-expose",
         "Show in Perform",

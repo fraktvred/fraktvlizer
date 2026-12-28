@@ -65,8 +65,6 @@ pub(super) fn define(node: &Node) -> Definition {
         "fn node(uv: vec2f) -> vec3f { return in_a(uv); }".into()
     } else if node.kind == SHADER {
         node.code.clone()
-    } else if node.kind == TEXT_NODE {
-        crate::text::text_node(&node.code)
     } else {
         // a kind this build does not have draws nothing
         OPERATORS

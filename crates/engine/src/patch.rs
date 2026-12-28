@@ -43,7 +43,8 @@ pub const OUTPUT: &str = "Output";
 pub const SHADER: &str = "Shader";
 /// Kind of the node that draws the camera (`camera::Feed::Camera`); its WGSL is in `OPERATORS`.
 pub const CAMERA_NODE: &str = "Camera";
-/// Kind of the node that draws words (`Node::code`, `text::text_node`); listed in `OPERATORS`.
+/// Kind of the node that draws words (`Node::text`) as a Text clip does, into its layer of the patch's media as a
+/// Texture node is (user, 2026-12-28: one system for both); listed in `OPERATORS`.
 pub const TEXT_NODE: &str = "Text";
 /// Kind of the node that shows a picture file or a folder of them (`Node::path`, P3, 2026-11-22); listed in
 /// `OPERATORS`. The engine draws it into its layer of the patch's media first (`Engine::patch_media_steps`).
@@ -378,12 +379,19 @@ fn node(uv: vec2f) -> vec3f {
     return vec3f(clamp(level * gain, 0.0, 1.0));
 }",
     ),
+    // its values are a Text clip's (`TEXT_PARAMS`, in that order), read by the step drawing its words, as Texture's
     (
         TEXT_NODE,
-        "Its words white on black, one line per row, centred on X and Y; Size is a line's height (0.5 is a quarter of the \
-         frame), Tracking spaces the letters. The words are the node's code. Wire it into other nodes to colour, warp or mask it.",
-        "", // made from the words by `text::text_node`
-    ), // `camera` is in every patch's shader (`CAMERA` in lib.rs); its parameters are `CAMERA_PARAMS`
+        "Its words on black with a Text clip's settings (`text`: words, font, align, colour, motion, advance, flash), white \
+         to start with; X and Y place them, Size is a line's height (0.5 is a quarter of the frame), Tracking spaces the \
+         letters. Wire it into other nodes to colour, warp or mask it.",
+        "uniform size: f32 = 0.35;
+uniform tracking: f32 = 0.1;
+uniform x: f32 = 0.5;
+uniform y: f32 = 0.5;
+fn node(uv: vec2f) -> vec3f { return patch_media_at(uv, MEDIA_LAYER); }",
+    ),
+    // `camera` is in every patch's shader (`CAMERA` in lib.rs); its parameters are `CAMERA_PARAMS`
     (
         CAMERA_NODE,
         "The live camera; Fill 1 crops it to fill the frame, 0 fits it whole; Mirror flips it like a mirror.",
@@ -514,9 +522,13 @@ pub struct Node {
     /// Its parameters, in the order its definition declares them.
     #[serde(default)]
     pub ports: Vec<Port>,
-    /// The WGSL of a shader node, in the node convention; the words of a Text node.
+    /// The WGSL of a shader node, in the node convention.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub code: String,
+    /// A Text node's words, font and the rest (`TEXT_NODE`), as a Text clip's. Not in `shape_hash`, as `path`. None in
+    /// files from before 2026-12-28, whose words are in `code` until `mend_text` moves them here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<crate::Text>,
     /// Passes its first input straight through (a node without inputs then draws black).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypass: bool,
@@ -569,15 +581,30 @@ pub struct Wire {
 impl Node {
     /// A node of `kind` with its parameters at their defaults.
     pub fn new(id: u32, kind: &str, pos: [f32; 2]) -> Node {
-        let code = match kind {
-            SHADER => SHADER_TEMPLATE.into(),
-            TEXT_NODE => "FRAKTVRED".into(),
-            _ => String::new(),
+        let mut node = Node {
+            id,
+            kind: kind.into(),
+            pos,
+            ports: Vec::new(),
+            code: if kind == SHADER { SHADER_TEMPLATE.into() } else { String::new() },
+            text: (kind == TEXT_NODE).then(|| crate::Text::white("FRAKTVRED".into())),
+            bypass: false,
+            name: None,
+            path: None,
+            object: None,
+            device: None,
         };
-        let mut node =
-            Node { id, kind: kind.into(), pos, ports: Vec::new(), code, bypass: false, name: None, path: None, object: None, device: None };
         node.sync();
         node
+    }
+
+    /// `Clip::mend`'s part for a Text node: words in `code`, where files from before 2026-12-28 have them, move
+    /// into `text`, white in Russo One as they were drawn.
+    pub(crate) fn mend_text(&mut self) {
+        if self.kind == TEXT_NODE {
+            let words = std::mem::take(&mut self.code);
+            self.text.get_or_insert_with(|| crate::Text::white(words)).mend();
+        }
     }
 
     /// Name and default of each parameter the node's definition declares.
@@ -838,16 +865,32 @@ impl Patch {
     /// This frame's value of every parameter, in the order `compile` numbers them: node by node.
     pub fn values(&self, signals: &Signals) -> [f32; PATCH_PARAMS] {
         let mut values = [0.0; PATCH_PARAMS];
-        // the blend runs here, per frame, so a modulated or mapped blend moves every value at once
-        let blend = self.snapshots.as_ref().map(|snapshots| (snapshots, snapshots.blend.param.at(signals)));
+        let blend = self.blend_at(signals);
         let ports = self.nodes.iter().flat_map(|node| node.ports.iter().enumerate().map(move |(index, port)| (node.id, index, port)));
         for (value, (node, index, port)) in values.iter_mut().zip(ports) {
-            *value = match blend.and_then(|(snapshots, t)| snapshots.value(node, index, t)) {
-                Some(blended) => Param { value: blended, ..port.param.clone() }.at(signals),
-                None => port.param.at(signals),
-            };
+            *value = blended(blend, node, index, port, signals);
         }
         values
+    }
+
+    /// This frame's value of port `index` of `node`, as `values` has it, for a media node whose step reads its
+    /// values itself. None past its ports.
+    pub(crate) fn port_at(&self, node: &Node, index: usize, signals: &Signals) -> Option<f32> {
+        node.ports.get(index).map(|port| blended(self.blend_at(signals), node.id, index, port, signals))
+    }
+
+    /// The snapshots and how far the blend between them is. It runs per frame, so a modulated or mapped blend
+    /// moves every value at once.
+    fn blend_at(&self, signals: &Signals) -> Option<(&Snapshots, f32)> {
+        self.snapshots.as_ref().map(|snapshots| (snapshots, snapshots.blend.param.at(signals)))
+    }
+}
+
+/// The value of `port`, port `index` of node `node`, with the snapshots' `blend` (`Patch::blend_at`) under its modulation.
+fn blended(blend: Option<(&Snapshots, f32)>, node: u32, index: usize, port: &Port, signals: &Signals) -> f32 {
+    match blend.and_then(|(snapshots, t)| snapshots.value(node, index, t)) {
+        Some(blended) => Param { value: blended, ..port.param.clone() }.at(signals),
+        None => port.param.at(signals),
     }
 }
 

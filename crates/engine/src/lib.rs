@@ -390,8 +390,6 @@ pub struct Engine {
     infrared: (u64, wgpu::Texture, wgpu::BindGroup),
     /// As those, for clips that name their camera or Kinect (`Clip::device`), by feed and device.
     devices: DrawnCache<(Feed, String), (u64, wgpu::Texture, wgpu::BindGroup)>,
-    /// The Text nodes' glyph atlas (`text::glyph_atlas`) in group 2, bound for every patch.
-    glyphs: wgpu::BindGroup,
     dim_pipeline: wgpu::RenderPipeline,
     flash_pipeline: wgpu::RenderPipeline,
     transition_pipeline: wgpu::RenderPipeline,
@@ -545,13 +543,6 @@ impl Engine {
             .0
             .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let patch_none = patch_reads(&device, &patch_bind_layout, &sampler, (&[], &patch_dummy), (&[], &patch_dummy_ring), None);
-        let glyphs = {
-            let (pixels, (width, height)) = text::glyph_atlas();
-            let (_, texture, bind) = camera_texture(&device, &blit_bind_layout, &sampler, (*width, *height));
-            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None };
-            queue.write_texture(texture.as_image_copy(), pixels, layout, texture.size());
-            bind
-        };
         let bound_target = |size| {
             let view = target(&device, size, WORK_FORMAT, "work").1;
             let bind = blit_bind(&device, &blit_bind_layout, &view, &sampler);
@@ -666,7 +657,6 @@ impl Engine {
             depth,
             infrared,
             devices: DrawnCache::default(),
-            glyphs,
             blit_pipelines: HashMap::new(),
             video_pipeline,
             hap_pipeline,
