@@ -125,7 +125,31 @@ mod scenes {
             assert!(said.contains(why), "{source}\nsaid {said:?}, not {why:?}");
             println!("scene: refused: {said}");
         }
-        std::fs::remove_dir_all(&folder).unwrap();
+        // one that never comes back is given up on, wherever it hangs, and its helper killed
+        let folder = &folder;
+        std::thread::scope(|threads| {
+            for (place, source) in [
+                ("Load", "for (;;) {}".to_string()),
+                ("Create", format!("export function create() {{ for (;;) {{}} }} {rest}")),
+                ("Update", "export function create() {} export function update() { for (;;) {} } export function render() {}".into()),
+            ] {
+                threads.spawn(move || {
+                    let file = folder.join(format!("{place}.three.js"));
+                    std::fs::write(&file, &source).unwrap();
+                    let start = Instant::now();
+                    let said = match Helper::start(&file) {
+                        Err(said) => said,
+                        Ok(mut helper) => {
+                            frames(gpu, &mut helper, (64, 64), &[], 0.0, 4);
+                            format!("{:?}", helper.health())
+                        }
+                    };
+                    assert!(!said.contains("Running"), "{source}");
+                    println!("scene: endless {place} given up on after {:?}: {said}", start.elapsed());
+                });
+            }
+        });
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     fn draw_and_time(gpu: &engine::Gpu, file: &Path) {

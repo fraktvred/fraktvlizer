@@ -385,7 +385,11 @@ impl App {
         let (used, _) = scenes_used(show, &ffgl::found());
         let folders = &mut self.prefs.plugin_folders;
         let before = folders.len();
-        folders.extend(used.into_iter().filter(|path| path.starts_with(&media)));
+        for path in used.into_iter().filter(|path| path.starts_with(&media)) {
+            if !folders.contains(&path) {
+                folders.push(path);
+            }
+        }
         if folders.len() > before {
             self.save_settings();
         }

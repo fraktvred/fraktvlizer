@@ -57,6 +57,8 @@ struct Frames {
     outputs: Vec<Shared>,
     /// The helper has said `Ready` for these.
     ready: bool,
+    /// When they were handed over: a plugin may hang as it is set up, before any frame is away.
+    made: Instant,
 }
 
 /// A frame whose input copy is submitted, waiting for the GPU before it goes to the helper.
@@ -212,7 +214,8 @@ impl Helper {
                 }
             }
         }
-        if self.away.as_ref().is_some_and(|away| away.sent.elapsed() > HUNG) {
+        let never_ready = self.frames.as_ref().is_some_and(|frames| !frames.ready && frames.made.elapsed() > START_WITHIN);
+        if never_ready || self.away.as_ref().is_some_and(|away| away.sent.elapsed() > HUNG) {
             let why = format!("{} stopped answering", self.name());
             return self.stop(why);
         }
@@ -282,7 +285,7 @@ impl Helper {
         self.tell(&ToHost::Surfaces { width, height, handover })?;
         let mut made = made.into_iter();
         let inputs = made.by_ref().take(SLOTS).collect();
-        self.frames = Some(Frames { size: (width, height), inputs, outputs: made.collect(), ready: false });
+        self.frames = Some(Frames { size: (width, height), inputs, outputs: made.collect(), ready: false, made: Instant::now() });
         Ok(())
     }
 }
