@@ -378,13 +378,13 @@ impl App {
                         }
                         ui.add_space(4.0);
                     }
-                    // a Text clip's settings, its Size to Y being this node's values below
+                    // a Text clip's settings, its Size to Line spacing being this node's values below
                     if let Some(text) = &mut node.text {
                         if past_room {
                             past_room_line(ui);
                         }
                         crate::text_clip::words(ui, text, width);
-                        crate::text_clip::type_row(ui, text, width);
+                        crate::text_clip::type_row(ui, text, width, &self.path);
                     }
                     if forgetful {
                         // orange: what plays is not what the effect does on a clip (`Patch::forgetful`)
@@ -448,7 +448,11 @@ impl App {
                             crate::widgets::section(ui, "Transform");
                         }
                         let mut exposed = port.exposed;
-                        let meta = (default, reading, crate::params::about_value(&kind, index, about));
+                        let says = match crate::text_clip::TEXT_ABOUT.get(index) {
+                            Some(says) if kind == engine::TEXT_NODE => says,
+                            _ => crate::params::about_value(&kind, index, about),
+                        };
+                        let meta = (default, reading, says);
                         let response = ui
                             .add_enabled_ui(!idle[index], |ui| {
                                 param_with(ui, ("node", index), &name, &mut port.param, meta, &signals, width, ROW + 4.0, |ui| {

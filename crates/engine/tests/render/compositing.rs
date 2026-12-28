@@ -265,7 +265,8 @@ fn show_file_round_trips_with_what_plays_and_without_other_live_state() {
             font: engine::Font::Inter,
             align: engine::Align::Left,
             motion: engine::Motion::ScrollUp,
-            advance: engine::Advance::Bar,
+            font_file: Some("/media/Mine.ttf".into()),
+            advance: engine::Advance::WordBar,
             flash: engine::Flash::Beat,
             ..engine::Text::default()
         }),

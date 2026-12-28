@@ -238,7 +238,7 @@ impl Engine {
             self.step(step, values);
         } else if let Some(text) = &clip.text {
             let param = |i: usize| clip.params.get(i).map_or(TEXT_PARAMS[i].1, |param| param.at(signals));
-            let (step, values) = self.text_step(text, &param, signals);
+            let Some((step, values)) = self.text_step(text, &param, signals) else { return false };
             self.step(step, values);
         } else if let Some(feed) = clip.feed {
             let defaults = feed.params();
@@ -256,6 +256,10 @@ impl Engine {
             let values = self.frame.p([params[0], params[1], params[2], params[3]]).q(&params[4..9]).own(&clip.colours, signals);
             self.step(Step::Camera(feed, clip.device.clone()), values);
         } else if let Some(patch) = &clip.patch {
+            // a picture is drawn once and kept, so it waits for the words' font; the output plays on without them
+            if !remember && patch.nodes.iter().filter_map(|node| node.text.as_ref()).any(crate::Text::font_loading) {
+                return false;
+            }
             // a patch that does not compile right now keeps playing as it last did
             let Some(mut graph) = self.patch_shader(slot, patch) else { return false };
             // drawn in passes once they are built: on the output, and in pictures (`render_pictures`)
@@ -486,18 +490,32 @@ impl Engine {
         Some((Step::Image(pictures[at].clone()), values))
     }
 
-    /// `text` as it shows now, Size, Tracking, X and Y given by `param` (`TEXT_PARAMS`): its step and values, for a
-    /// text clip and a patch's Text node alike. Its lines are rasterized the first time they show.
-    fn text_step(&mut self, text: &crate::Text, param: &dyn Fn(usize) -> f32, signals: &Signals) -> (Step, Values) {
-        let shown = text.shown(signals);
-        let key = (shown.join("\n"), text.font, text.align, (param(1) * 64.0).round() as u32);
+    /// `text` as it shows now, its values given by `param` (`TEXT_PARAMS`): its step and values, for a text clip and
+    /// a patch's Text node alike. Its lines are rasterized the first time they show. None while its font file is
+    /// being read.
+    fn text_step(&mut self, text: &crate::Text, param: &dyn Fn(usize) -> f32, signals: &Signals) -> Option<(Step, Values)> {
+        let own = match text.font_file.as_deref().map(text::font_file) {
+            Some(text::FontFile::Loading) => return None,
+            Some(text::FontFile::Ready(font)) => Some(font),
+            Some(text::FontFile::Failed) | None => None,
+        };
+        let mut shown = text.shown(signals);
+        shown.truncate(text::MOST_LINES);
+        let outline = param(4);
+        let key = TextKey {
+            lines: shown.join("\n"),
+            font: text.font,
+            file: own.as_ref().and(text.font_file.clone()),
+            align: text.align,
+            tracking: (param(1) * 64.0).round() as u32,
+            outlined: outline > 0.0,
+        };
         if !self.texts.contains_key(&key) {
-            let lines: Vec<&str> = shown.iter().map(String::as_str).collect();
-            let made = self.text_texture(&lines, text, key.3 as f32 / 64.0);
+            let made = self.text_texture(&key, own.as_ref());
             self.texts.insert(key.clone(), made);
         }
         self.texts.mark(&key);
-        let (width, height) = self.texts[&key].1;
+        let TextTexture { size: (width, height), deepest, .. } = self.texts[&key];
         let align = match text.align {
             Align::Left => 0.0,
             Align::Centre => 1.0,
@@ -505,10 +523,11 @@ impl Engine {
         };
         let [r, g, b] = text.colour.at(signals);
         let motion = Motion::ALL.iter().position(|m| *m == text.motion).unwrap_or(0);
+        let (shape, lines, pitch) = (width as f32 / height.max(1) as f32, shown.len().max(1) as f32, text::line_pitch(param(5)));
         let values = (self.frame.text(text.brightness(signals.beat), motion))
             .p([param(0), param(2), param(3), text.scrolled(signals.beat)])
-            .q(&[r, g, b, align, width as f32 / height.max(1) as f32, shown.len().max(1) as f32]);
-        (Step::Text(key), values)
+            .q(&[r, g, b, align, shape, lines, outline, deepest, pitch]);
+        Some((Step::Text(key), values))
     }
 
     /// Draw each media node of `graph` (the one `patch` plays, maybe a last good one while an edit builds) into its
@@ -545,7 +564,7 @@ impl Engine {
             let drawn = node.and_then(|node| match node.kind.as_str() {
                 crate::TEXT_NODE => {
                     let param = |i: usize| patch.port_at(node, i, signals).unwrap_or(TEXT_PARAMS[i].1);
-                    Some(self.text_step(node.text.as_ref()?, &param, signals))
+                    self.text_step(node.text.as_ref()?, &param, signals)
                 }
                 _ if !remember => None,
                 crate::TEXTURE_NODE => {

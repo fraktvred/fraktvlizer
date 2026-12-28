@@ -710,7 +710,7 @@ fn perform_places_a_text_clip_and_sets_its_type_and_motion() {
     harness.run_steps(2);
     harness.get_by_label("Advance: All lines").click();
     harness.run_steps(2);
-    harness.get_by_label("Every bar").click();
+    harness.get_by_label("Line a bar").click();
     harness.run_steps(2);
     let set = text(&harness);
     assert_eq!((set.font, set.advance), (engine::Font::Inter, engine::Advance::Bar));

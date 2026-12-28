@@ -127,7 +127,7 @@ pub use show::{
 };
 use steps::*;
 pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};
-pub use text::{Advance, Align, Flash, Font, Motion, TEXT_PARAMS, TOKENS, Text, until_seconds};
+pub use text::{Advance, Align, Flash, Font, Motion, TEXT_PARAMS, TOKENS, Text, font_file_failed, until_seconds};
 pub use three::not_drawn;
 pub use timing::Timing;
 pub use transition::{Blend, Crossfade, Crossfader, Fade, MOST_UNDER, Side, Transition, TransitionKind, morph, morph_object};
@@ -368,9 +368,9 @@ pub struct Engine {
     picture_rings: [Option<PictureRing>; 2],
     history_bind_layout: wgpu::BindGroupLayout,
     particle_bind_layout: wgpu::BindGroupLayout,
-    /// Text drawn into textures, with each texture's size; kept while the text does not change.
+    /// Text drawn into textures; kept while the text does not change.
     /// Those not drawn since `drop_old_texts` last ran go when the cache is big.
-    texts: DrawnCache<TextKey, (wgpu::BindGroup, (u32, u32))>,
+    texts: DrawnCache<TextKey, TextTexture>,
     text_pipeline: wgpu::RenderPipeline,
     /// Image files by path, from their decode on until a render draws (or waits for) them no more.
     stills: DrawnCache<String, Still>,

@@ -520,7 +520,7 @@ impl Engine {
                     };
                     Some(bind)
                 }
-                Step::Text(key) => Some(&self.texts[key].0),
+                Step::Text(key) => Some(&self.texts[key].bind),
                 Step::Object(index) => Some(self.three.picture(*index)),
                 // a patch's group 1 is its camera, at any size
                 Step::Patch(_, _, camera) => Some(self.feed_bind(crate::Feed::Camera, camera.as_deref())),

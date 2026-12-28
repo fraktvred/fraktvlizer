@@ -288,7 +288,7 @@ impl Engine {
                             },
                             // a later picture's text can have started the text cache over
                             Some(Step::Text(key)) => match self.texts.get(key) {
-                                Some((text, _)) => (&self.text_pipeline, Some(text), None),
+                                Some(text) => (&self.text_pipeline, Some(&text.bind), None),
                                 None => continue,
                             },
                             Some(Step::Effect(effect, Some(_), _)) if trace::is_trace(*effect) => match &phosphors[index] {
@@ -398,7 +398,7 @@ impl Engine {
                 let writes = slot.and_then(|slot| Some(self.timing.as_ref()?.writes(slot)));
                 let view = self.view_at(Place::PatchMedia(self.size, *layer));
                 let text = if let Step::Text(key) = &**source { self.texts.get(key) } else { None };
-                let Some((text, _)) = text else {
+                let Some(TextTexture { bind: text, .. }) = text else {
                     // nothing a picture shows: cleared, since the layer still holds another patch's
                     drop(begin_with(encoder, view, Some(wgpu::Color::TRANSPARENT), writes));
                     continue;

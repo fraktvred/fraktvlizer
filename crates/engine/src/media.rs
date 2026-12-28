@@ -2,8 +2,28 @@
 
 use super::*;
 
-/// Rasterized text: the lines shown, the font, the align and the tracking in 64ths.
-pub(crate) type TextKey = (String, Font, Align, u32);
+/// Rasterized text: what its texture depends on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TextKey {
+    /// The lines shown, joined.
+    pub(crate) lines: String,
+    pub(crate) font: Font,
+    /// The user's font file, once it is read, drawn instead of `font`.
+    pub(crate) file: Option<String>,
+    pub(crate) align: Align,
+    /// In 64ths.
+    pub(crate) tracking: u32,
+    /// Whether it holds the letters' depth for an outline, which takes a while to work out.
+    pub(crate) outlined: bool,
+}
+
+/// A text's texture, bound for a pass.
+pub(crate) struct TextTexture {
+    pub(crate) bind: wgpu::BindGroup,
+    pub(crate) size: (u32, u32),
+    /// The depth its green's 1 stands for, in its pixels (`text::Raster`).
+    pub(crate) deepest: f32,
+}
 
 /// A video playing: on which layer, whether it is the clip going out of a transition, its path, and for a patch's
 /// Video node its node's id. Each has its own player, since each clip (and node) has its own place in the file; a
@@ -35,10 +55,16 @@ pub(crate) struct Video {
 }
 
 impl Engine {
-    /// The lines of a text clip rasterized into a texture, bound for a pass, with its size.
-    pub(crate) fn text_texture(&self, lines: &[&str], text: &Text, tracking: f32) -> Bound {
-        let (pixels, size) = text::raster(lines, text.font, text.align, tracking);
-        rgba_texture(&self.device, &self.queue, &self.blit_bind_layout, &self.sampler, &pixels, size)
+    /// The lines of a text rasterized into a texture, in `own`, the font of `key`'s file, or in its bundled one.
+    pub(crate) fn text_texture(&self, key: &TextKey, own: Option<&ab_glyph::FontArc>) -> TextTexture {
+        let lines: Vec<&str> = key.lines.split('\n').collect();
+        let tracking = key.tracking as f32 / 64.0;
+        let raster = match own {
+            Some(font) => text::raster(&lines, font, key.align, tracking, key.outlined),
+            None => text::raster(&lines, &key.font.face(), key.align, tracking, key.outlined),
+        };
+        let (bind, size) = rgba_texture(&self.device, &self.queue, &self.blit_bind_layout, &self.sampler, &raster.pixels, raster.size);
+        TextTexture { bind, size, deepest: raster.deepest }
     }
 
     /// The pictures an image clip's path shows, listed again at most every two seconds so photos

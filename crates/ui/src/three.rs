@@ -173,7 +173,7 @@ fn kind(object: &Object) -> String {
 }
 
 /// A font as the picker names it: a bundled one by its name, a file by its file name.
-fn font_name(font: &str) -> String {
+pub(crate) fn font_name(font: &str) -> String {
     if engine::FONTS.contains(&font) {
         font.into()
     } else {
@@ -258,7 +258,7 @@ impl App {
         // a file back where it was is read again: what was cached of it said it could not be read
         let back: Vec<String> = self.three.disk.gone.difference(&gone).cloned().collect();
         self.three.models.retain(|path, _| !back.contains(path));
-        self.three.disk = Disk { at: Some(std::time::Instant::now()), gone, fonts: self.show_fonts() };
+        self.three.disk = Disk { at: Some(std::time::Instant::now()), gone, fonts: crate::media::show_fonts(&self.path) };
     }
 
     /// The 3D workspace.

@@ -7,14 +7,36 @@ use crate::Signals;
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _, VariableFont as _};
 use serde::{Deserialize, Serialize};
 
+mod depth;
+mod font_file;
+pub use font_file::font_file_failed;
+pub(crate) use font_file::{FontFile, font_file};
+
 /// A text clip's parameters, in `Clip::params` order, with their defaults: size (a line is this
-/// share of the composition's height, halved), tracking (extra space between letters), and where
-/// its anchor sits across and down.
-pub const TEXT_PARAMS: [(&str, f32); 4] = [("Size", 0.35), ("Tracking", 0.1), ("X", 0.5), ("Y", 0.5)];
+/// share of the composition's height, halved), tracking (extra space between letters), where
+/// its anchor sits across and down, outline (0 filled letters, 1 a thin line round them) and line
+/// spacing (`line_pitch`). Shows store them by position: new ones go at the end, and in the same
+/// place in the Text node's `uniform` lines (`patch::OPERATORS`).
+pub const TEXT_PARAMS: [(&str, f32); 6] =
+    [("Size", 0.35), ("Tracking", 0.1), ("X", 0.5), ("Y", 0.5), ("Outline", 0.0), ("Line spacing", 0.5)];
 
 /// Lines are rasterized this many pixels high and scaled on the GPU.
 const LINE_PIXELS: f32 = 128.0;
 
+/// The largest side of a text's texture, which every GPU takes.
+const MOST_PIXELS: u32 = 8192;
+
+/// The lines drawn at once: what fits `MOST_PIXELS`.
+pub(crate) const MOST_LINES: usize = 60;
+
+/// How far apart lines sit at a Line spacing of `value`, in the font's own line heights: half to one and
+/// a half, the font's own in the middle. Never near 0: the shader reads every line that overlaps a pixel.
+pub(crate) fn line_pitch(value: f32) -> f32 {
+    0.5 + value.clamp(0.0, 1.0)
+}
+
+// `//` on its variants, never `///`: a documented variant is an object of its own in the Agent's schema, which
+// has no room for them
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Font {
     Inter,
@@ -23,11 +45,11 @@ pub enum Font {
     GeistMono,
     Anton,
     ArchivoBlack,
-    /// Drawn at Black, the heaviest weight of its variable file, as 3D text draws it.
+    // drawn at Black, the heaviest weight of its variable file, as 3D text draws it
     PlayfairDisplay,
     UnifrakturCook,
     BebasNeue,
-    /// Drawn at Black (900), as Unbounded; Syne at ExtraBold (800), its heaviest.
+    // drawn at Black (900), as Unbounded; Syne at ExtraBold (800), its heaviest
     Orbitron,
     Unbounded,
     Monoton,
@@ -115,6 +137,15 @@ impl Font {
             _ => None,
         }
     }
+
+    /// The font ready to draw, a variable one at its weight.
+    pub(crate) fn face(self) -> FontRef<'static> {
+        let mut face = FontRef::try_from_slice(self.bytes()).expect("a bundled font is valid");
+        if let Some(weight) = self.weight() {
+            assert!(face.set_variation(b"wght", weight), "a bundled variable font has a weight axis");
+        }
+        face
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -149,32 +180,36 @@ impl Motion {
     }
 }
 
-/// Which lines show: all at once, or one at a time, the next on every beat or bar.
+/// What shows: all lines at once, or one line or one word at a time, the next on every beat or bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum Advance {
     #[default]
     All,
     Beat,
     Bar,
+    WordBeat,
+    WordBar,
 }
 
 impl Advance {
-    pub const ALL: [Advance; 3] = [Advance::All, Advance::Beat, Advance::Bar];
+    pub const ALL: [Advance; 5] = [Advance::All, Advance::Beat, Advance::Bar, Advance::WordBeat, Advance::WordBar];
 
     pub fn name(self) -> &'static str {
         match self {
             Advance::All => "All lines",
-            Advance::Beat => "Every beat",
-            Advance::Bar => "Every bar",
+            Advance::Beat => "Line a beat",
+            Advance::Bar => "Line a bar",
+            Advance::WordBeat => "Word a beat",
+            Advance::WordBar => "Word a bar",
         }
     }
 
-    /// Beats a line shows for; None shows every line.
+    /// Beats a line or word shows for; None shows every line.
     fn beats(self) -> Option<f32> {
         match self {
             Advance::All => None,
-            Advance::Beat => Some(1.0),
-            Advance::Bar => Some(crate::beats_per_bar()),
+            Advance::Beat | Advance::WordBeat => Some(1.0),
+            Advance::Bar | Advance::WordBar => Some(crate::beats_per_bar()),
         }
     }
 }
@@ -206,6 +241,10 @@ pub struct Text {
     /// One line per line; with Advance on, one shows at a time.
     pub lines: String,
     pub font: Font,
+    /// A font file of the user's, drawn instead of `font`; while it can't be read `font` stands in. It is
+    /// media: relink, Collect and the missing mark follow it (`clip_paths` in the UI).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_file: Option<String>,
     pub align: Align,
     pub colour: crate::Colour,
     pub motion: Motion,
@@ -222,6 +261,7 @@ impl Default for Text {
         Text {
             lines: "FRAKTVRED".into(),
             font: Font::RussoOne,
+            font_file: None,
             align: Align::Centre,
             colour: crate::Colour::from([0.973, 0.961, 0.949]),
             motion: Motion::Still,
@@ -245,11 +285,20 @@ impl Text {
         if !self.every.is_finite() {
             self.every = Text::default().every;
         }
+        self.font_file.take_if(|path| path.is_empty());
     }
 
-    /// The lines that show now, with their tokens (`TOKENS`) filled in.
+    /// Whether its font file is still being read, so it can't be drawn yet.
+    pub(crate) fn font_loading(&self) -> bool {
+        self.font_file.as_deref().is_some_and(|path| matches!(font_file(path), FontFile::Loading))
+    }
+
+    /// The lines that show now (or the one line or word), with their tokens (`TOKENS`) filled in.
     pub fn shown(&self, signals: &Signals) -> Vec<String> {
-        let lines: Vec<&str> = self.lines.lines().collect();
+        let lines: Vec<&str> = match self.advance {
+            Advance::WordBeat | Advance::WordBar => self.lines.split_whitespace().collect(),
+            _ => self.lines.lines().collect(),
+        };
         let lines = match self.advance.beats() {
             Some(beats) if !lines.is_empty() => {
                 vec![lines[((signals.beat / beats).floor() as i64).rem_euclid(lines.len() as i64) as usize]]
@@ -304,14 +353,18 @@ pub fn until_seconds(until: &str) -> Option<u32> {
     (h < 24 && m < 60).then_some(h * 3600 + m * 60)
 }
 
-/// `lines` drawn white on black, `LINE_PIXELS` a line, aligned, with `tracking` (0..1, a share of
-/// the line's height) between letters: the RGBA rows and their size. An empty text is 1 × 1.
-pub fn raster(lines: &[&str], font: Font, align: Align, tracking: f32) -> (Vec<u8>, (u32, u32)) {
-    let weight = font.weight();
-    let mut font = FontRef::try_from_slice(font.bytes()).expect("a bundled font is valid");
-    if let Some(weight) = weight {
-        assert!(font.set_variation(b"wght", weight), "a bundled variable font has a weight axis");
-    }
+/// Lines drawn by `raster`: RGBA rows (red how much of the pixel a letter covers, green how deep inside it the
+/// pixel is, 0..1 of `deepest`), their size, and the deepest pixel's distance to its letter's edge in pixels (0
+/// where no depth was asked for).
+pub(crate) struct Raster {
+    pub(crate) pixels: Vec<u8>,
+    pub(crate) size: (u32, u32),
+    pub(crate) deepest: f32,
+}
+
+/// `lines` drawn `LINE_PIXELS` a line, every line as high as the next, aligned, with `tracking` (0..1, a share of
+/// the line's height) between letters, and their depth if they will be `outlined`. An empty text is 1 × 1.
+pub(crate) fn raster(lines: &[&str], font: &impl ab_glyph::Font, align: Align, tracking: f32, outlined: bool) -> Raster {
     let scaled = font.as_scaled(PxScale::from(LINE_PIXELS));
     let extra = tracking.clamp(0.0, 1.0) * LINE_PIXELS * 0.5;
     let width_of = |line: &str| {
@@ -331,9 +384,9 @@ pub fn raster(lines: &[&str], font: Font, align: Align, tracking: f32) -> (Vec<u
     let width = lines.iter().map(|line| width_of(line)).fold(0.0f32, f32::max).ceil() as u32 + 4;
     let height = (line_height * lines.len() as f32).ceil() as u32;
     if lines.is_empty() || width <= 4 {
-        return (vec![0; 4], (1, 1));
+        return Raster { pixels: vec![0; 4], size: (1, 1), deepest: 0.0 };
     }
-    let (width, height) = (width.min(8192), height.min(8192));
+    let (width, height) = (width.min(MOST_PIXELS), height.min(MOST_PIXELS));
     let mut coverage = vec![0f32; (width * height) as usize];
     for (row, line) in lines.iter().enumerate() {
         let left = match align {
@@ -363,14 +416,13 @@ pub fn raster(lines: &[&str], font: Font, align: Align, tracking: f32) -> (Vec<u
             previous = Some(id);
         }
     }
-    let pixels = coverage
-        .iter()
-        .flat_map(|c| {
-            let v = (c * 255.0).round() as u8;
-            [v, v, v, 255]
-        })
+    let depths = if outlined { depth::depths(&coverage, width as usize) } else { Vec::new() };
+    let deepest = depths.iter().copied().fold(0.0, f32::max);
+    let byte = |v: f32| (v * 255.0).round() as u8;
+    let pixels = (coverage.iter().enumerate())
+        .flat_map(|(at, c)| [byte(*c), depths.get(at).map_or(0, |depth| byte(depth / deepest.max(1e-3))), 0, 255])
         .collect();
-    (pixels, (width, height))
+    Raster { pixels, size: (width, height), deepest }
 }
 
 #[cfg(test)]
@@ -390,20 +442,35 @@ mod tests {
         let flashing = Text { flash: Flash::Beat, ..text.clone() };
         assert_eq!((flashing.brightness(3.0), flashing.brightness(3.75)), (1.0, 0.25));
         assert_eq!(text.scrolled(6.0), 0.5);
-        let (pixels, (width, height)) = raster(&["I"], Font::RussoOne, Align::Centre, 0.0);
+        let draw = |lines: &[&str], tracking| raster(lines, &Font::RussoOne.face(), Align::Centre, tracking, false);
+        let Raster { pixels, size: (width, height), .. } = draw(&["I"], 0.0);
         assert_eq!(pixels.len(), (width * height * 4) as usize);
         assert!(pixels.chunks(4).any(|p| p[0] == 255), "the letter is drawn");
-        let (wide, _) = raster(&["II"], Font::RussoOne, Align::Centre, 1.0).1;
-        let (narrow, _) = raster(&["II"], Font::RussoOne, Align::Centre, 0.0).1;
-        assert!(wide > narrow, "tracking spaces the letters");
-        assert_eq!(raster(&[], Font::Inter, Align::Left, 0.0).1, (1, 1));
+        assert!(draw(&["II"], 1.0).size.0 > draw(&["II"], 0.0).size.0, "tracking spaces the letters");
+        assert_eq!(draw(&[], 0.0).size, (1, 1));
+        let most = draw(&["I"; MOST_LINES], 0.0).size.1;
+        assert!(most < MOST_PIXELS && most.is_multiple_of(MOST_LINES as u32), "every line has its row, none cut: {most}");
+    }
+
+    #[test]
+    fn words_advance_across_lines_and_none_show_nothing() {
+        let at = |beat| Signals { beat, bpm: 174.0, ..Signals::default() };
+        let text = Text { lines: "MAKE  SOME\n\nNOISE {bpm}".into(), advance: Advance::WordBeat, ..Text::default() };
+        let words = [0.0, 1.0, 2.0, 3.0, 4.0].map(|beat| text.shown(&at(beat)).join("|"));
+        assert_eq!(words, ["MAKE", "SOME", "NOISE", "174", "MAKE"]);
+        let by_bar = Text { advance: Advance::WordBar, ..text.clone() };
+        assert_eq!((by_bar.shown(&at(3.9)), by_bar.shown(&at(4.0))), (vec!["MAKE".to_string()], vec!["SOME".to_string()]));
+        assert!(Text { lines: " \n ".into(), ..text }.shown(&at(1.0)).is_empty());
     }
 
     /// Every bundled font draws (a variable one's weight is set, or `raster` panics), and they are
     /// the fonts 3D text offers, in the same order.
     #[test]
     fn every_font_draws_and_3d_text_has_the_same() {
-        let lit = |font: Font| raster(&["Fraktvred"], font, Align::Centre, 0.0).0.chunks(4).filter(|p| p[0] > 127).count();
+        let lit = |font: Font| {
+            let drawn = raster(&["Fraktvred"], &font.face(), Align::Centre, 0.0, false);
+            drawn.pixels.chunks(4).filter(|p| p[0] > 127).count()
+        };
         for font in Font::ALL {
             assert!(lit(font) > 1000, "{} draws", font.name());
         }

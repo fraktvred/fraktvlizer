@@ -745,25 +745,6 @@ impl App {
         }
     }
 
-    /// Font files (`.ttf`, `.otf`) in the show's folder and in its media folder, where Collect puts
-    /// them (`media::media_dir`), as (name, path). None for a show never saved: it has no folder.
-    pub(super) fn show_fonts(&self) -> Vec<(String, String)> {
-        let Some(folder) = self.path.parent().filter(|folder| !folder.as_os_str().is_empty()) else { return Vec::new() };
-        let folders = [folder.to_path_buf(), crate::media::media_dir(&self.path)];
-        let mut found: Vec<(String, String)> = folders
-            .iter()
-            .filter_map(|folder| std::fs::read_dir(folder).ok())
-            .flat_map(|entries| entries.flatten())
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "ttf" | "otf")))
-            .map(|path| {
-                (path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()), path.to_string_lossy().into_owned())
-            })
-            .collect();
-        found.sort();
-        found
-    }
-
     /// The drawer under the view (board B): the Presets strip with a tab per kind, then a row of
     /// tiles, each the picked object with that preset. Drag a tile onto the tree, or double-click
     /// it to add it below the picked row.
@@ -937,7 +918,7 @@ impl App {
     }
 }
 
-/// The Font picker's choices: the bundled fonts, then `found` (`App::show_fonts`), then the font in
+/// The Font picker's choices: the bundled fonts, then `found` (`media::show_fonts`), then the font in
 /// use if it is neither (a file elsewhere), so the picker always shows the current one ticked.
 fn font_choices(found: &[(String, String)], current: &str) -> Vec<(String, String)> {
     let bundled = engine::FONTS.iter().map(|name| (name.to_string(), name.to_string()));

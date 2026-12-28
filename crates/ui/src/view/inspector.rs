@@ -510,7 +510,7 @@ impl App {
             shown.and_then(|column| Some((column, layer.clips.get_mut(column)?.as_mut()?))).filter(|(_, clip)| clip.text.is_some())
         {
             section_named(ui, "Text clip", &clip.title());
-            let colour = crate::text_clip::text_block(ui, clip, &signals, width, &mut |response, param| {
+            let colour = crate::text_clip::text_block(ui, clip, &signals, width, &self.path, &mut |response, param| {
                 mappable(response, Target::ClipParam { layer: selected, column, param }, spots, mapped)
             });
             if let Some(channel) = colour {

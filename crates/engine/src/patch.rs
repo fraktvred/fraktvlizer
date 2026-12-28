@@ -354,11 +354,14 @@ fn node(uv: vec2f) -> vec3f {
         TEXT_NODE,
         "Its words on black with a Text clip's settings (`text`: words, font, align, colour, motion, advance, flash), white \
          to start with; X and Y place them, Size is a line's height (0.5 is a quarter of the frame), Tracking spaces the \
-         letters. Wire it into other nodes to colour, warp or mask it.",
+         letters, Outline hollows them to a line, Spacing sets the lines apart (0.5 is the font's own). Wire it into other \
+         nodes to colour, warp or mask it.",
         "uniform size: f32 = 0.35;
 uniform tracking: f32 = 0.1;
 uniform x: f32 = 0.5;
 uniform y: f32 = 0.5;
+uniform outline: f32 = 0.0;
+uniform spacing: f32 = 0.5;
 fn node(uv: vec2f) -> vec3f { return patch_media_at(uv, MEDIA_LAYER); }",
     ),
     // `camera` is in every patch's shader (`CAMERA` in lib.rs); its parameters are `CAMERA_PARAMS`
@@ -569,9 +572,13 @@ impl Node {
     }
 
     /// `Clip::mend`'s part for a Text node: words in `code`, where files from before 2026-12-28 have them, move
-    /// into `text`, white in Russo One as they were drawn.
+    /// into `text`, white in Russo One as they were drawn, and values that came since get their ports.
     pub(crate) fn mend_text(&mut self) {
         if self.kind == TEXT_NODE {
+            // `sync` reads the node's code, too slow for every frame's mend
+            if self.ports.len() < crate::TEXT_PARAMS.len() {
+                self.sync();
+            }
             let words = std::mem::take(&mut self.code);
             self.text.get_or_insert_with(|| crate::Text::white(words)).mend();
         }

@@ -177,7 +177,12 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("more-until", "Until", "Sets the local time {left} counts down to, as HH:MM. Once passed it shows 0:00.", &[]),
-    ("more-font", "Font", "Picks one of the bundled fonts, each name shown in its font: the same ones 3D text offers.", &[]),
+    (
+        "more-font",
+        "Font",
+        "Picks a bundled font or a font file of yours. *Collect into show folder* in Media brings the file along with the show.",
+        &[],
+    ),
     ("more-align", "Align", "Lines the rows up with each other, and sets which edge of the text sits on *X*.", &[]),
     ("more-text-swatch", "Colour", "Colours the text with this swatch.", &[]),
     ("more-text-colour", "Pick colour", "Picks any colour for the text; a modulator or a control can move it.", &[]),
@@ -186,8 +191,8 @@ pub const TEXTS: &[Text] = &[
     (
         "more-advance",
         "Advance",
-        "Sets which lines show.\n- *All lines* every line at once\n- *Every beat* the next line each beat\n\
-         - *Every bar* the next line each bar",
+        "Sets what shows.\n- *All lines* every line at once\n- *Line a beat*, *Line a bar* one line at a time\n\
+         - *Word a beat*, *Word a bar* one word at a time",
         &[],
     ),
     ("more-flash", "Flash", "Flashes the text bright on each beat or bar, fading until the next. *Off* keeps it steady.", &[]),

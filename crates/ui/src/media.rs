@@ -56,18 +56,48 @@ pub fn media(show: &Show, show_path: &Path) -> Vec<Media> {
     all
 }
 
-/// Every media path a clip names: the file or folder it plays, and the pictures of its patch's Texture nodes
-/// (`Node::path`). The one walk over a clip that the media list (so Collect), relink, Remove from show and the
-/// missing marks go through, so a path a patch names is never left behind when a show moves.
+/// Font files (`.ttf`, `.otf`) in the show's folder and in its media folder, where Collect puts
+/// them, as (name, path). None for a show never saved: it has no folder.
+pub fn show_fonts(show_path: &Path) -> Vec<(String, String)> {
+    let Some(folder) = show_path.parent().filter(|folder| !folder.as_os_str().is_empty()) else { return Vec::new() };
+    let folders = [folder.to_path_buf(), media_dir(show_path)];
+    let mut found: Vec<(String, String)> = folders
+        .iter()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flat_map(|entries| entries.flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| FONT_EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str())))
+        .map(|path| (path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()), path.to_string_lossy().into_owned()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The font files a text draws in.
+pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
+
+/// Every media path a clip names: the file or folder it plays, the pictures of its patch's Texture nodes
+/// (`Node::path`), and the font files of its text and its patch's Text nodes. The one walk over a clip that the
+/// media list (so Collect), relink, Remove from show and the missing marks go through, so a path a patch names is
+/// never left behind when a show moves.
 pub fn clip_paths(clip: &engine::Clip) -> impl Iterator<Item = &str> {
-    let nodes = clip.patch.iter().flat_map(|patch| &patch.nodes).filter_map(|node| node.path.as_deref());
-    clip.video.as_deref().into_iter().chain(nodes)
+    let nodes = clip.patch.iter().flat_map(|patch| &patch.nodes);
+    let nodes = nodes.flat_map(|node| node.path.as_deref().into_iter().chain(font_file(&node.text)));
+    clip.video.as_deref().into_iter().chain(font_file(&clip.text)).chain(nodes)
+}
+
+fn font_file(text: &Option<engine::Text>) -> Option<&str> {
+    text.as_ref()?.font_file.as_deref()
 }
 
 /// `clip_paths`, to change.
 pub fn clip_paths_mut(clip: &mut engine::Clip) -> impl Iterator<Item = &mut String> {
-    let nodes = clip.patch.iter_mut().flat_map(|patch| &mut patch.nodes).filter_map(|node| node.path.as_mut());
-    clip.video.as_mut().into_iter().chain(nodes)
+    fn font_file(text: &mut Option<engine::Text>) -> Option<&mut String> {
+        text.as_mut()?.font_file.as_mut()
+    }
+    let nodes = clip.patch.iter_mut().flat_map(|patch| &mut patch.nodes);
+    let nodes = nodes.flat_map(|node| node.path.as_mut().into_iter().chain(font_file(&mut node.text)));
+    clip.video.as_mut().into_iter().chain(font_file(&mut clip.text)).chain(nodes)
 }
 
 /// Every media file a clip plays (`clip_paths`), with the clips playing it: those of the deck shown (in the
@@ -138,10 +168,19 @@ pub fn remove_users(show: &mut Show, path: &str) -> usize {
         show.decks.iter_mut().enumerate().filter(|(index, _)| *index != shown).flat_map(|(_, deck)| deck.clips.iter_mut().flatten());
     let in_layers =
         show.layers.iter_mut().flat_map(|layer| layer.clips.iter_mut().flatten().chain(layer.held.as_mut().map(|held| &mut held.clip)));
-    for patch in in_layers.chain(others.flatten()).filter_map(|clip| clip.patch.as_mut()) {
-        for node in patch.nodes.iter_mut().filter(|node| node.path.as_deref() == Some(path)) {
-            node.path = None;
-            emptied += 1;
+    for clip in in_layers.chain(others.flatten()) {
+        let nodes = clip.patch.iter_mut().flat_map(|patch| &mut patch.nodes);
+        let mut texts: Vec<&mut engine::Text> = clip.text.iter_mut().collect();
+        for node in nodes {
+            if node.path.as_deref() == Some(path) {
+                node.path = None;
+                emptied += 1;
+            }
+            texts.extend(node.text.as_mut());
+        }
+        // as a 3D text: the words stay, in a bundled font
+        for text in texts {
+            text.font_file.take_if(|file| file == path);
         }
     }
     let plays = |clip: &Option<engine::Clip>| clip.as_ref().is_some_and(|clip| clip.video.as_deref() == Some(path));
@@ -646,6 +685,27 @@ mod tests {
         assert_eq!(show.objects[0].path(), Some("/here/Mine.ttf"));
         assert_eq!(remove_users(&mut show, "/here/Mine.ttf"), 0);
         assert!(matches!(&show.objects[0].body, engine::Body::Text { font, .. } if font == "Russo One"));
+    }
+
+    /// The font file of a Text clip and of a patch's Text node is media too: listed, relinked, written relative to the
+    /// show, and removing it leaves the words in a bundled font.
+    #[test]
+    fn a_text_clip_s_and_node_s_font_file_is_media() {
+        let mut patch = engine::Patch::starter();
+        patch.add(engine::TEXT_NODE, [0.0; 2]);
+        patch.nodes[2].text.as_mut().unwrap().font_file = Some("/show/media/Mine.ttf".into());
+        let text = engine::Text { font_file: Some("/show/media/Mine.ttf".into()), ..Default::default() };
+        let clips = vec![
+            Some(engine::Clip { text: Some(text), ..engine::Clip::text() }),
+            Some(engine::Clip { patch: Some(patch), ..engine::Clip::new("Patch") }),
+        ];
+        let mut show = Show { layers: vec![engine::Layer { clips, ..engine::Layer::new("A", 1) }], ..Show::new() };
+        assert_eq!(used(&show)["/show/media/Mine.ttf"], ["A › column 1", "A › column 2"]);
+        let written = with_paths_relative_to(&show, Path::new("/show"));
+        assert_eq!(used(&written).into_keys().collect::<Vec<_>>(), ["media/Mine.ttf"]);
+        assert_eq!(relink(&mut show, "/show/media/Mine.ttf", "/here/Mine.ttf"), 2);
+        assert_eq!(remove_users(&mut show, "/here/Mine.ttf"), 0);
+        assert!(used(&show).is_empty() && show.layers[0].clips.iter().all(Option::is_some), "the clips stay");
     }
 
     /// A patch's Texture node's picture is media (P3): listed with its clip, missing marked, relinked, and Remove

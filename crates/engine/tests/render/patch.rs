@@ -334,6 +334,7 @@ fn a_text_node_draws_as_a_text_clip() {
     let mut clip = Clip { text: Some(text.clone()), ..Clip::text() };
     clip.params[0].value = 0.8;
     clip.params[2].value = 0.2;
+    (clip.params[4].value, clip.params[5].value) = (0.6, 0.2);
     let of_clip = draw(clip.clone());
     let mut patch = text_patch(text, &[]);
     assert_eq!(
@@ -341,6 +342,7 @@ fn a_text_node_draws_as_a_text_clip() {
         engine::TEXT_PARAMS.map(|(_, value)| value)
     );
     patch.nodes[1].ports[2].param.value = 0.2;
+    (patch.nodes[1].ports[4].param.value, patch.nodes[1].ports[5].param.value) = (0.6, 0.2);
     // Size half way from A's 0.6 to B's 1
     for (b, size) in [(false, 0.6), (true, 1.0)] {
         patch.nodes[1].ports[0].param.value = size;
@@ -351,6 +353,98 @@ fn a_text_node_draws_as_a_text_clip() {
     assert!(of_clip.chunks(4).filter(|p| p[0] > 50).count() > 200, "the clip's words show");
     let most = of_clip.iter().zip(&of_node).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
     assert!(most <= 1, "{most} off the clip's picture");
+}
+
+/// Outline hollows the letters from the inside out, down to a line that is still bright, and Line spacing moves the
+/// lines apart without touching their letters, nor cutting them where they overlap.
+/// `FRAKTVLIZER_SHOT=<file.png>` saves Outline 0, 0.5, 0.8 and 1, then Line spacing 0 and 1, below each other.
+#[test]
+fn an_outline_hollows_the_letters_and_line_spacing_moves_the_lines() {
+    let (device, queue) = gpu();
+    let mut e = Engine::new(device, queue, 640, 360);
+    let mut draw = |outline: f32, spacing: f32| {
+        let text = engine::Text { lines: "BASS\nWURST".into(), colour: [1.0; 3].into(), ..Default::default() };
+        let mut clip = Clip { text: Some(text), ..Clip::text() };
+        for (param, value) in clip.params.iter_mut().zip([0.8, 0.1, 0.5, 0.5, outline, spacing]) {
+            param.value = value;
+        }
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Text", 1) };
+        e.render(&Show { width: 640, height: 360, ..show(vec![layer]) }, 0.0, &Signals::default());
+        e.read_preview()
+    };
+    let pictures = [(0.0, 0.5), (0.5, 0.5), (0.8, 0.5), (1.0, 0.5), (0.0, 0.0), (0.0, 1.0)].map(|(o, s)| draw(o, s));
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        let size = (PREVIEW_SIZE.0, PREVIEW_SIZE.1 * pictures.len() as u32);
+        engine::save_picture(std::path::Path::new(&path), size, &pictures.concat()).unwrap();
+    }
+    let light = |picture: &[u8]| picture.chunks(4).map(|p| u64::from(p[0])).sum::<u64>();
+    let [filled, half, thinner, thin, tight, wide] = &pictures;
+    assert!(light(filled) > light(half) && light(half) > light(thinner) && light(thinner) > light(thin), "hollower and hollower");
+    assert!(light(thin) > light(filled) / 20 && thin.chunks(4).any(|p| p[0] > 150), "a line is left");
+    // nowhere solid: no block of 5 × 5 pixels stays whole (a stroke of these letters is about 9 wide)
+    let across = PREVIEW_SIZE.0 as usize;
+    let whole = |at: usize| (0..25).all(|i| thin.get((at + i / 5 * across + i % 5) * 4).is_some_and(|v| *v > 200));
+    assert_eq!((0..across * PREVIEW_SIZE.1 as usize).filter(|at| whole(*at)).count(), 0, "hollow all over");
+    // never light where the filled letter has none
+    assert!(thin.iter().zip(filled).step_by(4).all(|(thin, filled)| *thin <= filled.saturating_add(1)));
+    let row_lit = |picture: &[u8]| picture.chunks(PREVIEW_SIZE.0 as usize * 4).filter(|row| light(row) > 2000).count();
+    assert!(light(tight).abs_diff(light(filled)) < light(filled) / 10 && light(wide).abs_diff(light(filled)) < light(filled) / 50);
+    let rows = |picture: &[u8]| {
+        let lit: Vec<bool> = picture.chunks(PREVIEW_SIZE.0 as usize * 4).map(|row| light(row) > 2000).collect();
+        lit.iter().rposition(|lit| *lit).unwrap() - lit.iter().position(|lit| *lit).unwrap()
+    };
+    assert!(rows(tight) < rows(filled) && rows(filled) < rows(wide), "{} {} {}", rows(tight), rows(filled), rows(wide));
+    assert!(row_lit(wide) >= row_lit(filled) - 2, "both lines whole");
+}
+
+/// A text in the user's own font file draws as the bundled font of the same bytes, on the output once the file is
+/// read, and in a picture only then; a file that is gone draws in the bundled font.
+#[test]
+fn a_text_draws_in_a_font_file() {
+    let dir = std::env::temp_dir().join(format!("fraktvlizer-own-font-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mine.ttf");
+    std::fs::write(&file, engine::Font::Anton.bytes()).unwrap();
+    let (device, queue) = gpu();
+    let mut e = Engine::new(device.clone(), queue.clone(), 128, 72);
+    let text = |font, file: Option<&std::path::Path>| engine::Text {
+        font,
+        font_file: file.map(|path| path.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    // draws until the file is read (or known to be gone) and the picture is there
+    let mut draw = |text: engine::Text| {
+        let layer = Layer { clips: vec![Some(Clip { text: Some(text), ..Clip::text() })], playing: Some(0), ..Layer::new("Text", 1) };
+        let show = show(vec![layer]);
+        for _ in 0..2000 {
+            e.render(&show, 0.0, &Signals::default());
+            let picture = e.read_preview();
+            if picture.chunks(4).any(|p| p[0] > 100) {
+                return picture;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the text never showed");
+    };
+    let (anton, russo) = (draw(text(engine::Font::Anton, None)), draw(text(engine::Font::RussoOne, None)));
+    assert!(anton != russo);
+    assert!(draw(text(engine::Font::RussoOne, Some(&file))) == anton, "the file's letters");
+    assert!(draw(text(engine::Font::RussoOne, Some(&dir.join("gone.ttf")))) == russo, "no file: the bundled font");
+    // a file no one asked for yet: the patch's picture waits for it, and is whole when it comes
+    let later = dir.join("later.ttf");
+    std::fs::write(&later, engine::Font::Anton.bytes()).unwrap();
+    let clip = Clip { patch: Some(text_patch(text(engine::Font::RussoOne, Some(&later)), &[])), ..Clip::new("Patch") };
+    let atlas = engine::preview_texture(&device, (64, 36));
+    let view = atlas.create_view(&Default::default());
+    let mut waited = 0;
+    while e.render_pictures(&[(&clip, (0, 0), 0)], 0.0, &Signals::default(), &view, 1, (64, 36)) != [true] {
+        waited += 1;
+        assert!(waited < 2000, "the picture never came");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(waited > 0, "not drawn without its words");
+    assert!(texture_pixels(&device, &queue, &atlas).chunks(4).any(|p| p[0] > 100), "the words are in it");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A thumbnail or node picture of a patch shows its words, each patch of the batch its own though they share the
@@ -397,11 +491,13 @@ fn a_text_node_of_an_older_show_writes_its_words() {
     let mut draw = |words: &str| {
         let mut patch = text_patch(engine::Text::default(), &["Tint"]);
         (patch.nodes[1].text, patch.nodes[1].code) = (None, words.into());
+        patch.nodes[1].ports.truncate(4); // before Outline and Spacing
         patch.nodes[2].ports[2].param.value = 0.0;
         let mut show = Show { width: 640, height: 360, master: Master::default(), layers: vec![patched(&patch)], ..Show::new() };
         show.mend();
         let node = &show.layers[0].clips[0].as_ref().unwrap().patch.as_ref().unwrap().nodes[1];
         assert_eq!((node.code.as_str(), node.text.as_ref().unwrap().lines.as_str()), ("", words));
+        assert_eq!(node.ports[4..].iter().map(|port| port.param.value).collect::<Vec<_>>(), [0.0, 0.5], "values that came since");
         check_patch(&patch).expect("a Text node compiles");
         e.render(&show, 0.0, &Signals::default());
         e.read_preview()

@@ -814,11 +814,17 @@ pub(crate) const INFRARED_FRAGMENT: &str = "
 /// A text clip: its rasterized lines placed on the composition. `u.p` is size, x, y and how far
 /// a scroll has gone; `u.mode` the `Motion`; `u.opacity` the flash; `u.q[0]` the colour and the
 /// align (0 left, 1 centre, 2 right: which side of the box sits on x); `u.q[1]` the texture's
-/// width over height and its number of lines.
+/// width over height, its number of lines, Outline and how many of its pixels a depth of 1 is (its
+/// green, `text::Raster`); `u.q[2].x` how far apart the lines sit (`text::line_pitch`, at least a
+/// half, so at most three of them overlap a pixel). An outline is the letter less what lies deeper in
+/// it than the line is wide: from all of it down to 2 pixels of the texture's 128 a line (a guess).
 pub(crate) const TEXT_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f {
-    let h = u.p.x * 0.5 * u.q[1].y;
-    let w = h * u.q[1].x / u.aspect;
+    let line = max(u.p.x * 0.5, 1e-5);
+    let lines = u.q[1].y;
+    let pitch = u.q[2].x;
+    let h = line * ((lines - 1.0) * pitch + 1.0);
+    let w = line * lines * u.q[1].x / u.aspect;
     var left = u.p.y - w * u.q[0].w * 0.5;
     var top = u.p.z - h * 0.5;
     let s = u.p.w;
@@ -827,10 +833,19 @@ pub(crate) const TEXT_FRAGMENT: &str = "
     if motion == 2u { left = s * (1.0 + w) - w; }
     if motion == 3u { top = 1.0 - s * (1.0 + h); }
     if motion == 4u { top = s * (1.0 + h) - h; }
-    let t = (v.uv - vec2f(left, top)) / max(vec2f(w, h), vec2f(1e-5));
-    let inside = select(0.0, 1.0, all(t >= vec2f(0.0)) && all(t <= vec2f(1.0)));
-    let c = textureSample(tex, smp, clamp(t, vec2f(0.0), vec2f(1.0))).r;
-    return vec4f(u.q[0].rgb * c * inside * u.opacity, 1.0);
+    let x = (v.uv.x - left) / max(w, 1e-5);
+    let y = (v.uv.y - top) / line;
+    let wide = mix(u.q[1].w + 1.0, 2.0, u.q[1].z);
+    var c = 0.0;
+    if x >= 0.0 && x <= 1.0 {
+        let last = min(floor(y / pitch), lines - 1.0);
+        for (var at = max(ceil((y - 1.0) / pitch), 0.0); at <= last; at += 1.0) {
+            let letter = textureSampleLevel(tex, smp, vec2f(x, (at + y - at * pitch) / lines), 0.0);
+            let hollow = select(0.0, clamp(letter.g * u.q[1].w - wide + 0.5, 0.0, 1.0), u.q[1].z > 0.0);
+            c = max(c, letter.r * (1.0 - hollow));
+        }
+    }
+    return vec4f(u.q[0].rgb * c * u.opacity, 1.0);
 }";
 
 /// An image clip: its picture fitted into the composition (whole, black bars around), then scaled,

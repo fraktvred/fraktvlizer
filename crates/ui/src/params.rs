@@ -191,22 +191,9 @@ pub fn about_preset_value(def: &engine::PresetDef, index: usize) -> &'static str
     }
 }
 
-/// One parameter, `width` wide; `id` keeps the rows of different parameters apart. Returns the
-/// value box's response, for a context menu.
-pub fn param(
-    ui: &mut Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    name: &str,
-    param: &mut Param,
-    default: f32,
-    signals: &Signals,
-    width: f32,
-) -> Response {
-    param_with(ui, id, name, param, (default, Reading::Plain, ""), signals, width, 0.0, |_| {})
-}
-
-/// `param` that reads as `reading` (steps or a range) and says `about` in the Info View: what it
-/// does, from its owner's `look` text.
+/// One parameter, `width` wide, that reads as `reading` (steps or a range) and says `about` in the Info
+/// View: what it does, from its owner's texts. `id` keeps the rows of different parameters apart. Returns
+/// the value box's response, for a context menu.
 #[allow(clippy::too_many_arguments)]
 pub fn param_read(
     ui: &mut Ui,
