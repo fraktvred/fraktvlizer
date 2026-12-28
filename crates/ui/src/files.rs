@@ -151,10 +151,9 @@ pub struct Settings {
     /// unfolded for everyone at first).
     pub program_large: bool,
     pub program_height: Option<f32>,
-    /// While `program_large`: the picked clip's patch is there instead of Program, and how tall, as
-    /// `program_height` (`patch/pane.rs`; user, 2026-12-28).
+    /// While `program_large`: the picked clip's patch is there instead of Program, as tall (`patch/pane.rs`;
+    /// user, 2026-12-28).
     pub patch_under: bool,
-    pub patch_height: Option<f32>,
     pub dock_folded: bool,
     /// The first output window waits for its display (vsync); off for the least latency.
     pub sync_display: bool,
@@ -267,7 +266,6 @@ impl Default for Settings {
             program_large: true,
             program_height: None,
             patch_under: false,
-            patch_height: None,
             dock_folded: false,
             sync_display: true,
             crossovers: control::CROSSOVERS,
@@ -325,9 +323,8 @@ impl Settings {
             |x: f32, range: std::ops::RangeInclusive<f32>, or: f32| if x.is_finite() { x.clamp(*range.start(), *range.end()) } else { or };
         self.zoom = within(self.zoom, 0.5..=3.0, fallback.zoom);
         self.brightness = within(self.brightness, crate::settings::DIMMEST..=1.0, fallback.brightness);
-        for kept in [&mut self.program_height, &mut self.patch_height] {
-            *kept = kept.filter(|height| height.is_finite()).map(|height| within(height, crate::view::PROGRAM_HEIGHTS, height));
-        }
+        let heights = crate::view::PROGRAM_HEIGHTS;
+        self.program_height = self.program_height.filter(|height| height.is_finite()).map(|height| within(height, heights, height));
         // 0 is the output's own rate
         self.preview_rate = within(self.preview_rate, 0.0..=240.0, fallback.preview_rate);
         self.floating.iter_mut().filter_map(|kept| kept.home.as_mut()).for_each(crate::floating::Home::mend);

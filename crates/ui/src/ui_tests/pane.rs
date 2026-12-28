@@ -7,7 +7,7 @@ const PATCH: (usize, usize) = (0, 4);
 /// Perform with the patch picked and shown under the deck, the panels folded, every layer's names in view.
 fn pane() -> Harness<'static, crate::App> {
     let mut harness = whole_app(crate::Workspace::Perform);
-    harness.set_size(Vec2::new(1680.0, 975.0));
+    harness.set_size(Vec2::new(1680.0, 1200.0));
     let app = harness.state_mut();
     (app.prefs.patch_under, app.prefs.dock_folded, app.clip_picked, app.patch_at) = (true, true, Some(PATCH), PATCH);
     harness.run_steps(4);
@@ -152,7 +152,9 @@ fn the_tabs_swap_program_and_patch_and_expand_opens_the_tab() {
     let tab = tabs.filter(|at| (below..below + 24.0).contains(&at.y)).min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
     click(&mut harness, tab);
     harness.run_steps(3);
-    assert!(harness.state().prefs.patch_under && harness.query_by_label("Patch height").is_some());
+    assert!(harness.state().prefs.patch_under);
+    assert_eq!(harness.get_by_label("Patch height").rect().bottom(), below, "the strip stays where it was");
+    assert!(harness.state().patch_view.area.top() >= below + 24.0, "the canvas leaves the strip whole");
     harness.get_by_label("Open in the Patch tab").click();
     harness.run_steps(3);
     assert!(harness.state().workspace == crate::Workspace::Patch && harness.state().patch_at == PATCH);

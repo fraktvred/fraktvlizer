@@ -25,10 +25,6 @@ const LEAST_PROGRAM: f32 = 120.0;
 const START: f32 = 304.0;
 const LEAST_START: f32 = 200.0;
 const START_LAYERS: f32 = 2.5;
-/// What the patch needs besides its canvas: the seam and its bar.
-const PATCH_CHROME: f32 = SEAM + 24.0;
-/// The layers left in view over the patch until its seam is dragged (the design canvas's boards).
-const PATCH_LAYERS: f32 = 4.0;
 /// What `Settings::program_height` may hold: below `LEAST_PROGRAM`, since it leaves out what folding adds.
 pub const PROGRAM_HEIGHTS: std::ops::RangeInclusive<f32> = LEAST_PROGRAM - FREED..=4000.0;
 
@@ -40,31 +36,11 @@ fn tallest(column: Vec2, panels: f32) -> f32 {
 /// The height the large picture starts at in a middle column `room` tall, with the MASTER lane or without. It
 /// goes by the window, never by the show or what is folded, so the picture doesn't jump in the middle of a set.
 fn start_height(room: f32, master: bool) -> f32 {
-    (room - PANELS - CHROME - deck_height(master, START_LAYERS)).clamp(LEAST_START, START)
-}
-
-/// The height the patch starts at: what `PATCH_LAYERS` leave it, since nodes need all the room there is.
-fn patch_start(room: f32, master: bool) -> f32 {
-    (room - PANELS - PATCH_CHROME - deck_height(master, PATCH_LAYERS)).max(LEAST_START)
-}
-
-/// How tall the deck is with `layers` in view.
-fn deck_height(master: bool, layers: f32) -> f32 {
-    // its margin, its add buttons and column buttons (`App::lanes`)
+    // the deck's margin, its add buttons and column buttons (`App::lanes`)
     let head = 8.0 + ROW + 4.0 + 20.0 + GAP + 4.0;
     let master = if master { super::master::OPEN + 8.0 } else { 0.0 };
-    head + master + layers * (LANE + GAP)
-}
-
-/// The patch's height where `kept` (`Settings::patch_height`, or `patch_start`) was asked for.
-fn patch_height(column: Vec2, kept: f32, folded: bool) -> f32 {
-    let (panels, freed) = if folded { (FOLDED, FREED) } else { (PANELS, 0.0) };
-    (kept + freed).min(tallest_patch(column, panels)).max(LEAST_PROGRAM)
-}
-
-/// The tallest patch: as `tallest`, without a picture's shape to keep.
-fn tallest_patch(column: Vec2, panels: f32) -> f32 {
-    column.y - panels - PATCH_CHROME - LEAST_DECK
+    let deck = head + master + START_LAYERS * (LANE + GAP);
+    (room - PANELS - CHROME - deck).clamp(LEAST_START, START)
 }
 
 /// The large picture's height where `kept` (`Settings::program_height`, or `start_height`) was asked for.
@@ -107,9 +83,30 @@ impl App {
         self.save_settings();
     }
 
-    /// The strip under the seam with its two tabs; returns the room right of them.
-    pub(crate) fn under_tabs(&mut self, ui: &mut Ui, header: Rect, show: &Show) -> Rect {
+    /// The strip under the seam: its two tabs, and at its right end the icon that puts away what is there and the
+    /// one that gives it a window or the whole tab. Returns the room between. One strip for both tabs, so nothing
+    /// jumps when they are switched (user, 2026-12-28).
+    pub(crate) fn under_bar(&mut self, ui: &mut Ui, header: Rect, show: &Show) -> Rect {
         strip_at(ui, header, "", "");
+        let ends = egui::UiBuilder::new().max_rect(header.shrink2(Vec2::new(10.0, 1.0)));
+        // a child: a widget put into `ui` itself moves on where the canvas under the strip starts
+        let mut buttons = ui.new_child(ends.layout(egui::Layout::right_to_left(egui::Align::Center)).id_salt("under buttons"));
+        buttons.spacing_mut().item_spacing.x = 4.0;
+        if self.prefs.patch_under {
+            let expand = Button::icon(Icon::Expand, "Open in the Patch tab").quiet().height(18.0).width(18.0);
+            if expand.show(&mut buttons).hint(ui, "patch-expand").clicked() {
+                self.workspace = Workspace::Patch;
+            }
+            let hide = Button::icon(Icon::Large, "Hide the patch").on(true).quiet().height(18.0).width(18.0);
+            if hide.show(&mut buttons).hint(ui, "patch-hide").clicked() {
+                self.prefs.program_large = false;
+                self.save_settings();
+            }
+        } else {
+            self.float_button(&mut buttons, View::Program);
+            self.large_button(&mut buttons, show);
+        }
+        let right = buttons.min_rect().left() - 12.0;
         // a ROW 1 px off the 24 px strip's edges, as every toolbar (`toolbar::Toolbar`)
         let room = header.shrink2(Vec2::new(4.0, 1.0));
         let layout = egui::Layout::left_to_right(egui::Align::Center);
@@ -123,7 +120,7 @@ impl App {
                 self.follow_picked_patch(show);
             }
         }
-        room.with_min_x(tabs.min_rect().right() + 8.0)
+        room.with_min_x(tabs.min_rect().right() + 8.0).with_max_x(right)
     }
 
     pub(crate) fn toggle_panels(&mut self) {
@@ -147,13 +144,9 @@ impl App {
         // turning Autopilot on takes its bar from the deck, not from the picture
         let room = full.height() + if self.autopilot_on() { crate::autopilot::BAR } else { 0.0 };
         let (master, folded) = (self.prefs.master_layer, self.prefs.dock_folded);
-        let program = if self.patch_is_under() {
-            let kept = self.prefs.patch_height.unwrap_or_else(|| patch_start(room, master));
-            Some(patch_height(full.size(), kept, folded) + PATCH_CHROME)
-        } else {
-            let kept = self.prefs.program_height.unwrap_or_else(|| start_height(room, master));
-            self.program_is_large().then(|| picture_height(full.size(), kept, folded) + CHROME)
-        };
+        let kept = self.prefs.program_height.unwrap_or_else(|| start_height(room, master));
+        // the patch is as tall as Program, or the tabs would move from under the pointer
+        let program = self.under_the_deck().then(|| picture_height(full.size(), kept, folded) + CHROME);
         // `wide` is the window's width, as the shell stacks by it: this column alone is under
         // `NARROW` in any window short of full screen, and the dock then left the bottom
         let deck = if wide { (full.height() - panels - program.unwrap_or(0.0)).max(LEAST_DECK) } else { lanes_height(show) + 60.0 };
@@ -173,22 +166,15 @@ impl App {
         self.under_seam(ui, Rect::from_min_size(rect.min, Vec2::new(rect.width(), SEAM)), column, height);
 
         let header = Rect::from_min_size(rect.min + Vec2::new(0.0, SEAM), Vec2::new(rect.width(), 24.0));
-        let room = self.under_tabs(ui, header, show);
-        let room = room.with_max_x(room.right() - 6.0);
-        let layout = egui::Layout::right_to_left(egui::Align::Center);
-        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(layout));
-        buttons.spacing_mut().item_spacing.x = 4.0;
-        self.float_button(&mut buttons, View::Program);
-        self.large_button(&mut buttons, show);
-        let left = buttons.min_rect().left() - 12.0;
+        let room = self.under_bar(ui, header, show);
         // a composition of another shape fills only part of the 16:9 monitor
         let frame = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
         let pixels = composition_in(frame, show).size() * ui.pixels_per_point();
         crate::meta::Meta::new()
             .number(crate::widgets::size_label(show.width, show.height), MUTE)
             .item(format!("shown at {:.0} × {:.0}", pixels.x, pixels.y), MUTE)
-            .fit(ui.painter(), left - room.left())
-            .place(ui, Pos2::new(left, header.center().y), Align2::RIGHT_CENTER);
+            .fit(ui.painter(), room.width())
+            .place(ui, Pos2::new(room.right(), header.center().y), Align2::RIGHT_CENTER);
 
         let stage = Rect::from_min_max(header.left_bottom(), rect.max);
         ui.painter().rect_filled(stage, 0.0, STAGE);
@@ -204,7 +190,7 @@ impl App {
     pub(crate) fn patch_under(&mut self, ui: &mut Ui, show: &mut Show, rect: Rect, column: Vec2) {
         let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect).scope_id(Id::unique("patch under the deck")));
         let ui = &mut panel;
-        self.under_seam(ui, rect.with_max_y(rect.top() + SEAM), column, rect.height() - PATCH_CHROME);
+        self.under_seam(ui, rect.with_max_y(rect.top() + SEAM), column, rect.height() - CHROME);
         let below = rect.with_min_y(rect.top() + SEAM);
         let mut pane = ui.new_child(egui::UiBuilder::new().max_rect(below));
         pane.set_clip_rect(below.intersect(ui.clip_rect()));
@@ -224,20 +210,18 @@ impl App {
             taller += 8.0 * ui.input(|input| f32::from(input.key_pressed(Key::ArrowUp)) - f32::from(input.key_pressed(Key::ArrowDown)));
         }
         let freed = if self.prefs.dock_folded { FREED } else { 0.0 };
-        let patch = self.prefs.patch_under;
-        let most = if patch { tallest_patch } else { tallest }(column, self.panels_height()).max(LEAST_PROGRAM);
-        let kept = if patch { &mut self.prefs.patch_height } else { &mut self.prefs.program_height };
         if taller != 0.0 {
-            *kept = Some((height + taller).clamp(LEAST_PROGRAM, most) - freed);
+            let most = tallest(column, self.panels_height()).max(LEAST_PROGRAM);
+            self.prefs.program_height = Some((height + taller).clamp(LEAST_PROGRAM, most) - freed);
         }
         if seam.double_clicked() {
-            *kept = None;
+            self.prefs.program_height = None;
         }
         // a drag is written once, as it ends
         if seam.drag_stopped() || seam.double_clicked() || taller != 0.0 && !seam.dragged() {
             self.save_settings();
         }
-        let (label, hint) = if patch { ("Patch height", "patch-seam") } else { ("Program height", "program-seam") };
+        let (label, hint) = if self.prefs.patch_under { ("Patch height", "patch-seam") } else { ("Program height", "program-seam") };
         reachable(ui, &seam, || WidgetInfo::slider(true, f64::from(height), label));
         seam.hint(ui, hint);
     }

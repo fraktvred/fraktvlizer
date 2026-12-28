@@ -71,20 +71,12 @@ impl App {
     pub(crate) fn graph(&mut self, ui: &mut Ui, show: &mut Show, patches: &[((usize, usize), String)], pane: bool) {
         let at = self.patch_at;
         let header = strip(ui, if pane { "" } else { "Patch" }, "");
-        let mut room = if pane {
-            self.under_tabs(ui, header, show)
+        let room = if pane {
+            self.under_bar(ui, header, show)
         } else {
             // a ROW 1 px off the 24 px strip's edges, as every toolbar (`toolbar::Toolbar`)
             Rect::from_min_max(Pos2::new(header.left() + 62.0, header.top() + 1.0), Pos2::new(header.right() - 10.0, header.bottom() - 1.0))
         };
-        if pane {
-            let expand = Rect::from_center_size(Pos2::new(room.right() - 9.0, header.center().y), Vec2::splat(18.0));
-            let button = Button::icon(Icon::Expand, "Open in the Patch tab").quiet().height(18.0).width(18.0);
-            if ui.put(expand, |ui: &mut Ui| button.show(ui)).hint(ui, "patch-expand").clicked() {
-                self.workspace = crate::Workspace::Patch;
-            }
-            room.max.x = expand.left() - 8.0;
-        }
         let mut bar = ui
             .new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("patch bar"));
         bar.spacing_mut().item_spacing.x = 4.0;
@@ -219,9 +211,10 @@ impl App {
                 let said = match &problem {
                     None => {
                         let colour = if slots > engine::PATCH_PARAMS { ORANGE } else { DIM };
-                        (said.item(format!("{} nodes", patch.nodes.len()), DIM).item(room, colour).item(past, ORANGE))
-                            .number(gpu_time, DIM)
-                            .item("compiles", DIM)
+                        let said = said.item(format!("{} nodes", patch.nodes.len()), DIM).item(room, colour).item(past, ORANGE);
+                        // "not playing" is words, not a number
+                        let said = if gpu_time.starts_with("GPU") { said.number(gpu_time, DIM) } else { said.item(gpu_time, DIM) };
+                        said.item("compiles", DIM)
                     }
                     Some(_) => said.item("Does not compile", RED),
                 };

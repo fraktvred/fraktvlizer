@@ -46,6 +46,7 @@ pub const TEXTS: &[Text] = &[
         "Sizes the patch. The deck above scrolls when it gets short.",
         &[("Drag", "Resize"), ("Double-click", "Reset")],
     ),
+    ("patch-hide", "Hide the patch", "Gives its room back to the deck. The icon under Program brings Program there.", &[]),
     ("patch-expand", "Open in the Patch tab", "Shows this patch in the whole window, with the node library beside it.", &[]),
     (
         "patch-add-node",
