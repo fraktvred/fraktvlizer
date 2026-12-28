@@ -32,6 +32,27 @@ pub const TEXTS: &[Text] = &[
         "Sizes the large Program. The deck above scrolls when it gets short.",
         &[("Drag", "Resize"), ("Double-click", "Reset")],
     ),
+    // the patch pane there (patch/pane.rs)
+    (
+        "under-tabs",
+        "Under the deck",
+        "Picks what shows here. With *Patch*, Program moves to the side column.\n- *Program* the output, large\n\
+         - *Patch* the picked clip’s nodes",
+        &[],
+    ),
+    (
+        "patch-seam",
+        "Patch height",
+        "Sizes the patch. The deck above scrolls when it gets short.",
+        &[("Drag", "Resize"), ("Double-click", "Reset")],
+    ),
+    ("patch-expand", "Open in the Patch tab", "Shows this patch in the whole window, with the node library beside it.", &[]),
+    (
+        "patch-add-node",
+        "Add node",
+        "Opens the node search. The node goes in after the picked one.",
+        &[("Double-click the patch", "Add there")],
+    ),
     (
         "panels-fold",
         "Audio and Composition",

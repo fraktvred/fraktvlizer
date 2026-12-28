@@ -25,9 +25,11 @@ mod canvas;
 mod inspector;
 mod menus;
 mod new;
+mod pane;
 mod ramp;
 
 pub use ask::ShaderAsk;
+pub(crate) use pane::KEYS_TAG;
 
 const NODE_WIDTH: f32 = 140.0;
 /// How far apart a chain's nodes are placed, left edge to left edge.
@@ -431,9 +433,13 @@ impl Default for PatchView {
 }
 
 /// The node search that opens at the pointer: after a wire dragged out into empty space, a
-/// double-click or the canvas menu.
+/// double-click or the canvas menu; or under the pane's + Node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quick {
+    /// The tab listed while nothing is typed (`library_tab`); a search looks in all of them.
+    pub tab: usize,
+    /// The new node goes after the picked one, as a click in the library puts it (+ Node), not to `place`.
+    pub after_picked: bool,
     /// Where it opened on screen, and in patch units.
     pub at: Pos2,
     pub place: [f32; 2],
@@ -529,11 +535,7 @@ impl App {
             (self.patch_at, self.node) = (patches.first().map_or((0, 0), |(at, _)| *at), None);
             self.nodes_picked.clear();
         }
-        self.node_answers();
-        // before anything this frame shows or hides a value: a mapping names it by its place among those published
-        if let Some((node, port)) = self.map_node.take() {
-            self.map_patch_param(show, node, port);
-        }
+        self.patch_tend(show);
         self.patch_keys(ui, show);
         crate::shell::columns(
             self,
@@ -542,9 +544,23 @@ impl App {
             crate::shell::Sides::new("Library", "Inspector"),
             |app, ui, (show, _)| app.library(ui, show),
             |app, ui, (show, _)| app.node_inspector(ui, show),
-            |app, ui, (show, patches)| app.graph(ui, show, patches),
+            |app, ui, (show, patches)| app.graph(ui, show, patches, false),
         );
         let monitored = self.monitored(show);
+        self.ask_for_nodes(show, monitored);
+    }
+
+    /// Before the patch draws, wherever it does: the Agent's answers, and a mapping asked for last frame.
+    pub(crate) fn patch_tend(&mut self, show: &mut Show) {
+        self.node_answers();
+        // before anything this frame shows or hides a value: a mapping names it by its place among those published
+        if let Some((node, port)) = self.map_node.take() {
+            self.map_patch_param(show, node, port);
+        }
+    }
+
+    /// After it drew: ask the render thread for the pictures of the nodes in view, and for `monitored` alone.
+    fn ask_for_nodes(&mut self, show: &mut Show, monitored: Option<Patch>) {
         let mut wanted = self.wanted.borrow_mut();
         wanted.patch = monitored;
         wanted.nodes = patch_at(show, self.patch_at)
@@ -576,16 +592,18 @@ impl App {
     /// ends a solo, drops a wire being dragged or the pick, arrows nudge (⇧: by one point),
     /// ⌘D duplicates, ⌘A selects all, ⌘C ⌘X ⌘V copy, cut and paste nodes, ⌘B bypasses,
     /// ⌘R dices, ⇧⌘R mutates, ⌘Z undoes, ⇧⌘Z or Ctrl+Y redoes, ⌘0 is 100%,
-    /// F fits, L tidies, / goes to the search.
-    fn patch_keys(&mut self, ui: &Ui, show: &mut Show) {
+    /// F fits, L tidies, / goes to the search. Under the deck ⌘Z and / are Perform's: its history has the
+    /// patch's edits too, and the search beside the pane is its Browser's.
+    pub(crate) fn patch_keys(&mut self, ui: &Ui, show: &mut Show) {
         if ui.ctx().text_edit_focused() || crate::colour_picker::popup_open(ui.ctx()) || self.keyboard {
             return;
         }
         let pressed = |key: Key, modifiers: Modifiers| ui.input(|input| input.modifiers.matches_exact(modifiers) && input.key_pressed(key));
         let command = Modifiers::COMMAND;
         let shift = Modifiers::SHIFT;
+        let own_tab = self.workspace == crate::Workspace::Patch;
         let Some(patch) = patch_at(show, self.patch_at) else { return };
-        if pressed(Key::Z, command) || pressed(Key::Z, command | shift) || pressed(Key::Y, Modifiers::CTRL) {
+        if own_tab && (pressed(Key::Z, command) || pressed(Key::Z, command | shift) || pressed(Key::Y, Modifiers::CTRL)) {
             let redo = !pressed(Key::Z, command);
             self.history.step(patch, redo);
             self.node = self.node.filter(|id| patch.node(*id).is_some());
@@ -600,7 +618,7 @@ impl App {
             }
         }
         // "/" is Shift+7 on a German keyboard
-        if pressed(Key::Slash, Modifiers::NONE) || pressed(Key::Slash, shift) {
+        if own_tab && (pressed(Key::Slash, Modifiers::NONE) || pressed(Key::Slash, shift)) {
             ui.memory_mut(|memory| memory.request_focus(Id::unique(FIND)));
         }
         if pressed(Key::F, Modifiers::NONE) {

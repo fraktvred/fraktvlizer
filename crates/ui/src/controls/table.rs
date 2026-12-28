@@ -20,7 +20,7 @@ impl App {
         Some(match target {
             Target::AutoTempo => engine::lock(&self.tempo).auto,
             Target::AutoGain => self.levels.auto_gain(),
-            Target::LargeProgram => self.prefs.program_large,
+            Target::LargeProgram => self.prefs.program_large && !self.prefs.patch_under,
             Target::Panels => !self.prefs.dock_folded,
             Target::Jam(JamControl::Toggle) => self.jam.on,
             Target::Jam(JamControl::Lock(kind)) => *self.jam.locks.get(kind)?,

@@ -4,6 +4,9 @@ use super::*;
 
 /// Said when a wire dropped would close a loop: the drop is refused, else the whole patch stops compiling.
 const LOOPS: &str = "That wire would make a loop, which no patch can draw.";
+/// The code's share of the pane under the deck, and the least width its lines and buttons need.
+const CODE_SHARE: f32 = 0.38;
+pub(super) const CODE_LEAST: f32 = 400.0;
 
 /// A wire's curve: leaves `from` to the right and enters `to` from the left.
 pub(crate) fn curve(from: Pos2, to: Pos2) -> [Pos2; 4] {
@@ -63,23 +66,34 @@ pub(crate) fn distance(points: [Pos2; 4], point: Pos2) -> f32 {
 }
 
 impl App {
-    pub(crate) fn graph(&mut self, ui: &mut Ui, show: &mut Show, patches: &[((usize, usize), String)]) {
+    /// The bar, the canvas and the picked shader's code; `pane` under Perform's deck (`pane.rs`), where its tabs
+    /// lead the bar and the code goes beside the nodes.
+    pub(crate) fn graph(&mut self, ui: &mut Ui, show: &mut Show, patches: &[((usize, usize), String)], pane: bool) {
         let at = self.patch_at;
-        let header = strip(ui, "Patch", "");
-        let mut bar = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    // a ROW 1 px off the 24 px strip's edges, as every toolbar (`toolbar::Toolbar`)
-                    Pos2::new(header.left() + 62.0, header.top() + 1.0),
-                    Pos2::new(header.right() - 10.0, header.bottom() - 1.0),
-                ))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
+        let header = strip(ui, if pane { "" } else { "Patch" }, "");
+        let mut room = if pane {
+            self.under_tabs(ui, header, show)
+        } else {
+            // a ROW 1 px off the 24 px strip's edges, as every toolbar (`toolbar::Toolbar`)
+            Rect::from_min_max(Pos2::new(header.left() + 62.0, header.top() + 1.0), Pos2::new(header.right() - 10.0, header.bottom() - 1.0))
+        };
+        if pane {
+            let expand = Rect::from_center_size(Pos2::new(room.right() - 9.0, header.center().y), Vec2::splat(18.0));
+            let button = Button::icon(Icon::Expand, "Open in the Patch tab").quiet().height(18.0).width(18.0);
+            if ui.put(expand, |ui: &mut Ui| button.show(ui)).hint(ui, "patch-expand").clicked() {
+                self.workspace = crate::Workspace::Patch;
+            }
+            room.max.x = expand.left() - 8.0;
+        }
+        let mut bar = ui
+            .new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("patch bar"));
         bar.spacing_mut().item_spacing.x = 4.0;
+        // the pane beside both side columns in a small window
+        let narrow = pane && room.width() < 420.0;
         let current = patches.iter().find(|(place, _)| *place == at).map_or("no patch".to_string(), |(_, name)| name.clone());
         let (mut picked, mut new, mut template, mut delete) = (None, false, false, None);
         let mine: Vec<String> = self.templates.iter().map(|(name, _)| name.clone()).collect();
-        picker_sized(&mut bar, "", &current, Vec2::new(170.0, ROW), true, |ui| {
+        picker_sized(&mut bar, "", &current, Vec2::new(if narrow { 120.0 } else { 170.0 }, ROW), true, |ui| {
             for (place, name) in patches {
                 if menu::choice(ui, name, "", *place == at) {
                     picked = Some(*place);
@@ -119,17 +133,31 @@ impl App {
             self.delete_template(index);
         }
         if let Some(place) = picked {
-            (self.patch_at, self.node, self.solo_node, self.monitor_patch) = (place, None, None, false);
-            self.nodes_picked.clear();
+            self.open_patch(place);
         }
         if new {
             self.new_patch_clip(show);
+        }
+        if pane {
+            if picked.is_some() || new {
+                // the pane shows the picked clip's patch, so the pick goes with it
+                self.pick_clip(self.patch_at);
+                self.selected = self.patch_at.0;
+            }
+            // its room stays while the deck has the keys, so the buttons after it don't move
+            let (tag, _) = bar.allocate_exact_size(Vec2::new(KEYS_TAG - 8.0, ROW), Sense::hover());
+            if self.pane_has_keys() {
+                crate::widgets::tag_coloured(ui.painter(), tag.center(), Align2::CENTER_CENTER, "keys", focus());
+            }
         }
         // a template is named after its clip; "Patch" (an unnamed clip's title) says nothing
         let clip_name =
             show.layers.get(self.patch_at.0).and_then(|layer| layer.clips.get(self.patch_at.1)?.as_ref()).map(|clip| clip.title());
         let template_name = clip_name.filter(|name| *name != "Patch").map_or_else(|| "Template".to_string(), |name| name.to_string());
         let gpu_time = patch_gpu_time(&self.gpu_times, show, self.patch_at);
+        if pane && patch_in(show, self.patch_at).is_none() && crate::clips::clip(show, self.patch_at).is_some() {
+            return self.not_a_patch(ui, show);
+        }
         let Some(patch) = patch_at(show, self.patch_at) else {
             self.no_patch(ui, show);
             return;
@@ -163,11 +191,19 @@ impl App {
                     self.rename_template(index, name);
                 }
             }
-            crate::toolbar::hairline(&mut bar);
-            if Button::new("Tidy").quiet().show(&mut bar).hint(ui, "patch-tidy").clicked() {
+            if pane {
+                let add = Button::new("+ Node").quiet().show(&mut bar).hint(ui, "patch-add-node");
+                if add.clicked() {
+                    self.open_quick_after_picked(add.rect.left_bottom() + Vec2::new(0.0, 4.0));
+                }
+            } else {
+                crate::toolbar::hairline(&mut bar);
+            }
+            // both have a key, so they are what a narrow pane leaves out
+            if !narrow && Button::new("Tidy").quiet().show(&mut bar).hint(ui, "patch-tidy").clicked() {
                 graph::tidy(patch, &self.nodes_picked);
             }
-            if Button::new("Mutate").quiet().show(&mut bar).hint(ui, "patch-mutate").clicked() {
+            if !narrow && Button::new("Mutate").quiet().show(&mut bar).hint(ui, "patch-mutate").clicked() {
                 let changed = graph::mutate(patch, &mut self.rng);
                 self.say(Ok(format!("Mutate moved {changed} values. ⌘Z undoes.")));
             }
@@ -189,6 +225,7 @@ impl App {
                     }
                     Some(_) => said.item("Does not compile", RED),
                 };
+                let said = said.fit(ui.painter(), ui.available_width() - 13.0);
                 let width = said.width(ui.painter());
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width + 13.0, META_HEIGHT), Sense::hover());
                 ui.painter().circle_filled(
@@ -232,9 +269,20 @@ impl App {
             }
         }
         let shader = self.node.and_then(|id| patch.node(id)).filter(|node| node.kind == SHADER).map(|node| node.id);
-        // the Ask bar sits above the code and takes its room from the canvas, so the code keeps its rows
-        let canvas_height = ui.available_height() - if shader.is_some() { 206.0 + self.shader_ask_height() } else { 0.0 };
-        let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), canvas_height.max(160.0)), Sense::hover());
+        let room = ui.available_rect_before_wrap();
+        // the pane is too low for the code under the nodes
+        let beside = (pane && shader.is_some())
+            .then(|| room.with_min_x(room.right() - (room.width() * CODE_SHARE).max(CODE_LEAST).min(room.width() / 2.0)));
+        let size = match beside {
+            Some(code) => Vec2::new(room.width() - code.width(), room.height()),
+            None if pane => room.size(),
+            None => {
+                // the Ask bar sits above the code and takes its room from the canvas, so the code keeps its rows
+                let height = room.height() - if shader.is_some() { 206.0 + self.shader_ask_height() } else { 0.0 };
+                Vec2::new(room.width(), height.max(160.0))
+            }
+        };
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let mut canvas_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
         canvas_ui.set_clip_rect(area);
         if empty {
@@ -242,8 +290,15 @@ impl App {
         }
         let Some(patch) = patch_at(show, self.patch_at) else { return };
         self.canvas(&mut canvas_ui, patch, area);
-        if let Some(id) = shader {
-            self.shader_editor(ui, show, id);
+        match (shader, beside) {
+            (Some(id), Some(code)) => {
+                let mut code_ui = ui.new_child(egui::UiBuilder::new().max_rect(code).id_salt("code beside"));
+                code_ui.set_clip_rect(code.intersect(ui.clip_rect()));
+                self.shader_editor(&mut code_ui, show, id);
+                ui.painter().vline(code.left() + 0.5, code.y_range(), Stroke::new(1.0, LINE_STRONG));
+            }
+            (Some(id), None) => self.shader_editor(ui, show, id),
+            _ => {}
         }
     }
 
@@ -291,7 +346,9 @@ impl App {
                     self.node_rect(Pos2::ZERO, node, error_of(node.id).is_some()).size() / self.patch_view.zoom,
                 ));
             }
-            let zoom = ((area.width() - 80.0) / bounds.width()).min((area.height() - 80.0) / bounds.height()).clamp(0.3, 1.25);
+            // the pane under the deck is low: nodes need its height more than air
+            let air = if area.height() < 480.0 { 32.0 } else { 80.0 };
+            let zoom = ((area.width() - air) / bounds.width()).min((area.height() - air) / bounds.height()).clamp(0.3, 1.25);
             self.patch_view.zoom = zoom;
             self.patch_view.pan = area.size() / 2.0 - bounds.center().to_vec2() * zoom;
             self.patch_view.fitted = Some((area.size(), zoom, self.patch_view.pan));

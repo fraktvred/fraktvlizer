@@ -60,10 +60,9 @@ impl App {
             patch: Some(Patch { nodes: vec![engine::Node::new(1, OUTPUT, [520.0, 120.0])], ..Patch::default() }),
             ..Clip::new("Patch")
         });
-        (self.patch_at, self.node) = ((self.selected, column), None);
-        self.nodes_picked.clear();
         let added = if column >= columns { " (a new column)" } else { "" };
         let said = Ok(format!("New patch on {}, column {}{added}. ⌘Z undoes.", layer.name, column + 1));
+        self.open_patch((self.selected, column));
         self.say(said);
     }
 
@@ -93,7 +92,7 @@ impl App {
             sketch_height: 100.0,
         };
         let answer = page.show(ui, area, ghost_patch);
-        if answer.pressed || answer.enter {
+        if answer.pressed || answer.enter && self.patch_page_has_keys() {
             self.new_patch_clip(show);
         }
     }
@@ -175,7 +174,7 @@ impl App {
         ui.label(group_label("From a generator"));
         ui.label(
             egui::RichText::new(
-                "Drop a generator anywhere on this page, from the list below or the library. \
+                "Drop a generator from the list below anywhere on this page. \
                 It opens as a patch with its code yours to change; the generator stays as it is.",
             )
             .color(DIM),
@@ -548,11 +547,14 @@ impl App {
             ..Clip::new("Patch")
         };
         crate::clips::put(show, at, converted);
-        (self.patch_at, self.node, self.workspace, self.fit) = (at, shader, crate::Workspace::Patch, true);
+        self.edit_patch(at, shader);
+        self.fit = true;
+        // the Patch tab's own ⌘Z knows only what was done in it
+        let undo = if self.workspace == crate::Workspace::Perform { "⌘Z undoes." } else { "⌘Z in Perform undoes it." };
         let title = clip.title();
         let done =
             if fork { format!("Opened {title} as a patch, its code yours to change") } else { format!("Converted {title} to a patch") };
-        self.say(Ok(format!("{done}. ⌘Z in Perform undoes it.")));
+        self.say(Ok(format!("{done}. {undo}")));
         true
     }
 }
@@ -576,7 +578,7 @@ fn chain(clip: &Clip) -> String {
 }
 
 /// Why `clip` can't become a patch by Convert, or None when it can.
-fn why_not_convert(clip: &Clip) -> Option<&'static str> {
+pub(super) fn why_not_convert(clip: &Clip) -> Option<&'static str> {
     if graph::convert(clip).is_some() {
         None
     } else if clip.patch.is_some() {

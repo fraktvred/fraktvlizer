@@ -286,6 +286,7 @@ impl App {
         match self.workspace {
             Workspace::Patch => crate::patch::editor_key(key, Modifiers::NONE),
             Workspace::Output => crate::mapping::editor_key(key, Modifiers::NONE),
+            Workspace::Perform if self.pane_has_keys() => key == Key::M || crate::patch::editor_key(key, Modifiers::NONE),
             Workspace::Perform => match key {
                 Key::Escape => self.map_mode || self.cue.is_some() || self.clip_picked.is_some() || self.master_picked.is_some(),
                 Key::Delete | Key::Backspace => self.clip_picked.is_some() || self.master_picked.is_some(),
@@ -423,7 +424,9 @@ impl App {
     /// Run an edit command. Commands of features not built yet do nothing.
     pub fn command(&mut self, command: Command, show: &mut engine::Show, _setup: &mut output::Setup) {
         // Patch and Output read ⌘Z and ⌘D themselves, for their own histories and their own picks
-        let perform = self.workspace == Workspace::Perform;
+        // and so does the patch under Perform's deck while it has the keys, all but ⌘Z: Perform's history has its edits
+        let pane = self.pane_has_keys();
+        let perform = self.workspace == Workspace::Perform && !pane;
         match command {
             Command::New => self.ask(crate::files::Ask::New, show),
             Command::Open => self.pick_show(show),
@@ -467,7 +470,7 @@ impl App {
             // in Jam, Undo is Back: the look before the last pick comes in through the transition
             Command::Undo if perform && self.jam.on && !self.jam.trail.is_empty() => self.jam_back(show),
             Command::Redo if perform && self.jam.on && !self.jam.ahead.is_empty() => self.jam_forward(show),
-            Command::Undo | Command::Redo if perform || self.workspace == Workspace::ThreeD => {
+            Command::Undo | Command::Redo if perform || pane || self.workspace == Workspace::ThreeD => {
                 self.perform_undo(show, command == Command::Redo)
             }
             Command::BypassNode if self.workspace == Workspace::ThreeD => self.three_toggle(show),

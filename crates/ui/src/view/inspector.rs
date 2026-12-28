@@ -636,7 +636,7 @@ impl App {
                 // a Shader clip opens on its one node, where its code is
                 let shader = clip.lone_shader();
                 if Button::new(if shader.is_some() { "Edit shader" } else { "Edit patch" }).quiet().show(ui).clicked() {
-                    (self.patch_at, self.node, self.workspace) = ((selected, column), shader, Workspace::Patch);
+                    self.edit_patch((selected, column), shader);
                 }
             }
             if let Some(effect) = &mut clip.shape {

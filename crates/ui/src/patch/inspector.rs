@@ -187,7 +187,11 @@ impl App {
             }
         })
         .hint(ui, "patch-snippets");
-        bar.label(egui::RichText::new(format!("{} parameters from uniform lines", node.ports.len())).font(body(11.0)).color(MUTE));
+        // beside the nodes in Perform the strip is too narrow for where they come from
+        let from = if header.width() < 560.0 { "" } else { " from uniform lines" };
+        if header.width() >= canvas::CODE_LEAST {
+            bar.label(egui::RichText::new(format!("{} parameters{from}", node.ports.len())).font(body(11.0)).color(MUTE));
+        }
 
         self.shader_ask_bar(ui, show, &node);
         let proposal = self.proposal.clone().filter(|p| p.at == at && p.node == id);
@@ -283,40 +287,43 @@ impl App {
         info::over(ui, header, || info::text("patch-monitor"));
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             let width = ui.available_width();
-            let alone = self.monitor_patch || self.solo_node.is_some() || self.proposal.as_ref().is_some_and(|p| p.at == self.patch_at);
-            if alone {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), Sense::hover());
-                crate::widgets::thumbnail(ui, rect, self.picture(ui, output::PREVIEW_SLOT, rect), Color32::WHITE);
-                ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, LINE_STRONG), StrokeKind::Outside);
-                if let Some(solo) = self.solo_node
-                    && let Some(node) = patch_at(show, self.patch_at).and_then(|patch| patch.node(solo))
-                {
-                    let label = format!("Solo {}", title(&node.kind));
-                    let chip = Rect::from_min_size(
-                        rect.min + Vec2::splat(6.0),
-                        Vec2::new(ui.painter().layout_no_wrap(label.clone(), body(11.0), FG).size().x + 34.0, 20.0),
-                    );
-                    ui.painter().rect_filled(chip, 0.0, on());
-                    ui.painter().text(
-                        Pos2::new(chip.left() + 8.0, chip.center().y),
-                        Align2::LEFT_CENTER,
-                        label,
-                        body(11.0),
-                        Color32::WHITE,
-                    );
-                    let close = Rect::from_center_size(Pos2::new(chip.right() - 11.0, chip.center().y), Vec2::splat(16.0));
-                    let response = ui.interact(close, ui.scope_id().with("end solo"), Sense::click());
-                    Icon::Cross.paint(ui.painter(), close, Color32::WHITE);
-                    reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, "End solo"));
-                    if response.hint(ui, "patch-end-solo").clicked() {
-                        self.solo_node = None;
-                    }
-                }
-                info::over(ui, rect, || info::text("patch-monitor-solo"));
+            if self.monitor_patch || self.node_alone() {
+                self.patch_monitor(ui, show, width);
             } else {
                 self.program(ui, width).hint(ui, "monitor");
             }
         });
+        self.node_values(ui, show);
+    }
+
+    /// The monitor of the patch, or of its soloed node with a chip to end that.
+    pub(crate) fn patch_monitor(&mut self, ui: &mut Ui, show: &Show, width: f32) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width * 9.0 / 16.0), Sense::hover());
+        crate::widgets::thumbnail(ui, rect, self.picture(ui, output::PREVIEW_SLOT, rect), Color32::WHITE);
+        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, LINE_STRONG), StrokeKind::Outside);
+        if let Some(solo) = self.solo_node
+            && let Some(node) = patch_in(show, self.patch_at).and_then(|patch| patch.node(solo))
+        {
+            let label = format!("Solo {}", title(&node.kind));
+            let chip = Rect::from_min_size(
+                rect.min + Vec2::splat(6.0),
+                Vec2::new(ui.painter().layout_no_wrap(label.clone(), body(11.0), FG).size().x + 34.0, 20.0),
+            );
+            ui.painter().rect_filled(chip, 0.0, on());
+            ui.painter().text(Pos2::new(chip.left() + 8.0, chip.center().y), Align2::LEFT_CENTER, label, body(11.0), Color32::WHITE);
+            let close = Rect::from_center_size(Pos2::new(chip.right() - 11.0, chip.center().y), Vec2::splat(16.0));
+            let response = ui.interact(close, ui.scope_id().with("end solo"), Sense::click());
+            Icon::Cross.paint(ui.painter(), close, Color32::WHITE);
+            reachable(ui, &response, || WidgetInfo::labeled(Role::Button, true, "End solo"));
+            if response.hint(ui, "patch-end-solo").clicked() {
+                self.solo_node = None;
+            }
+        }
+        info::over(ui, rect, || info::text("patch-monitor-solo"));
+    }
+
+    /// The picked node's values, what the patch shows in Perform, and its snapshots.
+    pub(crate) fn node_values(&mut self, ui: &mut Ui, show: &mut Show) {
         let signals = self.signals();
         let objects: Vec<(u32, String)> = show.objects.iter().map(|object| (object.id, object.name.clone())).collect();
         let Some(patch) = patch_at(show, self.patch_at) else { return };

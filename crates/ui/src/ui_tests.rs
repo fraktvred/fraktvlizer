@@ -16,6 +16,7 @@ mod jam;
 mod mappings;
 mod output_tab;
 mod package_dialog;
+mod pane;
 mod patch_tab;
 mod people_dialog;
 mod perform;

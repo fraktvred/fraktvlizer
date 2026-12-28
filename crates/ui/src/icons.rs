@@ -60,6 +60,8 @@ pub enum Icon {
     Detach,
     /// Program large under the deck: a window with its lower half filled.
     Large,
+    /// The patch pane in the whole window: four corners.
+    Expand,
     /// File › Open…: a folder.
     Folder,
     /// File › Save: an arrow down into a tray.
@@ -96,7 +98,9 @@ impl Icon {
             Icon::Record => Vec2::new(8.0, 8.0),
             Icon::Camera => Vec2::new(12.0, 11.0),
             Icon::Search => Vec2::new(10.0, 10.0),
-            Icon::Detach | Icon::Large | Icon::Folder | Icon::Save | Icon::Picture | Icon::Package | Icon::Gear => Vec2::new(12.0, 12.0),
+            Icon::Detach | Icon::Large | Icon::Expand | Icon::Folder | Icon::Save | Icon::Picture | Icon::Package | Icon::Gear => {
+                Vec2::new(12.0, 12.0)
+            }
             Icon::Check => Vec2::new(9.0, 7.0),
             Icon::Warn => Vec2::new(14.0, 14.0),
         }
@@ -141,6 +145,12 @@ impl Icon {
                 let window = Rect::from_min_max(at(1.5, 2.0), at(10.5, 10.0));
                 painter.rect_stroke(window, 0.0, line(1.2), eframe::egui::StrokeKind::Middle);
                 painter.rect_filled(window.with_min_y(at(0.0, 6.0).y), 0.0, colour);
+            }
+            Icon::Expand => {
+                for (x, y) in [(1.0, 1.0), (11.0, 1.0), (11.0, 11.0), (1.0, 11.0)] {
+                    let inward = |from: f32| if from < 6.0 { from + 3.0 } else { from - 3.0 };
+                    painter.add(Shape::line(vec![at(inward(x), y), at(x, y), at(x, inward(y))], line(1.2)));
+                }
             }
             Icon::Folder => {
                 let outline = [(1.0, 2.0), (4.5, 2.0), (5.8, 3.6), (11.0, 3.6), (11.0, 10.4), (1.0, 10.4)];

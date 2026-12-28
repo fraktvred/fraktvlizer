@@ -469,7 +469,15 @@ impl App {
         // an undo, New show, Recover or an Agent answer can leave fewer layers than were selected
         self.selected = self.selected.min(show.layers.len().saturating_sub(1));
         self.also_selected.retain(|layer| *layer < show.layers.len());
+        if self.patch_is_under() {
+            self.patch_tend(show);
+        }
+        // Esc ends Map mode first, in either half
+        let mapping = self.map_mode;
         self.perform_keys(ui, show);
+        if self.pane_has_keys() && !mapping {
+            self.patch_keys(ui, show);
+        }
         let wide = ui.available_width() >= NARROW;
         self.find_program_room(ui.available_size(), wide);
         crate::shell::columns(
@@ -485,7 +493,7 @@ impl App {
     }
 
     /// Perform's context keys: ⌫ clears the picked clip, Esc ends Map mode or drops the cue and the
-    /// pick, / goes to the browser's search.
+    /// pick, / goes to the browser's search. ⌫ and Esc are the patch's while the pane under the deck has the keys.
     fn perform_keys(&mut self, ui: &Ui, show: &mut Show) {
         if ui.ctx().text_edit_focused() || crate::colour_picker::popup_open(ui.ctx()) || self.keyboard {
             return;
@@ -499,9 +507,14 @@ impl App {
                 input.modifiers.is_none() && input.key_pressed(Key::M) && self.prefs.master_layer,
             )
         });
+        let pane = self.pane_has_keys();
         if master {
-            self.inspect = if self.inspect == Inspect::Composition { Inspect::Layer } else { Inspect::Composition };
+            // the node's inspector lies over the Master panel, so there M shows it whatever was under
+            let shown = self.inspect == Inspect::Composition && !pane;
+            self.inspect = if shown { Inspect::Layer } else { Inspect::Composition };
+            self.pane_clicked = false;
         }
+        let delete = delete && !pane;
         if delete && self.clip_picked.is_some() {
             self.clear_clips(show, &self.picked_clips());
         } else if delete && let Some(at) = self.master_picked.take().filter(|at| *at < show.effects.len()) {
@@ -511,7 +524,7 @@ impl App {
         if escape {
             if self.map_mode {
                 self.map_mode = false;
-            } else {
+            } else if !pane {
                 (self.cue, self.clip_picked, self.master_picked) = (None, None, None);
                 self.also_picked.clear();
             }

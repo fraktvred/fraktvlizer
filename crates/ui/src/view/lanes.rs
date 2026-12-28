@@ -1,6 +1,7 @@
 //! The deck in the middle: layer lanes, their headers, column buttons and renaming.
 
 use super::*;
+use crate::patch::KEYS_TAG;
 
 /// How tall the deck's lanes are: + Layer's row, the column row, the layers shown, the group rows.
 pub(crate) fn lanes_height(show: &Show) -> f32 {
@@ -76,7 +77,12 @@ impl App {
             }
             let left = toggle.min_rect().left();
             info::over(ui, toggle.min_rect(), || info::text("jam"));
-            let tabs_end = self.deck_tabs(ui, show, Rect::from_min_max(rect.min, Pos2::new(left - 8.0, rect.bottom())));
+            let mut tabs_end = self.deck_tabs(ui, show, Rect::from_min_max(rect.min, Pos2::new(left - 8.0, rect.bottom())));
+            if self.patch_is_under() && !self.pane_has_keys() && tabs_end + KEYS_TAG <= left {
+                let at = Pos2::new(tabs_end + 10.0, rect.center().y);
+                crate::widgets::tag_coloured(ui.painter(), at, Align2::LEFT_CENTER, "keys", focus());
+                tabs_end += KEYS_TAG;
+            }
             let room = left - 10.0 - (tabs_end + 16.0);
             let name = show.layers.get(self.selected).map_or("", |layer| layer.name.as_str());
             let label = crate::meta::Meta::new().item(format!("Jam on {name}"), MUTE);
@@ -136,8 +142,16 @@ impl App {
                 });
             });
         }
-        if let Some(rect) = program {
-            self.large_program(ui, show, rect, full.size());
+        match program {
+            Some(rect) if self.patch_is_under() => {
+                self.clicked_half(ui, rect);
+                self.patch_under(ui, show, rect, full.size());
+                // the half clicked last has the keys, and says so along its top
+                let half = if self.pane_has_keys() { rect.with_min_y(rect.top() + super::dock::SEAM) } else { ui.max_rect() };
+                ui.painter().hline(half.x_range(), half.top() + 1.0, Stroke::new(2.0, focus()));
+            }
+            Some(rect) => self.large_program(ui, show, rect, full.size()),
+            None => {}
         }
         self.panels(ui, show, panels);
         self.acts(show);

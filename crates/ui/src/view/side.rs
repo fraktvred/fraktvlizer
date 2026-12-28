@@ -349,6 +349,27 @@ impl App {
         });
     }
 
+    /// The monitors while the patch is under the deck: Program the whole width, then Preview, folded to its
+    /// caption while it has nothing to show, so the inspector keeps the room.
+    fn monitors_over_patch(&mut self, ui: &mut Ui, show: &mut Show) {
+        use crate::floating::View;
+        let width = ui.available_width();
+        self.program(ui, width).hint(ui, "monitor");
+        self.monitor_caption(ui, show, View::Program, FG, "");
+        let alone = self.node_alone();
+        if alone {
+            self.patch_monitor(ui, show, width);
+        } else if self.cue.is_some() || self.autopilot_on() {
+            self.preview_monitor(ui, show, width);
+        }
+        let cued = self.preview_caption.take().unwrap_or_else(|| match self.cue.and_then(|cue| clips::clip(show, cue)) {
+            _ if alone => "from the patch".into(),
+            Some(clip) => clip.title().to_string(),
+            None => "empty".into(),
+        });
+        self.monitor_caption(ui, show, View::Preview, DIM, &cued);
+    }
+
     pub(crate) fn side(&mut self, ui: &mut Ui, show: &mut Show) {
         // what the engine makes, not what a screen shows: with every screen at None it still renders
         let (fps, colour) = if self.output_stopped() {
@@ -362,6 +383,9 @@ impl App {
         self.frame_rate_menu(ui, rect, (&fps, colour), show);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
             profiling::scope!("monitors");
+            if self.patch_is_under() {
+                return self.monitors_over_patch(ui, show);
+            }
             // Program under the deck leaves Preview the whole width
             let large = self.program_is_large();
             let half = if large { ui.available_width() } else { (ui.available_width() - 6.0) / 2.0 };
@@ -389,6 +413,13 @@ impl App {
         });
         if self.autopilot_on() && !self.jam.on {
             self.autopilot_next_panel(ui, show);
+        }
+        if self.pane_has_keys() && crate::patch::patch_in(show, self.patch_at).is_some() {
+            // an id space of its own: it takes turns with the deck's inspector
+            let rest = ui.available_rect_before_wrap();
+            let mut node = ui.new_child(egui::UiBuilder::new().max_rect(rest).scope_id(Id::unique("node beside the deck")));
+            egui::ScrollArea::vertical().id_salt("node").auto_shrink(false).show(&mut node, |ui| self.node_values(ui, show));
+            return;
         }
         match self.inspect {
             Inspect::Composition => {

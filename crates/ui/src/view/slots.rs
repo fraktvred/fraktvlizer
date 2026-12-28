@@ -135,7 +135,8 @@ impl App {
             let on_name = response.interact_pointer_pos().is_some_and(|pos| pos.y >= rect.bottom() - NAME_BAND);
             match (filled, alt) {
                 (true, false) if on_name || modifiers.command => self.pick_click(show, at, modifiers),
-                (true, true) => self.cue = Some(at),
+                // Preview is one monitor: it shows what was asked for last
+                (true, true) => (self.cue, self.solo_node) = (Some(at), None),
                 (true, false) => {
                     self.fire(Fire::Clip(at), show, modifiers.shift);
                     self.pick_clip(at);
@@ -545,6 +546,10 @@ impl App {
                 self.selected = at.0;
                 // the inspector shows one layer's clip, not the several layers' common values
                 self.also_selected.clear();
+                // the pane under the deck follows a name clicked; a clip played (picked too) leaves it alone
+                if self.patch_is_under() && self.patch_at != at {
+                    self.open_patch(at);
+                }
             }
         }
         self.inspect = Inspect::Layer;
@@ -608,7 +613,7 @@ impl App {
                 self.fire(Fire::Clip(at), show, false);
             }
             if menu::item(ui, "Preview", "⌥ Click", "Shows it in *Preview*; the audience does not see it.") {
-                self.cue = Some(at);
+                (self.cue, self.solo_node) = (Some(at), None);
             }
             if let Some(clip) = clips::clip(show, at).cloned() {
                 let (label, body) = match crate::favourites::find(&self.favourites, &clip) {

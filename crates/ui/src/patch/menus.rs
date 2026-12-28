@@ -67,14 +67,33 @@ impl App {
     /// Open the node search at `at` on screen.
     pub(crate) fn open_quick(&mut self, at: Pos2, origin: Pos2, after: Option<u32>, into: Option<(u32, usize)>, wire: Option<Wire>) {
         let place = (at - origin) / self.patch_view.zoom;
-        self.quick = Some(Quick { at, place: [place.x, place.y - 10.0], after, into, wire, filter: String::new() });
+        // where there is a picture to change, what changes it comes first
+        let tab = usize::from(after.is_some() || wire.is_some());
+        let place = [place.x, place.y - 10.0];
+        self.quick = Some(Quick { tab, after_picked: false, at, place, after, into, wire, filter: String::new() });
+    }
+
+    /// Open the node search at `at` for a node after the picked one (+ Node).
+    pub(crate) fn open_quick_after_picked(&mut self, at: Pos2) {
+        self.open_quick(at, at, None, None, None);
+        if let Some(quick) = &mut self.quick {
+            (quick.after_picked, quick.tab) = (true, usize::from(self.node.is_some()));
+        }
     }
 
     /// The node search at the pointer: only the nodes that fit where it opened.
     pub(crate) fn quick_add(&mut self, ui: &mut Ui, patch: &mut Patch) {
         let Some(quick) = &mut self.quick else { return };
         let needs_input = quick.after.is_some() || quick.wire.is_some();
+        let picked_node = self.node.filter(|_| quick.after_picked).and_then(|id| patch.node(id));
         let heading = match (quick.after.and_then(|id| patch.node(id)), &quick.into) {
+            _ if let Some(node) = picked_node => {
+                if node.kind == OUTPUT {
+                    "Before Output".into()
+                } else {
+                    format!("After {}", node.title())
+                }
+            }
             (Some(node), _) => format!("After {} (takes a picture)", title(&node.kind)),
             (None, Some((id, _))) => format!("Into {} (makes a picture)", patch.node(*id).map_or("", |n| title(&n.kind))),
             _ if quick.wire.is_some() => "Into the wire (takes a picture)".into(),
@@ -99,9 +118,21 @@ impl App {
                         close = true;
                     }
                 });
+                egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 4 }).show(ui, |ui| {
+                    // a search looks in every tab, so none is picked while something is typed
+                    let shown = if quick.filter.trim().is_empty() { quick.tab } else { usize::MAX };
+                    let width = ui.available_width();
+                    let before = ui.cursor().min;
+                    if let Some(tab) = crate::widgets::segmented(ui, &["Sources", "Effects", "Tools"], shown, Some(width)) {
+                        quick.tab = tab;
+                        quick.filter.clear();
+                    }
+                    info::over(ui, Rect::from_min_size(before, Vec2::new(width, ROW)), || info::text("patch-library-tabs"));
+                });
                 let query = quick.filter.trim().to_lowercase();
                 let mut fits: Vec<&str> = library_folders()
                     .into_iter()
+                    .filter(|(folder, kinds)| !query.is_empty() || library_tab(folder, kinds) == quick.tab)
                     .flat_map(|(folder, kinds)| kinds.into_iter().map(move |kind| (folder, kind)))
                     .filter(|(_, kind)| if needs_input { graph::takes_picture(kind) } else { true })
                     .filter(|(folder, kind)| fuzzy(&query, title(kind), folder))
@@ -146,7 +177,7 @@ impl App {
             close = true;
         }
         if let Some(kind) = picked {
-            let id = patch.add(kind, quick.place);
+            let id = if quick.after_picked { add_after(patch, self.node, kind) } else { patch.add(kind, quick.place) };
             if let Some(after) = quick.after {
                 patch.connect(after, id, 0);
             }
