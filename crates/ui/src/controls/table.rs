@@ -165,6 +165,7 @@ impl App {
                 self.levels.set_auto_gain(false);
                 self.levels.set_gain(value * MAX_GAIN);
             }
+            Target::AudioRelease => self.levels.set_release(egui::lerp(control::RELEASE_RANGE, value)),
             Target::AutoGain => {
                 if pressed {
                     self.levels.set_auto_gain(!self.levels.auto_gain());

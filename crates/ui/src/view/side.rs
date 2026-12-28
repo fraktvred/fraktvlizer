@@ -228,7 +228,7 @@ impl App {
                     let room = (ui.available_width() - 4.0 * 2.0 - 44.0).max(160.0);
                     let response = self.gain_value(ui, room * 0.55);
                     let mut release = self.levels.release();
-                    Value::new("Release", &mut release, control::RELEASE_RANGE)
+                    let release_box = Value::new("Release", &mut release, control::RELEASE_RANGE)
                         .default(control::RELEASE)
                         .decimals(2)
                         .suffix(" s")
@@ -237,6 +237,7 @@ impl App {
                     if release != self.levels.release() {
                         self.levels.set_release(release);
                     }
+                    self.map_spot(ui, release_box.rect, Target::AudioRelease, show);
                     self.auto_gain_button(ui, show);
                     response.rect
                 })

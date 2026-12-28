@@ -95,6 +95,8 @@ pub enum Target {
     Deck(usize),
     /// The audio input's gain, 0 to `MAX_GAIN`.
     AudioGain,
+    /// How fast the audio bands fall back, over `control::RELEASE_RANGE`.
+    AudioRelease,
     /// A control of Jam, Perform's other mode. Its tiles are the `Column` targets while Jam is on.
     Jam(JamControl),
     /// Record, a still, a timed take or the last seconds (the Capture workspace).
@@ -252,6 +254,7 @@ impl Target {
             Target::Bpm,
             Target::StopAll,
             Target::AudioGain,
+            Target::AudioRelease,
             Target::AutoGain,
             Target::LargeProgram,
             Target::Panels,
@@ -361,6 +364,7 @@ impl Target {
                 format!("Deck › {} › show", names.get(deck).cloned().unwrap_or_else(|| format!("{} {}", deck + 1, gone())))
             }
             Target::AudioGain => "Audio › gain".into(),
+            Target::AudioRelease => "Audio › release".into(),
             Target::AutoGain => "Audio › auto gain".into(),
             Target::LargeProgram => "Perform › large Program".into(),
             Target::Panels => "Perform › Audio and Composition panels".into(),
@@ -480,6 +484,7 @@ impl Target {
             Target::Solo(layer) => format!("Solo layer {}", layer + 1),
             Target::Deck(deck) => format!("Deck {}", deck + 1),
             Target::AudioGain => "Audio gain".into(),
+            Target::AudioRelease => "Audio release".into(),
             Target::AutoGain => "Auto gain".into(),
             Target::LargeProgram => "Large Program".into(),
             Target::Panels => "Panels".into(),
@@ -572,6 +577,7 @@ impl Target {
             | Target::Crossfader
             | Target::Cue { .. }
             | Target::AudioGain
+            | Target::AudioRelease
             | Target::Jam(_)
             | Target::Capture(_)
             | Target::Autopilot(_)
@@ -739,6 +745,7 @@ impl Target {
             | Target::Cue { .. }
             | Target::Deck(_)
             | Target::AudioGain
+            | Target::AudioRelease
             | Target::Capture(_)
             | Target::LightFeature { .. }
             | Target::Bpm
@@ -913,6 +920,7 @@ impl Target {
             | Target::Cue { .. }
             | Target::Deck(_)
             | Target::AudioGain
+            | Target::AudioRelease
             | Target::AutoGain
             | Target::LargeProgram
             | Target::Panels

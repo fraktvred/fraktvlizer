@@ -353,8 +353,15 @@ fn bypass_solo_deck_and_gain_follow_inputs() {
     }
     assert!(show.layers[0].bypass);
     app.mappings.pop();
-    app.control(Event::new(knob, 0.5), &mut show);
+    app.control(Event::new(knob.clone(), 0.5), &mut show);
     assert_eq!(app.levels.gain(), controls::MAX_GAIN / 2.0);
+    // Release runs over its whole range
+    assert!(targets.contains(&Target::AudioRelease));
+    app.mappings = vec![Mapping::new(Some(knob.clone()), Target::AudioRelease)];
+    for (value, release) in [(0.0, *control::RELEASE_RANGE.start()), (1.0, *control::RELEASE_RANGE.end())] {
+        app.control(Event::new(knob.clone(), value), &mut show);
+        assert_eq!(app.levels.release(), release);
+    }
     assert_eq!(Target::Deck(1).label(&show), format!("Deck › {} › show", crate::structure::deck_names(&show)[1]));
     // the switches beside the buttons: Auto tempo, Auto gain, a group's Solo and Bypass
     let (_, group) = crate::structure::group_layers(&mut show, &[0, 1]).unwrap();
