@@ -12,7 +12,7 @@ const PANELS: f32 = 172.0;
 const FOLDED: f32 = 24.0;
 /// What folding the panels frees; the large Program takes it, so the deck stays as it is.
 const FREED: f32 = PANELS - FOLDED;
-pub(super) const SEAM: f32 = 8.0;
+const SEAM: f32 = 8.0;
 /// Around the picture, room for its 2 px edge.
 const PAD: f32 = 4.0;
 /// What the large Program needs besides its picture: the seam, its strip and the pads.

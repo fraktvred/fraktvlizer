@@ -146,10 +146,6 @@ impl App {
             Some(rect) if self.patch_is_under() => {
                 self.clicked_half(ui, rect);
                 self.patch_under(ui, show, rect, full.size());
-                // the half clicked last has the keys, and says so along its top: for the patch on the seam's foot,
-                // so its strip looks as Program's does
-                let y = if self.pane_has_keys() { rect.top() + super::dock::SEAM - 1.0 } else { ui.max_rect().top() + 1.0 };
-                ui.painter().hline(rect.x_range(), y, Stroke::new(2.0, focus()));
             }
             Some(rect) => self.large_program(ui, show, rect, full.size()),
             None => {}
