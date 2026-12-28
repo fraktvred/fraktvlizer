@@ -108,6 +108,10 @@ impl Scene {
         let platform = v8::new_default_platform(0, false).make_shared();
         v8::V8::initialize_platform(platform);
         v8::V8::initialize();
+        #[cfg(windows)]
+        webgl::load(&super::wgl::find)?;
+        #[cfg(target_os = "linux")]
+        webgl::load(&super::egl::find)?;
         webgl::as_webgl();
         let mut isolate = v8::Isolate::new(v8::CreateParams::default());
         let (context, size, frame, params) = {

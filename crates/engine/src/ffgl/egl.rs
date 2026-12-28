@@ -4,7 +4,8 @@
 //!
 //! The display is tried as Mesa's surfaceless platform (the default GPU, no window system), then the
 //! first EGL device (NVIDIA's way without one), then the default display (X11 or Wayland). The
-//! context is a compatibility one, the newest the driver gives, as on Windows (`wgl.rs` says why).
+//! context is a compatibility one for plugins, the newest the driver gives, as on Windows (`wgl.rs` says
+//! why), and a core one for scenes (`host::make_context`).
 //! shortcut: plugins that load OpenGL through a GLX-only GLEW and check `glewInit`'s answer refuse
 //! under EGL (no GLX display); a GLX context while an X display is set would suit them, when one turns up.
 use super::{gl, memory};
@@ -32,6 +33,7 @@ const EGL_HEIGHT: i32 = 0x3056;
 const EGL_CONTEXT_MAJOR_VERSION: i32 = 0x3098;
 const EGL_CONTEXT_MINOR_VERSION: i32 = 0x30FB;
 const EGL_CONTEXT_OPENGL_PROFILE_MASK: i32 = 0x30FD;
+const EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT: i32 = 0x1;
 const EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT: i32 = 0x2;
 const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
 const EGL_PLATFORM_DEVICE_EXT: u32 = 0x313F;
@@ -93,7 +95,7 @@ fn open() -> Result<Libraries, String> {
 }
 
 /// The OpenGL or EGL function `name`: eglGetProcAddress, else the GL libraries' own. 0 when none has it.
-fn find(name: &CStr) -> usize {
+pub(super) fn find(name: &CStr) -> usize {
     let Ok(libraries) = libraries() else { return 0 };
     // SAFETY: a nul-terminated name
     let at = unsafe { (libraries.egl.get_proc_address)(name.as_ptr()) } as usize;
@@ -157,9 +159,10 @@ fn display(egl: &Egl) -> Result<Display, String> {
         .ok_or_else(|| "EGL found no GPU to draw on".to_string())
 }
 
-/// Makes an OpenGL context current on this thread, for the rest of the process, with every function
-/// the helper calls found.
-pub(super) fn make_context() -> Result<*mut c_void, String> {
+/// Makes an OpenGL context (`core` or compatibility) current on this thread, for the rest of the
+/// process, with every function the helper calls found.
+pub(super) fn make_context(core: bool) -> Result<*mut c_void, String> {
+    let profile = if core { EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT } else { EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT };
     let egl = &libraries()?.egl;
     let display = display(egl)?;
     let attributes = [
@@ -190,15 +193,8 @@ pub(super) fn make_context() -> Result<*mut c_void, String> {
     let context = [6, 5, 3, 1]
         .into_iter()
         .map(|minor| {
-            let attributes = [
-                EGL_CONTEXT_MAJOR_VERSION,
-                4,
-                EGL_CONTEXT_MINOR_VERSION,
-                minor,
-                EGL_CONTEXT_OPENGL_PROFILE_MASK,
-                EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT,
-                EGL_NONE,
-            ];
+            let attributes =
+                [EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, minor, EGL_CONTEXT_OPENGL_PROFILE_MASK, profile, EGL_NONE];
             // SAFETY: the display's config; the attribute list ends in EGL_NONE; no context shared
             unsafe { (egl.create_context)(display, config, std::ptr::null_mut(), attributes.as_ptr()) }
         })

@@ -80,7 +80,7 @@ fn super_binary(bundle: &Path) -> PathBuf {
 /// Why the plugin at `path` cannot run on this computer, read from the file alone; None when it can.
 pub fn not_for_this_computer(path: &Path) -> Option<String> {
     if super::is_scene(path) {
-        return (!cfg!(target_os = "macos")).then(|| "A three.js scene, which plays only in the app for macOS so far".into());
+        return None;
     }
     let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     let system = match extension.as_deref() {

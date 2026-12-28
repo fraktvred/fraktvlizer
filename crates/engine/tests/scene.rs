@@ -1,4 +1,4 @@
-//! A three.js scene in its helper process on wgpu's frames (macOS): `scenes/Test_Scene.three.js` comes
+//! A three.js scene in its helper process on wgpu's frames:`scenes/Test_Scene.three.js` comes
 //! back drawn, upright and with its inputs; a scene that cannot run says why. The test binary is its
 //! own helper (`serve_if_asked`), as the app is.
 //!
@@ -8,11 +8,11 @@
 
 fn main() {
     engine::ffgl::serve_if_asked();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     scenes::run();
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod scenes {
     use engine::ffgl::{Health, Helper, ParamKind, PluginKind};
     use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ mod scenes {
     pub fn run() {
         let gpu = engine::Gpu::open();
         a_scene_draws_upright_with_its_inputs(&gpu);
+        a_scene_cannot_draw_from_memory_in_no_buffer(&gpu);
         a_scene_that_cannot_run_says_why(&gpu);
         if let Some(file) = std::env::var_os("FRAKTVLIZER_SCENE") {
             draw_and_time(&gpu, Path::new(&file));
@@ -88,6 +89,26 @@ mod scenes {
             }
         }
         println!("scene: drawn upright, at two sizes, with its inputs");
+    }
+
+    /// Vertices and indices "at" an address with no buffer bound: a core context refuses both, a
+    /// compatibility one would read there and end the helper.
+    fn a_scene_cannot_draw_from_memory_in_no_buffer(gpu: &engine::Gpu) {
+        let file = std::env::temp_dir().join(format!("Address {}.three.js", std::process::id()));
+        let source = "export function create({ THREE, renderer }) { \
+             const scene = new THREE.Scene(); scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())); \
+             return { scene, renderer, camera: new THREE.Camera() }; } \
+             export function update() {} \
+             export function render({ scene, renderer, camera }) { renderer.render(scene, camera); const gl = renderer.getContext(); \
+             gl.bindVertexArray(gl.createVertexArray()); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); \
+             gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 4096); gl.drawArrays(gl.TRIANGLES, 0, 3); \
+             gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 4096); }";
+        std::fs::write(&file, source).unwrap();
+        let mut helper = Helper::start(&file).expect("the scene starts");
+        frames(gpu, &mut helper, (64, 64), &[], 0.0, 4);
+        assert_eq!(helper.health(), &Health::Running);
+        std::fs::remove_file(&file).unwrap();
+        println!("scene: nothing drawn from memory in no buffer");
     }
 
     fn a_scene_that_cannot_run_says_why(gpu: &engine::Gpu) {

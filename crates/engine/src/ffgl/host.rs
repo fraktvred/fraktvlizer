@@ -27,13 +27,11 @@ struct Inbox;
 /// What the helper runs: an FFGL plugin or a three.js scene.
 enum Guest {
     Plugin(Plugin),
-    #[cfg(target_os = "macos")]
     Scene(Box<super::scene::Scene>),
 }
 
 impl Guest {
     fn load(path: &std::path::Path) -> Result<Guest, String> {
-        #[cfg(target_os = "macos")]
         if super::is_scene(path) {
             return super::scene::Scene::load(path).map(|scene| Guest::Scene(Box::new(scene)));
         }
@@ -43,7 +41,6 @@ impl Guest {
     fn info(&self) -> &super::PluginInfo {
         match self {
             Guest::Plugin(plugin) => &plugin.info,
-            #[cfg(target_os = "macos")]
             Guest::Scene(scene) => &scene.info,
         }
     }
@@ -51,7 +48,6 @@ impl Guest {
     fn instantiate(&mut self, width: u32, height: u32) -> Result<(), String> {
         match self {
             Guest::Plugin(plugin) => plugin.instantiate(width, height),
-            #[cfg(target_os = "macos")]
             Guest::Scene(scene) => scene.instantiate(width, height),
         }
     }
@@ -62,7 +58,6 @@ impl Guest {
                 plugin.set_values(values);
                 plugin.set_time(time, bpm, bar_phase);
             }
-            #[cfg(target_os = "macos")]
             Guest::Scene(scene) => scene.set(values, time),
         }
     }
@@ -71,10 +66,26 @@ impl Guest {
     fn process(&mut self, input: Option<gl::GLuint>, to: gl::GLuint, width: u32, height: u32) -> Result<(), String> {
         match self {
             Guest::Plugin(plugin) => plugin.process(input, to, width, height),
-            #[cfg(target_os = "macos")]
             Guest::Scene(scene) => scene.process(to),
         }
     }
+}
+
+/// Makes the OpenGL context for what will be loaded current. A scene must have a core one, which refuses
+/// to draw from memory that is in no buffer: it is somebody's script, and a compatibility context would
+/// read wherever an offset of its points. macOS has only core ones.
+fn make_context(path: &std::path::Path) -> Result<*mut c_void, String> {
+    let core = super::is_scene(path);
+    #[cfg(target_os = "macos")]
+    let context = {
+        let _ = core;
+        gl::make_context()
+    };
+    #[cfg(windows)]
+    let context = super::wgl::make_context(core);
+    #[cfg(target_os = "linux")]
+    let context = super::egl::make_context(core);
+    context
 }
 
 /// How long the surfaces may take to arrive after `Surfaces`.
@@ -173,17 +184,12 @@ impl Knobs {
 }
 
 fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     let inbox = Inbox::check_in(service)?;
-    #[cfg(target_os = "macos")]
-    let context = gl::make_context()?;
     #[cfg(windows)]
-    let (inbox, context) = (Inbox, super::wgl::make_context()?);
-    #[cfg(windows)]
-    let _ = service;
-    #[cfg(target_os = "linux")]
-    let (inbox, context) = (Inbox::check_in(service)?, super::egl::make_context()?);
+    let (inbox, _) = (Inbox, service);
     let knobs = Knobs::read();
+    let mut context = std::ptr::null_mut();
     let mut plugin: Option<Guest> = None;
     let mut frames: Option<Frames> = None;
     for line in std::io::stdin().lock().lines() {
@@ -191,7 +197,9 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
         let message: ToHost = serde_json::from_str(&line).map_err(|e| format!("the app said {line:?}: {e}"))?;
         match message {
             ToHost::Load { path } => {
-                let loaded = Guest::load(std::path::Path::new(&path))?;
+                let path = std::path::Path::new(&path);
+                context = make_context(path)?;
+                let loaded = Guest::load(path)?;
                 say(out, &FromHost::Loaded(loaded.info().clone()));
                 plugin = Some(loaded);
             }

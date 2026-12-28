@@ -14,7 +14,7 @@
 //! (`wgl`, `egl`) takes it in (OpenGL's EXT_memory_object); the rest is as on macOS. Elsewhere
 //! `serve_if_asked` refuses.
 //!
-//! A three.js scene (`scene`, macOS so far) runs in the same helper as a source, V8 in the plugin's place.
+//! A three.js scene (`scene`) runs in the same helper as a source, V8 in the plugin's place.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -40,7 +40,7 @@ mod mach;
 mod memory;
 #[cfg(target_os = "macos")]
 mod metal;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod scene;
 #[cfg(any(windows, target_os = "linux"))]
 mod vulkan;

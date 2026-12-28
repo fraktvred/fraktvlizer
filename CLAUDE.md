@@ -10,7 +10,7 @@ This file holds only what the code cannot tell you: decisions, invariants, gotch
 
 Not built: FBX and bones (each a later task, in that order), the minus side of the lights offset (ask after the Lightboks), MIDI/OSC output beyond echo (mapped values go back to their sources since 2026-11-22, `crates/control` "Echo"; no device profiles), video sound.
 
-**FFGL plugins** (Resolume's FreeFrame GL 2, user 2026-12-03) play as effects and sources, each in its own helper process, on all three systems. Decisions and state: `.claude/rules/engine-ffgl.md` (loads with `ffgl.rs`, `ffgl/`, `plugins.rs`). Read it before touching plugins from anywhere else. **three.js scenes** (`.three.js` files, user 2026-12-28, untried) play as sources in the same helper, the real three.js in V8 (the `v8` crate), on macOS only so far; same rules file.
+**FFGL plugins** (Resolume's FreeFrame GL 2, user 2026-12-03) play as effects and sources, each in its own helper process, on all three systems. Decisions and state: `.claude/rules/engine-ffgl.md` (loads with `ffgl.rs`, `ffgl/`, `plugins.rs`). Read it before touching plugins from anywhere else. **three.js scenes** (`.three.js` files, user 2026-12-28, untried) play as sources in the same helper, the real three.js in V8 (the `v8` crate), on all three systems (Windows only compiled, not yet linked or run); same rules file.
 
 Hardware: outputs have played on a second monitor (2026-11-20) and a real projector (user, 2026-11-26: worked fine); controllers, cameras and DMX lights were tried for 1.0 (user, 2026-12-03).
 

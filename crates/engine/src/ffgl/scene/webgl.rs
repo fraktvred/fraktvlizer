@@ -182,6 +182,51 @@ gl_functions! {
     fn glUniformMatrix4fv(at: i32, count: i32, transpose: u8, values: *const f32);
 }
 
+const GL_ARRAY_BUFFER_BINDING: u32 = 0x8894;
+const GL_ELEMENT_ARRAY_BUFFER_BINDING: u32 = 0x8895;
+
+fn is_bound(binding: u32) -> bool {
+    let mut buffer = 0;
+    // SAFETY: the context is current; a binding is one number
+    unsafe { glGetIntegerv(binding, &mut buffer) };
+    buffer != 0
+}
+
+/// With no buffer bound these take an offset for an address. A core context should refuse that, but Mesa
+/// goes there and crashes; they do nothing instead, as in a browser.
+mod from_buffers {
+    use super::*;
+
+    pub unsafe fn draw_elements(mode: u32, count: i32, kind: u32, offset: usize) {
+        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) {
+            // SAFETY: as the caller promises; the offset is into a buffer
+            unsafe { glDrawElements(mode, count, kind, offset) };
+        }
+    }
+
+    pub unsafe fn draw_elements_instanced(mode: u32, count: i32, kind: u32, offset: usize, instances: i32) {
+        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) {
+            // SAFETY: as above
+            unsafe { glDrawElementsInstanced(mode, count, kind, offset, instances) };
+        }
+    }
+
+    pub unsafe fn attribute(at: u32, size: i32, kind: u32, normalised: u8, stride: i32, offset: usize) {
+        if is_bound(GL_ARRAY_BUFFER_BINDING) {
+            // SAFETY: as above
+            unsafe { glVertexAttribPointer(at, size, kind, normalised, stride, offset) };
+        }
+    }
+
+    pub unsafe fn whole_attribute(at: u32, size: i32, kind: u32, stride: i32, offset: usize) {
+        if is_bound(GL_ARRAY_BUFFER_BINDING) {
+            // SAFETY: as above
+            unsafe { glVertexAttribIPointer(at, size, kind, stride, offset) };
+        }
+    }
+}
+use from_buffers::{attribute, draw_elements, draw_elements_instanced, whole_attribute};
+
 /// A number as JavaScript gives it, turned into what an OpenGL call takes.
 trait FromJs {
     fn from_js(scope: &Scope, value: v8::Local<v8::Value>) -> Self;
@@ -378,8 +423,8 @@ pub(super) fn native<'s>(scope: &mut Scope<'s, '_>) -> v8::Local<'s, v8::Object>
         "enableVertexAttribArray" glEnableVertexAttribArray(u32);
         "drawArrays" glDrawArrays(u32, i32, i32);
         "drawArraysInstanced" glDrawArraysInstanced(u32, i32, i32, i32);
-        "drawElements" glDrawElements(u32, i32, u32, usize);
-        "drawElementsInstanced" glDrawElementsInstanced(u32, i32, u32, usize, i32);
+        "drawElements" draw_elements(u32, i32, u32, usize);
+        "drawElementsInstanced" draw_elements_instanced(u32, i32, u32, usize, i32);
         "flush" glFlush();
         "finish" glFinish();
         "frontFace" glFrontFace(u32);
@@ -399,8 +444,8 @@ pub(super) fn native<'s>(scope: &mut Scope<'s, '_>) -> v8::Local<'s, v8::Object>
         "texParameterf" glTexParameterf(u32, u32, f32);
         "texParameteri" glTexParameteri(u32, u32, i32);
         "vertexAttribDivisor" glVertexAttribDivisor(u32, u32);
-        "vertexAttribPointer" glVertexAttribPointer(u32, i32, u32, u8, i32, usize);
-        "vertexAttribIPointer" glVertexAttribIPointer(u32, i32, u32, i32, usize);
+        "vertexAttribPointer" attribute(u32, i32, u32, u8, i32, usize);
+        "vertexAttribIPointer" whole_attribute(u32, i32, u32, i32, usize);
         "vertexAttrib1f" glVertexAttrib1f(u32, f32);
         "vertexAttrib2f" glVertexAttrib2f(u32, f32, f32);
         "vertexAttrib3f" glVertexAttrib3f(u32, f32, f32, f32);
