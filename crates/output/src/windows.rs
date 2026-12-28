@@ -219,7 +219,15 @@ impl Output {
         for (index, ((window, shown), (display, off, on_top))) in self.windows.iter_mut().zip(wanted).enumerate() {
             let (display, on_top) = placed(display, self.monitors.len(), off, on_top);
             let monitor = display.map(|display| &self.monitors[display]);
-            if let Some(strayed) = sending(shown, display, relisted, monitor.is_some_and(|monitor| on(window, monitor))) {
+            // asked only of freshly listed displays: winit panics on the size of one that is gone
+            let there = relisted && monitor.is_some_and(|monitor| on(window, monitor));
+            if let Some(strayed) = sending(shown, display, relisted, there) {
+                // winit on Windows drops no title bar while it holds a window for minimised, yet restores
+                // and moves it: an output minimised by its button came up framed on the projector, at a show
+                // (2026-12-27). Before its size is read below, which is 0 while minimised.
+                if cfg!(windows) {
+                    window.set_minimized(false);
+                }
                 // back to the normal level first: on macOS `fill` then sets its own, elsewhere on top goes with the window
                 if shown.2 {
                     window.set_window_level(WindowLevel::Normal);
@@ -329,8 +337,14 @@ pub(crate) fn holds(display: (f64, f64, f64, f64), display_scale: f64, at: (f64,
     (left..left + width).contains(&x) && (top..top + height).contains(&y)
 }
 
-/// Whether `window` is on `monitor`; a platform that cannot tell (Wayland) counts as yes.
+/// Whether `window` is on `monitor`; a platform that cannot tell (Wayland) counts as yes. On Windows
+/// whether its picture covers `monitor` exactly, which a title bar or a display that changed its
+/// resolution breaks; one minimised since is left alone.
 fn on(window: &Window, monitor: &MonitorHandle) -> bool {
+    if cfg!(windows) {
+        return window.is_minimized() == Some(true)
+            || (window.inner_size() == monitor.size() && window.inner_position().is_ok_and(|at| at == monitor.position()));
+    }
     window.current_monitor().is_none_or(|current| current == *monitor)
 }
 
@@ -393,9 +407,15 @@ fn set_level(window: &Window, level: isize, stationary: bool) {
 
 #[cfg(not(target_os = "macos"))]
 fn fill(window: &Window, monitor: Option<&MonitorHandle>, _primary: Option<&MonitorHandle>) -> bool {
-    // borderless fullscreen names its display, so it always lands; `on` repairs a later stray
     window.set_fullscreen(monitor.map(|monitor| Fullscreen::Borderless(Some(monitor.clone()))));
-    true
+    // Linux moves it later, so only `on` can tell, at the next look
+    let Some(monitor) = monitor.filter(|_| cfg!(windows)) else { return true };
+    if !on(window, monitor) {
+        // winit does nothing when asked for the full screen it believes it has, so place it by hand
+        window.set_outer_position(monitor.position());
+        let _ = window.request_inner_size(monitor.size());
+    }
+    on(window, monitor)
 }
 
 impl Output {
