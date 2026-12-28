@@ -45,6 +45,7 @@ mod keys;
 mod layout;
 mod lfo_editor;
 mod lights;
+mod logos;
 mod mapping;
 mod media;
 mod menu;
