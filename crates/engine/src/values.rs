@@ -161,10 +161,12 @@ impl Values {
 
     /// A patch whose node of pass `pass` keeps frames (`Patch::remembering`): `frames`' two numbers for that node,
     /// in row `pass` of `u.chain` (a patch fuses nothing, so the rows are free), read by its `past` / `prev`, and
-    /// as `after` the beat of the frame it last kept in `z` (its `every_beat`), this one's going into `last`.
+    /// as `after` the beat of the frame it last kept in `z` (its `every_beat`), this one's going into `last`; in `w`
+    /// the seconds since then (a Last frame node's Fade), 0 where the clock went back.
     pub(crate) fn patch_memory(mut self, pass: usize, kept: usize, newest: usize, last: &mut [f32; 2]) -> Values {
         let at = CHAIN_AT + pass * 4;
-        (self.0[at], self.0[at + 1], self.0[at + 2]) = (kept as f32, newest as f32, last[1]);
+        let since = (self.0[0] - last[0]).max(0.0);
+        self.0[at..at + 4].copy_from_slice(&[kept as f32, newest as f32, last[1], since]);
         *last = [self.0[0], self.0[1]];
         self
     }

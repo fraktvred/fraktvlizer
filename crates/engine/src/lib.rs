@@ -105,10 +105,10 @@ pub use object::{
     Body, CRAZY, Child, DEPTH_VALUE, GENERATIVE, MOST_SUBDIVISION, Object, PLACEMENT, SHAPE_STEPS, SHAPES, SourceDef, placement_reading,
 };
 pub use patch::{
-    BLEND_NAME, CAMERA_NODE, FIELD_KIT, MOST_MEDIA, MOST_PASSES, MOST_PAST_RINGS, MOST_STOPS, Node, OBJECT_NODE, OPERATORS, OUTPUT,
-    PATCH_PARAMS, Patch, Port, RAMP_BLEND, RAMP_BLENDS, RAMP_NODE, RAMP_STOPS, RampStop, SHADER, STOP_VALUES, Snapshot, Snapshots,
-    TEXT_NODE, TEXTURE_NODE, VIDEO_NODE, Wire, about, generator_as_shader, kit_examples, look, ramp_colour, ramp_port, ramp_stops,
-    templates,
+    BLEND_NAME, CAMERA_NODE, FIELD_KIT, LAST_FRAME_NODE, MOST_MEDIA, MOST_PASSES, MOST_PAST_RINGS, MOST_STOPS, Node, OBJECT_NODE,
+    OPERATORS, OUTPUT, PATCH_PARAMS, Patch, Port, RAMP_BLEND, RAMP_BLENDS, RAMP_NODE, RAMP_STOPS, RampStop, SHADER, STOP_VALUES, Snapshot,
+    Snapshots, TEXT_NODE, TEXTURE_NODE, VIDEO_NODE, Wire, about, generator_as_shader, kit_examples, look, ramp_colour, ramp_port,
+    ramp_stops, templates,
 };
 pub use picture::Picture;
 pub use pipelines::{Builds, Pipelines};

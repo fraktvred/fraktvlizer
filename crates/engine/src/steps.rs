@@ -137,15 +137,15 @@ pub(crate) const POST_PLACE: usize = 1 << 40;
 pub(crate) const PATCH_PLACE: usize = 1 << 41;
 
 /// A copy into the frames a patch's node keeps (`Patch::remembering`): the picture `from` (a pass, or a layer of
-/// the media) into layer `layer` of `key`, before pass `pass` draws (its input, for `past`) or after it (its own,
-/// for `prev`).
+/// the media) into layer `layer` of `key`, which pass `pass` reads: before that draws (its input, for `past`) or
+/// once pass `after` has (its own, for `prev`; a Last frame node's input).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PatchRemember {
     pub(crate) pass: usize,
     pub(crate) key: FramesKey,
     pub(crate) layer: usize,
     pub(crate) from: patch::Drawn,
-    pub(crate) before: bool,
+    pub(crate) after: Option<usize>,
 }
 
 /// The values a clip's gliding parameters (`GeneratorDef::glides`, `EffectDef::glides`) last went to
@@ -640,21 +640,18 @@ impl Engine {
         for kept in self.patch_memory.get(&graph).cloned().unwrap_or_default() {
             let key = (Chain::Clip(slot.0, slot.1), PATCH_PLACE + kept.node as usize, kept.effect);
             self.carry_into_fade(key);
+            if kept.effect == patch::LOOP && !self.frames.contains_key(&key) {
+                let made = self.make_loop_frame();
+                self.frames.insert(key, made);
+            }
             let (newest, before, next) = self.next_frame(key, kept.memory);
             let frames = self.frames.get_mut(&key).expect("made by next_frame");
             let count = frames.layers.len();
             let last = &mut frames.last;
             // as `object_effect_step`: an input is kept before the node reads it, an output after
-            match kept.input {
-                Some(input) => {
-                    values = values.patch_memory(kept.pass, (before + 1).min(count), next, last);
-                    remembers.push(PatchRemember { pass: kept.pass, key, layer: next, from: input, before: true });
-                }
-                None => {
-                    values = values.patch_memory(kept.pass, before, newest, last);
-                    remembers.push(PatchRemember { pass: kept.pass, key, layer: next, from: patch::Drawn::Pass(kept.pass), before: false });
-                }
-            }
+            let (have, read) = if kept.after.is_none() { ((before + 1).min(count), next) } else { (before, newest) };
+            values = values.patch_memory(kept.pass, have, read, last);
+            remembers.push(PatchRemember { pass: kept.pass, key, layer: next, from: kept.from, after: kept.after });
         }
         (values, remembers)
     }

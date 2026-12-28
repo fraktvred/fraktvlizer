@@ -324,6 +324,13 @@ impl Engine {
         Frames { last: [0.0; 2], bind, ring, layers, newest: count as usize - 1, kept: 0 }
     }
 
+    /// The one frame a patch's Last frame node keeps, in `WORK_FORMAT`: a picture goes round a loop over and over, and
+    /// 8 bits' rounding would add up to bands and leave ghosts no Fade takes to black.
+    pub(crate) fn make_loop_frame(&self) -> Frames {
+        let (layers, bind, ring) = self.make_viewed_ring(1, self.size, WORK_FORMAT);
+        Frames { last: [0.0; 2], bind, ring, layers, newest: 0, kept: 0 }
+    }
+
     /// `count` texture layers of `size`: a view of each to draw into, and all of them bound to read.
     pub(crate) fn make_ring(&self, count: u32, size: (u32, u32), format: wgpu::TextureFormat) -> (Vec<wgpu::TextureView>, wgpu::BindGroup) {
         let (layers, bind, _) = self.make_viewed_ring(count, size, format);

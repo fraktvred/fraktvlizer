@@ -79,6 +79,39 @@ fn a_wire_back_up_the_chain_would_loop() {
     assert!(!patch.would_loop(a, c), "a second way down the chain is no loop");
 }
 
+/// Wires may loop through a Last frame node: no fault, the node and its input each take a pass, and past the room
+/// for passes it is said. Bypassed it opens the loop; unwired it is black without a word.
+#[test]
+fn a_loop_through_a_last_frame_node_compiles() {
+    let mut patch = Patch::starter(); // Plasma 2 → Output 1
+    let (lighten, last) = (patch.add("Lighten", [0.0; 2]), patch.add(LAST_FRAME_NODE, [0.0; 2]));
+    assert!(patch.forgetful().is_empty(), "read by nothing");
+    patch.connect(2, lighten, 0);
+    patch.connect(last, lighten, 1);
+    patch.connect(lighten, 1, 0);
+    assert!(patch.forgetful().is_empty(), "nothing wired in");
+    assert!(!patch.would_loop(lighten, last) && !patch.would_loop(last, last));
+    patch.connect(lighten, last, 0);
+    assert_eq!(crate::patch_problems(&patch), Vec::new());
+    assert_eq!(patch.passes(), [last, lighten]);
+    let kept = Remembering { pass: 0, node: last, effect: LOOP, memory: Memory::Output, from: Drawn::Pass(1), after: Some(1) };
+    assert_eq!(patch.remembering(&patch.passes()), [kept]);
+    let bypass = |patch: &mut Patch, on: bool| patch.nodes.iter_mut().find(|node| node.id == last).unwrap().bypass = on;
+    bypass(&mut patch, true);
+    assert_eq!(crate::patch_problems(&patch), Vec::new());
+    assert!(patch.remembering(&patch.passes()).is_empty());
+    bypass(&mut patch, false);
+    // six Blurs of the Plasma before the loop take every pass
+    let mut before = 2;
+    for _ in 0..MOST_PASSES + 1 {
+        let blur = patch.add("Spin blur", [0.0; 2]);
+        patch.connect(before, blur, 0);
+        before = blur;
+    }
+    patch.connect(before, lighten, 0);
+    assert_eq!(patch.forgetful(), [last]);
+}
+
 #[test]
 fn a_named_node_names_its_parameters_in_perform() {
     let mut patch = Patch::starter();

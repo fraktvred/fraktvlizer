@@ -452,6 +452,80 @@ mod tests {
         assert!(light(&kept[7]) > light(&kept[1]), "Feedback only brightens");
     }
 
+    /// A Last frame node outside a loop shows exactly what its input drew the frame before (Fade 0), black at first.
+    #[test]
+    fn a_last_frame_node_is_one_frame_late() {
+        let mut patch = chain(&["Plasma", crate::LAST_FRAME_NODE]);
+        patch.nodes[2].ports[0].param.value = 0.0;
+        let (late, [mut engine, _]) = both((320, 180), &patch);
+        let (live, [mut now, _]) = both((320, 180), &chain(&["Plasma"]));
+        let mut before = None;
+        for frame in 0..4 {
+            let seconds = 1.0 + frame as f32 * 0.2;
+            let signals = Signals { beat: seconds * 2.0, seconds, ..Signals::default() };
+            engine.render(&late, seconds, &signals);
+            let shown = engine.read_preview();
+            now.render(&live, seconds, &signals);
+            let drawn = now.read_preview();
+            match before.replace(drawn.clone()) {
+                Some(before) => {
+                    let most = |a: &[u8]| a.iter().zip(&shown).map(|(a, b)| a.abs_diff(*b)).max();
+                    assert!(most(&before) <= Some(1), "frame {frame}: {:?} off the frame before", most(&before));
+                    assert!(most(&drawn) > Some(8), "the Plasma moves");
+                }
+                None => assert!(shown.chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]), "nothing kept yet"),
+            }
+        }
+    }
+
+    /// Wires in a loop through a Last frame node: each frame changes the last one, also where only the loop reads a
+    /// node, an Add in it stays a picture, and Fade takes it to black. As one shader (and in pictures) it is open.
+    #[test]
+    fn a_loop_through_a_last_frame_node_builds_up_and_fades() {
+        // Plasma 2 and the loop into a blend 3, out; only the loop reads the Transform 4 that shrinks it
+        let looped = |blend: &str, fade: f32| {
+            let mut patch = chain(&["Plasma", blend]);
+            let shrink = patch.add("Transform", [0.0; 2]);
+            let last = patch.add(crate::LAST_FRAME_NODE, [0.0; 2]);
+            patch.nodes[3].ports[0].param.value = 0.4;
+            patch.nodes[4].ports[0].param.value = fade;
+            patch.connect(3, shrink, 0);
+            patch.connect(shrink, last, 0);
+            patch.connect(last, 3, 1);
+            assert_eq!(crate::patch_problems(&patch), Vec::new());
+            patch
+        };
+        let at = |seconds: f32| Signals { beat: 1.3, seconds, ..Signals::default() };
+        let light = |pixels: &[u8]| pixels.iter().map(|value| *value as f32).sum::<f32>();
+        let (show, [mut split, mut whole]) = both((320, 180), &looped("Lighten", 0.0));
+        let frames = |engine: &mut Engine| -> Vec<Vec<u8>> {
+            (0..8)
+                .map(|_| {
+                    engine.render(&show, 1.7, &at(1.7));
+                    engine.read_preview()
+                })
+                .collect()
+        };
+        let (kept, open) = (frames(&mut split), frames(&mut whole));
+        assert_eq!(split.frames.len(), 1, "one frame kept, for the node");
+        assert!(light(&kept[1]) > light(&kept[0]) && light(&kept[7]) > light(&kept[1]), "the loop builds up");
+        assert!(open[0] == open[7] && open[0] == kept[0], "without frames the loop is open");
+
+        // an Add whose source goes black after a while: whatever it added up is gone soon after
+        let (mut show, [mut engine, _]) = both((320, 180), &looped("Add", 0.5));
+        for frame in 0..60 {
+            engine.render(&show, 1.7 + frame as f32 / 60.0, &at(1.7));
+        }
+        assert!(light(&engine.read_preview()) > light(&open[0]), "added up");
+        let patch = show.layers[0].clips[0].as_mut().and_then(|clip| clip.patch.as_mut()).expect("the patch");
+        patch.disconnect(3, 0);
+        for frame in 60..180 {
+            engine.render(&show, 1.7 + frame as f32 / 60.0, &at(1.7));
+        }
+        let rest = engine.read_preview();
+        assert!(rest.chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]), "Fade takes the loop to black");
+    }
+
     /// An edit of the graph keeps a memory node's frames: while the new graph's passes build in the background
     /// the slot plays its last graph drawn in passes, so its frames are moved on every render and not swept.
     #[test]
@@ -525,7 +599,7 @@ mod tests {
         let mut patch = chain(&[crate::TEXTURE_NODE, "RGB delay"]);
         assert!(patch.passes().iter().all(|id| *id != 2), "the Texture node takes no pass");
         let kept = patch.remembering(&patch.passes());
-        assert_eq!(kept.iter().map(|kept| kept.input).collect::<Vec<_>>(), [Some(patch::Drawn::Media(0))]);
+        assert_eq!(kept.iter().map(|kept| (kept.from, kept.after)).collect::<Vec<_>>(), [(patch::Drawn::Media(0), None)]);
         patch.nodes[1].path = Some("/nowhere/at/all.png".into());
         let (show, [mut engine, _]) = both((64, 36), &patch);
         for _ in 0..3 {

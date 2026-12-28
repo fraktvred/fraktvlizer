@@ -106,6 +106,7 @@ fn built() -> Vec<(&'static str, &'static str, Patch)> {
         ("Ring dive", "Orange and cyan rings, diving", saved(include_str!("../../templates/ring_dive.json"))),
         ("Bulb grid", "Strudel in cube tiles", saved(include_str!("../../templates/bulb_grid.json"))),
         ("Halftone riot", "Glitch dots; fader to calm", halftone_riot()),
+        ("Feedback cube", "4D cube trailing round a loop", feedback_cube()),
         ("Camera ghost", "Camera edges in cold blue", camera_ghost()),
         ("Shader starter", "Spiral rings in WGSL to edit", shader_starter()),
     ]
@@ -142,6 +143,22 @@ fn halftone_riot() -> Patch {
         b.set(halftone, "Size", 0.95).set(glitch, "Amount", 0.0).set(displace, "Amount", 0.15);
         b.set(ramp, "hue_2", 0.883).set(ramp, "saturation_2", 0.975).set(ramp, "brightness_2", 0.864);
     });
+    b.0
+}
+
+/// A tesseract's lines in one colour with a loop behind them: each frame the last one comes back a little larger,
+/// turned and further round the colour wheel. In a tile, where a loop is open, the glowing cube alone.
+fn feedback_cube() -> Patch {
+    let mut b = Build::new(5);
+    let cube = b.node("Wireframe", (0, 0), &[("Size", 0.4), ("Width", 0.2)]);
+    let ramp = b.node(RAMP_NODE, (1, 0), &[("hue_2", 0.52), ("saturation_2", 0.8), ("brightness_2", 1.0)]);
+    let lighten = b.node("Lighten", (2, 0), &[]);
+    let last = b.node(LAST_FRAME_NODE, (3, 1), &[("fade", 0.22)]);
+    let grow = b.node("Transform", (2, 1), &[("zoom", 0.506), ("rotate", 0.003)]);
+    let hue = b.node("Hue", (1, 1), &[("Shift", 0.006)]);
+    let bloom = b.node("Bloom", (4, 0), &[("Amount", 0.4)]);
+    b.chain(&[cube, ramp, lighten, bloom]).wire(lighten, last, 0).wire(last, grow, 0).wire(grow, hue, 0).wire(hue, lighten, 1);
+    b.shown(cube, &["Shape"]).shown(last, &["fade"]).shown(grow, &["zoom", "rotate"]).shown(hue, &["Shift"]);
     b.0
 }
 

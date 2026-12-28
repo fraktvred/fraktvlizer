@@ -165,8 +165,10 @@ pub(crate) fn lay_out(
                 .filter_map(|(at, (step, _))| if let Step::IntoPass(_, pass, way) = step { Some((at, *pass, *way)) } else { None })
                 .collect();
             for pass in 0..count {
-                let of_pass = || remembers.iter().enumerate().filter(move |(_, remember)| remember.pass == pass);
-                passes.extend(of_pass().filter(|(_, remember)| remember.before).map(|(at, remember)| copy(at, remember)));
+                let copies = |when: &dyn Fn(&PatchRemember) -> bool| -> Vec<Pass> {
+                    remembers.iter().enumerate().filter(|(_, remember)| when(remember)).map(|(at, remember)| copy(at, remember)).collect()
+                };
+                passes.extend(copies(&|remember| remember.after.is_none() && remember.pass == pass));
                 let into = Place::PatchPass(size, pass);
                 let way = ways.iter().find(|(_, of, _)| *of == pass);
                 match way {
@@ -195,7 +197,7 @@ pub(crate) fn lay_out(
                     }
                     _ => passes.push(Pass { what: What::PatchPass(pass), step: index, layer, size, into, from: None, clears: false }),
                 }
-                passes.extend(of_pass().filter(|(_, remember)| !remember.before).map(|(at, remember)| copy(at, remember)));
+                passes.extend(copies(&|remember| remember.after == Some(pass)));
             }
         }
         let pass = |into, from| Pass { what: What::Step, step: index, layer, size, into, from, clears: clearing == Some(index) };

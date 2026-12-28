@@ -15,17 +15,22 @@ pub const MOST_PAST_RINGS: usize = 2;
 /// has; 4 until Text nodes joined, 2026-12-28); later ones draw black and are said.
 pub const MOST_MEDIA: usize = 8;
 
-/// A node of a patch drawn in passes that keeps frames (`Patch::remembering`): its pass, its id, what it keeps,
-/// and for `Memory::Input` where its input was drawn, which is copied into its ring before it is drawn.
+/// A node of a patch drawn in passes that keeps frames (`Patch::remembering`): the pass that reads them, its id,
+/// what it keeps, and which picture is copied into them when.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Remembering {
     pub(crate) pass: usize,
     pub(crate) node: u32,
-    /// Its effect, by index in `EFFECTS`.
+    /// Its effect, by index in `EFFECTS`; `LOOP` for a Last frame node.
     pub(crate) effect: usize,
     pub(crate) memory: Memory,
-    pub(crate) input: Option<Drawn>,
+    pub(crate) from: Drawn,
+    /// The pass it is copied after, or None for before `pass` is drawn (`Memory::Input`, whose newest frame is now).
+    pub(crate) after: Option<usize>,
 }
+
+/// `Remembering::effect` of a Last frame node, which is no effect: apart from every index in `EFFECTS`.
+pub(crate) const LOOP: usize = usize::MAX;
 
 /// A texture a patch's node was drawn into before its passes read it: a pass, or a layer of its media.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,12 +66,39 @@ pub(crate) fn shows_media(node: &Node) -> bool {
     [TEXT_NODE, TEXTURE_NODE, VIDEO_NODE, OBJECT_NODE].contains(&node.kind.as_str())
 }
 
-/// What `node` keeps of earlier frames: its effect's `Memory`, none when bypassed or not an effect.
+/// What `node` keeps of earlier frames: its effect's `Memory`, one picture for a Last frame node, none when bypassed
+/// or any other node.
 fn memory_of(node: &Node) -> Memory {
+    if loops(node) {
+        return Memory::Output;
+    }
     match EFFECTS.iter().find(|def| def.name == node.kind) {
         Some(def) if !node.bypass => def.memory(),
         _ => Memory::None,
     }
+}
+
+/// Whether `node` is a Last frame node that plays: its input is read a frame later, so it is drawn before it.
+fn loops(node: &Node) -> bool {
+    node.kind == LAST_FRAME_NODE && !node.bypass
+}
+
+/// A Last frame node's `last_frame` and `since_last` where it keeps no frame (pictures, one shader, bypassed):
+/// black, so a loop is open there and the picture is the patch without it.
+const LAST_STUB: &str = "\nfn last_frame(uv: vec2f) -> vec3f { return vec3f(0.0); }\nfn since_last() -> f32 { return 0.0; }";
+
+/// `LAST_STUB` with the frame kept for pass `k`. Held to 0..1: whatever a loop adds up comes round again, so an Add
+/// in it would grow without end, and one pixel that is no number would spread over the picture for good.
+fn last_reads(k: usize) -> String {
+    format!(
+        "
+fn last_frame(uv: vec2f) -> vec3f {{
+    if (u.chain[{k}].x < 0.5) {{ return vec3f(0.0); }}
+    let c = textureSampleLevel(patch_hist{k}, patch_smp, uv, i32(u.chain[{k}].y), 0.0);
+    return clamp(c.rgb * c.a, vec3f(0.0), vec3f(1.0));
+}}
+fn since_last() -> f32 {{ return u.chain[{k}].w; }}"
+    )
 }
 
 /// `memory` reads of the ring bound at pass `k` (`patch_hist{k}`, kept and newest in `u.chain[k]`, written by
@@ -126,6 +158,10 @@ fn samples(reader: &Node, input: usize) -> bool {
     }
     if colours_through_vivid(&reader.kind) {
         return input == 0;
+    }
+    // what it keeps is a copy of its input's texture
+    if loops(reader) {
+        return true;
     }
     if let Some(def) = EFFECTS.iter().find(|def| def.name == reader.kind) {
         return !def.fuses();
@@ -199,8 +235,7 @@ impl Patch {
     /// more than once a pixel, or keeping frames) or wants it only as a chain effect.
     fn wanting_passes(&self) -> Vec<(u32, bool)> {
         let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
-        let mut order = Vec::new();
-        self.order(output, &mut order);
+        let order = self.drawn();
         let rings: Vec<u32> = (order.iter().copied())
             .filter(|id| self.node(*id).is_some_and(|node| memory_of(node) == Memory::Input))
             .take(MOST_PAST_RINGS)
@@ -252,9 +287,9 @@ impl Patch {
     }
 
     /// The nodes of `passes` that keep frames: every one keeping its own last output, the first
-    /// `MOST_PAST_RINGS` keeping their inputs, and of those only one whose input is a pass too (a memory
-    /// effect samples its input, so it always is unless the passes ran out). The engine works this out once
-    /// per graph, from the same passes it compiles with (`want_patch_split`).
+    /// `MOST_PAST_RINGS` keeping their inputs, every Last frame node, and of those two only one whose input is a
+    /// pass too (a memory effect samples its input, so it always is unless the passes ran out). The engine works
+    /// this out once per graph, from the same passes it compiles with (`want_patch_split`).
     pub(crate) fn remembering(&self, passes: &[u32]) -> Vec<Remembering> {
         let media = self.media_layers();
         let mut rings = 0;
@@ -266,19 +301,25 @@ impl Patch {
                 let pass = passes.iter().position(|had| *had == source.id).map(Drawn::Pass);
                 pass.or_else(|| media.iter().find(|(node, _)| *node == source.id).map(|(_, layer)| Drawn::Media(*layer)))
             });
-            match memory {
+            if loops(node) {
+                let Some(from) = input else { continue };
+                // never before its own pass has read the last one, which for an input outside the loop is drawn later
+                let after = if let Drawn::Pass(source) = from { source.max(pass) } else { pass };
+                kept.push(Remembering { pass, node: *id, effect: LOOP, memory, from, after: Some(after) });
+                continue;
+            }
+            let (from, after) = match memory {
                 Memory::None => continue,
-                Memory::Output => {}
+                Memory::Output => (Drawn::Pass(pass), Some(pass)),
                 Memory::Input if rings >= MOST_PAST_RINGS => continue,
                 Memory::Input => {
                     rings += 1;
-                    if input.is_none() {
-                        continue;
-                    }
+                    let Some(input) = input else { continue };
+                    (input, None)
                 }
-            }
+            };
             let effect = EFFECTS.iter().position(|def| def.name == node.kind).expect("only an effect keeps frames");
-            kept.push(Remembering { pass, node: *id, effect, memory, input: input.filter(|_| memory == Memory::Input) });
+            kept.push(Remembering { pass, node: *id, effect, memory, from, after });
         }
         kept
     }
@@ -287,10 +328,7 @@ impl Patch {
     /// `MOST_MEDIA`. `emit` bakes the layer into the node's shader and the engine draws the layer (`steps.rs`)
     /// from this one list, so the two never disagree.
     pub fn media_layers(&self) -> Vec<(u32, usize)> {
-        let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
-        let mut order = Vec::new();
-        self.order(output, &mut order);
-        (order.into_iter())
+        (self.drawn().into_iter())
             .filter(|id| self.node(*id).is_some_and(|node| shows_media(node) && !node.bypass))
             .take(MOST_MEDIA)
             .enumerate()
@@ -300,11 +338,8 @@ impl Patch {
 
     /// The media nodes past `MOST_MEDIA`, which draw black. The editor marks them.
     pub fn media_past_room(&self) -> Vec<u32> {
-        let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
-        let mut order = Vec::new();
-        self.order(output, &mut order);
         let drawn = self.media_layers();
-        (order.into_iter())
+        (self.drawn().into_iter())
             .filter(|id| self.node(*id).is_some_and(|node| shows_media(node) && !node.bypass))
             .filter(|id| !drawn.iter().any(|(node, _)| node == id))
             .collect()
@@ -318,24 +353,44 @@ impl Patch {
     }
 
     /// The nodes whose effect keeps frames but that read only now on the output: past `MOST_PAST_RINGS`, or
-    /// left without a pass of their own. The editor marks them. Nodes the output doesn't reach are left out.
+    /// left without a pass of their own (for a Last frame node, its input too). The editor marks them. Nodes the
+    /// output doesn't reach are left out, and a Last frame node with nothing wired in.
     pub fn forgetful(&self) -> Vec<u32> {
-        let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
-        let mut order = Vec::new();
-        self.order(output, &mut order);
         let remembered = self.remembering(&self.passes());
-        (order.into_iter())
+        (self.drawn().into_iter())
             .filter(|id| self.node(*id).is_some_and(|node| memory_of(node) != Memory::None))
+            .filter(|id| self.node(*id).is_some_and(|node| !loops(node) || self.source(*id, 0).is_some()))
             .filter(|id| !remembered.iter().any(|kept| kept.node == *id))
             .collect()
     }
 
-    /// The nodes `node` reads, then `node`: the order `emit` writes them in. Stops at a loop, which `compile` refuses.
+    /// Every node that is drawn, in drawing order: what the output reads, then what only a Last frame node reads,
+    /// whose picture is needed by the next frame.
+    fn drawn(&self) -> Vec<u32> {
+        let Some(output) = self.nodes.iter().find(|node| node.kind == OUTPUT) else { return Vec::new() };
+        let mut order = Vec::new();
+        self.order(output, &mut order);
+        // `order` grows as it is walked: what a loop reads may hold another
+        let mut at = 0;
+        while let Some(id) = order.get(at).copied() {
+            if let Some(source) = self.node(id).filter(|node| loops(node)).and_then(|_| self.source(id, 0)) {
+                self.order(source, &mut order);
+            }
+            at += 1;
+        }
+        order
+    }
+
+    /// The nodes `node` reads, then `node`: the order `emit` writes them in. Stops at a loop, which `compile` refuses,
+    /// and at a Last frame node, which reads the frame before.
     pub(super) fn order(&self, node: &Node, order: &mut Vec<u32>) {
         if order.contains(&node.id) {
             return;
         }
         order.push(node.id);
+        if node.kind == LAST_FRAME_NODE {
+            return;
+        }
         for input in 0..2 {
             if let Some(source) = self.source(node.id, input) {
                 self.order(source, order);
@@ -356,7 +411,12 @@ impl Patch {
         let mut wgsl =
             String::from("fn none(uv: vec2f) -> vec3f { return vec3f(0.0); } fn across(uv: vec2f) -> vec3f { return vec3f(uv.x); }\n");
         let memory = self.remembering(passes);
-        self.emit(output, &mut wgsl, &mut Vec::new(), &mut Vec::new(), (passes, &memory))?;
+        let mut done = Vec::new();
+        self.emit(output, &mut wgsl, &mut done, &mut Vec::new(), (passes, &memory))?;
+        // what only a Last frame node reads: no function calls it, but its pass draws it
+        for node in self.drawn().into_iter().filter_map(|id| self.node(id)) {
+            self.emit(node, &mut wgsl, &mut done, &mut Vec::new(), (passes, &memory))?;
+        }
         let drawing = |node: &str| format!("{wgsl}fn gen(uv: vec2f, t: f32) -> vec3f {{ return {node}(uv); }}\n");
         let mut shaders: Vec<String> = passes.iter().map(|id| drawing(&format!("n{id}_draw"))).collect();
         shaders.push(drawing(&format!("n{}_node", output.id)));
@@ -383,7 +443,10 @@ impl Patch {
         }
         open.push(node.id);
         for input in 0..2 {
-            if let Some(source) = self.source(node.id, input) {
+            // its input is no call but a texture of the frame before, so wires through it make no recursion
+            if node.kind != LAST_FRAME_NODE
+                && let Some(source) = self.source(node.id, input)
+            {
                 self.emit(source, wgsl, done, open, (passes, memory))?;
             }
         }
@@ -394,12 +457,15 @@ impl Patch {
         if let Some((line, why)) = &definition.problem {
             return Err(format!("{}, line {line}: {why}", node.title()));
         }
-        if node.bypass && node.kind != OUTPUT {
+        if node.kind == LAST_FRAME_NODE {
+            let kept = memory.iter().find(|kept| kept.node == node.id);
+            definition.code += &kept.map_or(LAST_STUB.to_string(), |kept| last_reads(kept.pass));
+        } else if node.bypass && node.kind != OUTPUT {
             // its parameters keep their slots in `u.q`, so the values of the nodes after it stay where they are
             definition.code = "fn node(uv: vec2f) -> vec3f { return in_a(uv); }".into();
         }
         // a node keeping frames on the output reads its ring; everywhere else (pictures, one shader) only now
-        if let Some(kept) = memory.iter().find(|kept| kept.node == node.id) {
+        if let Some(kept) = memory.iter().find(|kept| kept.node == node.id && kept.effect != LOOP) {
             let stubs = format!("{PAST_STUB}{PREV_STUB}");
             assert!(definition.code.contains(&stubs), "{}: a memory effect's code ends in the stubs", node.kind);
             definition.code = definition.code.replace(&stubs, &memory_reads(kept.pass));

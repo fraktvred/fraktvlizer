@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Said when a wire dropped would close a loop: the drop is refused, else the whole patch stops compiling.
-const LOOPS: &str = "That wire would make a loop, which no patch can draw.";
+/// Said when a wire dropped closed a loop, since nodes came with it (`graph::wire_up`).
+const LOOPS: &str = "Made a loop through Last frame. Its Fade sets how long pictures go round. ⌘Z undoes.";
 /// The code's share of the pane under the deck, and the least width its lines and buttons need.
 const CODE_SHARE: f32 = 0.38;
 pub(super) const CODE_LEAST: f32 = 400.0;
@@ -462,12 +462,14 @@ impl App {
                 || self.node == Some(wire.to)
                 || hovered_wire.as_ref() == Some(wire)
                 || landing.as_ref() == Some(wire);
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                points,
-                false,
-                Color32::TRANSPARENT,
-                Stroke::new(2.0 * zoom.max(0.6), if picked { focus() } else { MUTE }),
-            ));
+            let stroke = Stroke::new(2.0 * zoom.max(0.6), if picked { focus() } else { MUTE });
+            // dashed: what it brings shows in the next frame
+            if graph::to_next_frame(patch, wire) {
+                let line: Vec<Pos2> = (0..=48).map(|step| on_curve(points, step as f32 / 48.0)).collect();
+                painter.extend(egui::Shape::dashed_line(&line, stroke, 7.0 * zoom, 5.0 * zoom));
+            } else {
+                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, stroke));
+            }
         }
 
         let mut dropped_node = None;
@@ -507,7 +509,7 @@ impl App {
             }
             let node = &patch.nodes[index];
             let picked = self.node == Some(id) || self.nodes_picked.contains(&id);
-            let target = self.wiring.is_some_and(|(from, pointer)| !patch.would_loop(from, id) && inputs > 0 && rect.contains(pointer));
+            let target = self.wiring.is_some_and(|(from, pointer)| from != id && inputs > 0 && rect.contains(pointer));
             let (colour, tag) = category(&node.kind);
             // a generator's one input colours it (its `vivid`, through a Ramp or any picture)
             let generator = GENERATORS.iter().any(|def| def.name == node.kind);
@@ -783,9 +785,11 @@ impl App {
                             .map(|(to, _, inputs)| (*to, (0..*inputs).find(|input| patch.source(*to, *input).is_none()).unwrap_or(0)))
                     };
                     match on_dot.or_else(on_body) {
-                        Some((to, _)) if to != from && patch.would_loop(from, to) => self.refuse(LOOPS),
-                        Some((to, input)) if to != from => patch.connect(from, to, input),
-                        Some(_) => {}
+                        Some((to, input)) => {
+                            if graph::wire_up(patch, from, to, input) {
+                                self.say(Ok(LOOPS.into()));
+                            }
+                        }
                         None if area.contains(now) && !boxes.iter().any(|(_, rect, _)| rect.contains(now)) => {
                             self.open_quick(now, origin, Some(from), None, None)
                         }
@@ -812,8 +816,11 @@ impl App {
                         .iter()
                         .find(|(from, rect, _)| *from != to && rect.contains(now) && patch.node(*from).is_some_and(|n| n.kind != OUTPUT))
                     {
-                        Some((from, _, _)) if patch.would_loop(*from, to) => self.refuse(LOOPS),
-                        Some((from, _, _)) => patch.connect(*from, to, input),
+                        Some((from, _, _)) => {
+                            if graph::wire_up(patch, *from, to, input) {
+                                self.say(Ok(LOOPS.into()));
+                            }
+                        }
                         None if area.contains(now) => self.open_quick(now, origin, None, Some((to, input)), None),
                         None => {}
                     }

@@ -29,7 +29,7 @@ mod templates;
 use define::*;
 
 use compile::colours_through_vivid;
-pub(crate) use compile::{Drawn, PassWay, Remembering, Way};
+pub(crate) use compile::{Drawn, LOOP, PassWay, Remembering, Way};
 pub use compile::{MOST_MEDIA, MOST_PASSES, MOST_PAST_RINGS};
 pub(crate) use define::{replace, words};
 pub use fork::generator_as_shader;
@@ -59,6 +59,9 @@ pub const OBJECT_NODE: &str = "3D object";
 /// Kind of the node that colours a picture by its brightness (G2, 2026-11-22); listed in `OPERATORS`. Unwired,
 /// it draws its colours across the frame (`emit`).
 pub const RAMP_NODE: &str = "Ramp";
+/// Kind of the node that shows what was wired into it one frame ago (user, 2026-12-28), so wires may run in a loop
+/// through it; listed in `OPERATORS`. The one node drawn before its input (`Patch::drawn`, `Patch::remembering`).
+pub const LAST_FRAME_NODE: &str = "Last frame";
 /// The field kit's Bands: with nothing wired in, its input reads a grey across the frame as a Ramp's does (`emit`).
 pub(crate) const BANDS_NODE: &str = "Bands";
 /// The field kit (G3) among `OPERATORS`: the editor's library keeps them in a folder of their own.
@@ -83,6 +86,15 @@ fn node(uv: vec2f) -> vec3f { return mix(in_a(uv), in_b(uv), amount); }",
         "fn node(uv: vec2f) -> vec3f { return 1.0 - (1.0 - in_a(uv)) * (1.0 - in_b(uv)); }",
     ),
     ("Lighten", "The brighter of a and b at each pixel.", "fn node(uv: vec2f) -> vec3f { return max(in_a(uv), in_b(uv)); }"),
+    // `last_frame` and `since_last` come from `emit`; it never names `in_a`, which would call its input now
+    (
+        LAST_FRAME_NODE,
+        "Its input one frame ago: the only node a loop of wires may run through. Lighten it over a live picture, change \
+         that (Transform, Blur, Hue) and wire the result back in here, so each frame changes the last. Fade dims it as \
+         it goes round, 0 never; black in thumbnails.",
+        "uniform fade: f32 = 0.3;
+fn node(uv: vec2f) -> vec3f { return last_frame(uv) * exp(-30.0 * fade * fade * since_last()); }",
+    ),
     (
         "Subtract",
         "Takes b's light away from a: white parts of b cut black holes in a.",
@@ -634,7 +646,7 @@ impl Node {
     /// How many inputs the node reads: 0, 1 (`in_a`) or 2 (`in_b` as well).
     pub fn inputs(&self) -> usize {
         // a generator that colours through `vivid` takes a picture to colour it with (`emit`)
-        if colours_through_vivid(&self.kind) {
+        if colours_through_vivid(&self.kind) || self.kind == LAST_FRAME_NODE {
             return 1;
         }
         let words = words(&define(self).code);
@@ -787,17 +799,19 @@ impl Patch {
         faults
     }
 
-    /// Whether a wire from `from` into `to` would close a loop, which no patch compiles.
+    /// Whether a wire from `from` into `to` would close a loop with no Last frame node in it, which no patch compiles.
     pub fn would_loop(&self, from: u32, to: u32) -> bool {
-        from == to || self.reaches(to, from)
+        !self.node(to).is_some_and(|node| node.kind == LAST_FRAME_NODE) && (from == to || self.reaches(to, from))
     }
 
-    /// Whether the picture of `from` reaches `to` along wires, one wire at least.
+    /// Whether the picture of `from` reaches `to` along wires in the same frame, one wire at least: a wire into a
+    /// Last frame node brings it only to the next.
     fn reaches(&self, from: u32, to: u32) -> bool {
+        let next_frame = |id: u32| self.node(id).is_some_and(|node| node.kind == LAST_FRAME_NODE);
         let mut seen = Vec::new();
         let mut open = vec![from];
         while let Some(at) = open.pop() {
-            for wire in self.wires.iter().filter(|wire| wire.from == at) {
+            for wire in self.wires.iter().filter(|wire| wire.from == at && !next_frame(wire.to)) {
                 if wire.to == to {
                     return true;
                 }

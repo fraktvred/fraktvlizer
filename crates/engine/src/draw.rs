@@ -431,7 +431,9 @@ impl Engine {
                 What::PatchRemember(_) => {
                     let from = pass.from.expect("a copy reads a pass's picture");
                     let mut drawing = begin_over(encoder, self.view_at(pass.into), writes);
-                    drawing.set_pipeline(&self.three.remember);
+                    // a Last frame node's frame has the passes' own format (`make_loop_frame`)
+                    let looped = matches!(pass.into, Place::Frames((_, _, effect), _) if effect == patch::LOOP);
+                    drawing.set_pipeline(if looped { &self.three.keep } else { &self.three.remember });
                     drawing.set_bind_group(0, self.bind_at(from), &[]);
                     drawing.draw(0..3, 0..1);
                     continue;

@@ -73,7 +73,12 @@ pub const TEXTS: &[Text] = &[
         "Takes the picture of the wire dropped on it.",
         &[("Click wired", "Unwire"), ("Drag wired", "Move wire"), ("Drag empty", "Pick source")],
     ),
-    ("patch-out", "Output", "Sends this node’s picture on.", &[("Drag", "Wire"), ("Drag to empty", "Find next node")]),
+    (
+        "patch-out",
+        "Output",
+        "Sends this node’s picture on. Wired back to an earlier node it makes a feedback loop.",
+        &[("Drag", "Wire"), ("Drag to empty", "Find next node")],
+    ),
     (
         "patch-node-value",
         "Value on the node",

@@ -66,9 +66,9 @@ pub fn changes_picture(node: &Node) -> bool {
 /// not reach it count from the deepest that do.
 fn depths(patch: &Patch) -> Vec<(u32, usize)> {
     let mut depth: Vec<(u32, usize)> = patch.nodes.iter().filter(|node| node.kind == OUTPUT).map(|node| (node.id, 0)).collect();
-    // relax along the wires; a loop stops at the node count
+    // relax along the wires, but not round a loop by its Last frame node; another loop stops at the node count
     for _ in 0..patch.nodes.len() {
-        for wire in &patch.wires {
+        for wire in patch.wires.iter().filter(|wire| !to_next_frame(patch, wire)) {
             let Some(to) = depth.iter().find(|(id, _)| *id == wire.to).map(|(_, d)| *d) else { continue };
             match depth.iter_mut().find(|(id, _)| *id == wire.from) {
                 Some((_, d)) if *d < to + 1 => *d = (to + 1).min(patch.nodes.len()),
@@ -163,9 +163,45 @@ pub fn insert(patch: &mut Patch, wire: &Wire, id: u32) -> bool {
     true
 }
 
+/// Whether `wire` runs into a Last frame node, so it carries its picture to the next frame.
+pub fn to_next_frame(patch: &Patch, wire: &Wire) -> bool {
+    patch.node(wire.to).is_some_and(|node| node.kind == engine::LAST_FRAME_NODE)
+}
+
+/// Wire `from` into input `input` of `to`. A wire that would close a loop goes through a new Last frame node, and
+/// where the input has a picture already a Lighten takes both, as the wire alone would leave the loop with no source
+/// and black. Returns whether it made a loop.
+pub fn wire_up(patch: &mut Patch, from: u32, to: u32, input: usize) -> bool {
+    if !patch.would_loop(from, to) {
+        patch.connect(from, to, input);
+        return false;
+    }
+    let place = |patch: &Patch, id: u32| patch.node(id).map_or([0.0; 2], |node| node.pos);
+    if let Some(live) = patch.source(to, input).map(|node| node.id) {
+        let at = place(patch, to);
+        // room for the Lighten: everything from `to` on moves a column right
+        if at[0] - place(patch, live)[0] < 2.0 * COLUMN {
+            for node in patch.nodes.iter_mut().filter(|node| node.pos[0] >= at[0] && node.id != live) {
+                node.pos[0] += COLUMN;
+            }
+        }
+        let lighten = patch.add("Lighten", [place(patch, to)[0] - COLUMN, at[1]]);
+        patch.connect(live, lighten, 0);
+        patch.connect(lighten, to, input);
+        return wire_up(patch, from, lighten, 1);
+    }
+    // under the nodes the loop runs back past
+    let (a, b) = (place(patch, from)[0], place(patch, to)[0]);
+    let under = patch.nodes.iter().filter(|node| (a.min(b)..=a.max(b)).contains(&node.pos[0])).map(|node| node.pos[1]);
+    let last = patch.add(engine::LAST_FRAME_NODE, [(a + b) / 2.0, under.fold(f32::NEG_INFINITY, f32::max) + STACK]);
+    patch.connect(from, last, 0);
+    patch.connect(last, to, input);
+    true
+}
+
 /// Remove node `id` and join the wires around it: what fed its first input feeds every input it fed,
 /// so deleting a node in a chain keeps the chain. A node without an input wired leaves gaps, and so does a
-/// generator (its input is a palette, `changes_picture`).
+/// generator (its input is a palette, `changes_picture`), and a Last frame node where joining would close its loop.
 pub fn remove_joined(patch: &mut Patch, id: u32) {
     if patch.node(id).is_none_or(|node| node.kind == OUTPUT) {
         return;
@@ -175,7 +211,9 @@ pub fn remove_joined(patch: &mut Patch, id: u32) {
     patch.remove(id);
     if let Some(source) = source {
         for wire in outgoing {
-            patch.connect(source, wire.to, wire.input);
+            if !patch.would_loop(source, wire.to) {
+                patch.connect(source, wire.to, wire.input);
+            }
         }
     }
 }
@@ -335,6 +373,41 @@ mod tests {
         patch.connect(net, mirror, 0);
         remove_joined(&mut patch, net);
         assert!(patch.source(mirror, 0).is_none(), "the Ramp's strip is not wired on");
+    }
+
+    /// A wire back up the chain goes through a Last frame node, with a Lighten where the input was taken; the patch
+    /// compiles, Tidy keeps it in columns, and no delete closes the loop without it.
+    #[test]
+    fn a_wire_back_makes_a_loop_that_compiles() {
+        let mut patch = Patch::starter(); // Plasma 2 → Output 1
+        let hue = crate::patch::add_after(&mut patch, Some(2), "Hue");
+        let kind = |patch: &Patch, id: u32, input: usize| patch.source(id, input).map(|node| node.kind.clone());
+        assert!(!wire_up(&mut patch, 2, hue, 0), "down the chain is no loop");
+        assert!(wire_up(&mut patch, hue, hue, 0));
+        let lighten = patch.source(hue, 0).expect("the blend").id;
+        assert_eq!(kind(&patch, hue, 0).as_deref(), Some("Lighten"));
+        assert_eq!(patch.source(lighten, 0).map(|node| node.id), Some(2), "the live picture stays");
+        assert_eq!(kind(&patch, lighten, 1).as_deref(), Some(engine::LAST_FRAME_NODE));
+        assert_eq!(engine::check_patch(&patch), Ok(()));
+        let apart = |patch: &Patch| {
+            let at: Vec<[f32; 2]> = patch.nodes.iter().map(|node| node.pos).collect();
+            (0..at.len()).all(|a| (0..a).all(|b| (at[a][0] - at[b][0]).abs() >= 140.0 || (at[a][1] - at[b][1]).abs() >= 170.0))
+        };
+        assert!(apart(&patch), "no node over another");
+        tidy(&mut patch, &[]);
+        let x = |id: u32| patch.node(id).unwrap().pos[0];
+        assert!(x(2) < x(lighten) && x(lighten) < x(hue) && x(hue) < x(1) && apart(&patch), "in columns");
+
+        let mut free = patch.clone();
+        let mix = free.add("Mix", [0.0; 2]);
+        free.connect(hue, mix, 0);
+        assert!(wire_up(&mut free, mix, mix, 1));
+        assert_eq!(kind(&free, mix, 1).as_deref(), Some(engine::LAST_FRAME_NODE), "a free input needs no blend");
+
+        let last = patch.source(lighten, 1).unwrap().id;
+        remove_joined(&mut patch, last);
+        assert!(patch.source(lighten, 1).is_none(), "not joined into a loop");
+        assert_eq!(engine::check_patch(&patch), Ok(()));
     }
 
     #[test]

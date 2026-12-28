@@ -89,6 +89,37 @@ fn patch_node_bypass_and_delete_joins_the_chain() {
     assert_eq!(patch(&harness).source(1, 0).map(|node| node.id), Some(2), "Plasma feeds Output again");
 }
 
+/// A node's out dragged onto its own input makes a loop: a Lighten and a Last frame come with it, in one undo step.
+/// With `FRAKTVLIZER_SHOT` it saves the canvas with the loop.
+#[test]
+fn a_wire_dragged_back_makes_a_loop() {
+    let mut harness = whole_app(crate::Workspace::Patch);
+    let hue = {
+        let mut shared = harness.state_mut().show.lock().unwrap();
+        let show = std::sync::Arc::make_mut(&mut shared);
+        crate::patch::add_after(show.layers[0].clips[4].as_mut().unwrap().patch.as_mut().unwrap(), Some(2), "Hue")
+    };
+    harness.run_steps(3);
+    let before = patch(&harness);
+    let out = harness.get_by_label("Hue out").rect().center();
+    let input = harness.get_by_label("Hue input in").rect().center();
+    drag(&mut harness, out, input - out, Modifiers::NONE);
+    harness.run_steps(2);
+    let looped = patch(&harness);
+    let kind = |id: u32, input: usize| looped.source(id, input).map(|node| (node.id, node.kind.as_str()));
+    let (lighten, _) = kind(hue, 0).filter(|(_, kind)| *kind == "Lighten").expect("a Lighten before Hue");
+    let (last, _) = kind(lighten, 1).filter(|(_, kind)| *kind == engine::LAST_FRAME_NODE).expect("the loop comes back into it");
+    assert_eq!((kind(lighten, 0).map(|(id, _)| id), kind(last, 0).map(|(id, _)| id)), (Some(2), Some(hue)));
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        harness.key_press(Key::F);
+        harness.run_steps(4);
+        harness.render().expect("a GPU to render with").save(path).unwrap();
+    }
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run_steps(2);
+    assert_eq!(patch(&harness), before, "one step back");
+}
+
 // A mapping stays on its patch value when a value before it is shown in Perform, is parked while its node is
 // deleted, and comes back to it with undo.
 #[test]
