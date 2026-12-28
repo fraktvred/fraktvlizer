@@ -687,6 +687,7 @@ impl Clip {
                 node.ports.iter_mut().for_each(|port| port.param.mend());
                 node.pos.iter_mut().for_each(|x| finite(x, 0.0));
                 node.mend_text();
+                node.mend_noise();
             }
         }
         if let Some(shape) = &mut self.shape {

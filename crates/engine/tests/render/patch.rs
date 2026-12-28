@@ -615,6 +615,38 @@ fn the_field_kit_draws_alone_and_its_examples_draw_their_looks() {
     assert!(spread(&pixels).0 > 100, "the plasma is lit all over");
 }
 
+/// Each of Noise's kinds draws its own picture, dark and lit, and every other value but Speed moves the picture.
+#[test]
+fn every_value_of_the_noise_node_shows() {
+    let mut e = engine();
+    let mut draw = |values: &[(&str, f32)]| {
+        let mut patch = Patch { nodes: vec![Node::new(1, OUTPUT, [0.0; 2])], ..Patch::default() };
+        let id = patch.add("Noise", [0.0; 2]);
+        patch.connect(id, 1, 0);
+        let node = patch.nodes.last_mut().unwrap();
+        let names = node.params();
+        for (name, value) in values {
+            node.ports[names.iter().position(|(had, _)| had == name).unwrap()].param.value = *value;
+        }
+        e.render(&show(vec![patched(&patch)]), 1.3, &Signals::default());
+        e.read_preview()
+    };
+    let moved = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 8).count() * 50 > a.len();
+    let mut kinds: Vec<Vec<u8>> = Vec::new();
+    for kind in 0..5 {
+        let picture = draw(&[("kind", kind as f32 / 4.0)]);
+        let greys = || picture.chunks(4).map(|pixel| pixel[0]);
+        assert!(greys().max().unwrap() - greys().min().unwrap() > 100, "kind {kind} is flat");
+        assert!(kinds.iter().all(|other| moved(other, &picture)), "kind {kind} looks like another");
+        kinds.push(picture);
+    }
+    for (name, default) in Node::new(1, "Noise", [0.0; 2]).params() {
+        // far from its default, and no whole turn
+        let far = if default > 0.5 { 0.0 } else { 0.9 };
+        assert!(["speed", "kind"].contains(&name.as_str()) || moved(&kinds[0], &draw(&[(&name, far)])), "{name} changes nothing");
+    }
+}
+
 /// Every template of New patch draws a picture at rest, with no camera and no sound: a fifth of the light it may
 /// want is enough, near-black is a broken look (Sand to colour was, at first, and only an eye on its sheet caught it).
 #[test]

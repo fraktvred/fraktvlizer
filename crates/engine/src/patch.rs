@@ -223,41 +223,11 @@ fn node(uv: vec2f) -> vec3f {
     // round (Kaleido, Polar, Tile, Displace, Transform) is left to the effects and operators that do it already.
     (
         "Noise",
-        "Soft grey clouds: Scale is how many across, Octaves adds finer and finer detail (1 to 6), Speed how fast they \
-         change.",
-        "uniform scale: f32 = 4; // 1..32
-uniform octaves: f32 = 4; // 1..6 step 1
-uniform speed: f32 = 0.2; // 0..2
-fn hash(p: vec3f) -> f32 {
-    let q = fract(p * 0.1031);
-    let r = q + dot(q, q.zyx + 31.32);
-    return fract((r.x + r.y) * r.z);
-}
-fn value_noise(p: vec3f) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let w = f * f * (3.0 - 2.0 * f);
-    return mix(layer(i, w), layer(i + vec3f(0, 0, 1), w), w.z);
-}
-fn layer(i: vec3f, w: vec3f) -> f32 {
-    return mix(mix(hash(i), hash(i + vec3f(1, 0, 0)), w.x), mix(hash(i + vec3f(0, 1, 0)), hash(i + vec3f(1, 1, 0)), w.x), w.y);
-}
-fn node(uv: vec2f) -> vec3f {
-    var p = (uv - 0.5) * vec2f(u.aspect, 1.0) * scale;
-    var sum = 0.0;
-    var amp = 0.5;
-    var total = 0.0;
-    for (var k = 0; k < 6; k++) {
-        if (f32(k) >= octaves) { break; }
-        // time is added, never doubled with the octave: hours in, a doubled time lost its fractions in f32
-        sum += amp * value_noise(vec3f(p, u.time * speed + f32(k) * 7.0));
-        total += amp;
-        p = p * 2.0 + vec2f(17.0, 9.0);
-        amp *= 0.5;
-    }
-    // summed octaves gather round the middle grey: spread them back towards black and white
-    return vec3f(clamp((sum / total - 0.5) * 2.2 + 0.5, 0.0, 1.0));
-}",
+        "Grey clouds: Scale is how many across, Period how large each is, Octaves adds finer detail (each Spread times finer, \
+         Gain as strong), Speed how fast they change. Kind 0 soft, 1 Perlin, 2 ridges, 3 cells, 4 random squares; Seed \
+         another pattern. Exponent darkens the middle, Amplitude is contrast, Offset brightness, Colour 1 a noise per \
+         channel. X, Y, Rotate and Stretch place it, Z steps through it, Drift scrolls it.",
+        include_str!("patch/noise.wgsl"),
     ),
     (
         "Shape",
@@ -604,6 +574,14 @@ impl Node {
         if self.kind == TEXT_NODE {
             let words = std::mem::take(&mut self.code);
             self.text.get_or_insert_with(|| crate::Text::white(words)).mend();
+        }
+    }
+
+    /// `Clip::mend`'s part for a Noise node of before 2026-12-28, which had three values: the later ones get their
+    /// ports, at rest, so it draws as it did. By count, as reading the definition is too slow for every frame's mend.
+    pub(crate) fn mend_noise(&mut self) {
+        if self.kind == "Noise" && self.ports.len() == 3 {
+            self.sync();
         }
     }
 

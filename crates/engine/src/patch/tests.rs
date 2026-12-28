@@ -109,6 +109,20 @@ fn the_kit_s_examples_compile_without_passes() {
     }
 }
 
+/// A show from when Noise had three values gets the rest at their defaults; what it had stays, in its place.
+#[test]
+fn an_old_noise_node_gets_the_new_values_at_rest() {
+    let fresh = Node::new(1, "Noise", [0.0; 2]);
+    let mut old = fresh.clone();
+    old.ports.truncate(3);
+    old.ports[1].param.value = 0.9;
+    old.ports[1].exposed = true;
+    let had = old.ports.clone();
+    old.mend_noise();
+    assert_eq!(old.ports[..3], had);
+    assert!(old.ports.len() > 3 && old.ports[3..] == fresh.ports[3..]);
+}
+
 /// Every template compiles, fits its passes, media and memory in the room the output has, and has values in Perform.
 #[test]
 fn the_templates_compile_and_fit() {

@@ -443,6 +443,10 @@ impl App {
                             continue;
                         }
                         let name = if is_ramp { "Position".to_string() } else { name };
+                        // twenty values in one run are hard to scan: where it sits is a group of its own
+                        if kind == "Noise" && name == "x" {
+                            crate::widgets::section(ui, "Transform");
+                        }
                         let mut exposed = port.exposed;
                         let meta = (default, reading, crate::params::about_value(&kind, index, about));
                         let response = ui
