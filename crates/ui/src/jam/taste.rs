@@ -32,7 +32,9 @@ pub(crate) fn job(effect: &str) -> Job {
         "Mirror" | "Kaleido" | "Hex kaleido" | "Bendoscope" | "Tile" | "Tile spin" | "Slices" | "Clone" | "Time clone" | "Fold"
         | "Droste" | "Nest" | "Polar" | "Tunnel wrap" | "Cube tiles" | "Sphere" | "Plane" | "Kaleido tunnel" | "Twisted screens"
         | "Rollers" | "Pleats" | "Hall" | "Lattice" | "Terraces" => Job::Structure,
-        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" => Job::Warp,
+        "Bulge" | "Swirl" | "Ripple" | "Displace" | "Ring spin" | "Zoom rotate" | "Scroll" | "Skew" | "Reeded glass" | "Transform 2D" => {
+            Job::Warp
+        }
         "Feedback" | "Trails" | "Zoom blur" | "Spin blur" | "Slit-scan" | "Time displace" | "Hold" | "Delay" => Job::Time,
         "Brightness / contrast" | "Exposure" | "Invert" | "HDR boost" => Job::Tone,
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
@@ -88,10 +90,12 @@ pub(crate) fn insert(effects: &mut Vec<Effect>, effect: Effect) {
 /// buries the look (the user asked for both gone); Bump, Interlace, Mosh bleed and Film grain show
 /// too little to read as a change, and Shake reads as jarring. Strobe is the output's switch, not a
 /// look's (user, 2026-11-22; `jam::STROBE`). Blur (2026-11-22) was made for patches and plain softening,
-/// not asked of Jam; a soft copy of the live look reads as no change.
+/// not asked of Jam; a soft copy of the live look reads as no change. Transform 2D (2026-12-28) places a clip by
+/// hand: at rest it shows nothing, and moved it bares the frame's edges.
 /// A new effect is offered from the start, tried or not (user, 2026-11-24): only a reason like those above keeps
 /// one out.
-pub(crate) const NOT_OFFERED: &[&str] = &["CRT", "Signal loss", "Bump", "Shake", "Interlace", "Mosh bleed", "Film grain", "Strobe", "Blur"];
+pub(crate) const NOT_OFFERED: &[&str] =
+    &["CRT", "Signal loss", "Bump", "Shake", "Interlace", "Mosh bleed", "Film grain", "Strobe", "Blur", "Transform 2D"];
 
 /// Effects whose vibe comes from what they are mixed with (source, other effects, colours), not
 /// their own (user, 2026-11-18, of FM): every vibe offers them, and with no home to keep them they

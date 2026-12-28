@@ -316,6 +316,11 @@ impl Engine {
             for (place, effect) in show.effects.iter().enumerate().filter(|(_, effect)| effect.enabled) {
                 self.effect_step(effect, Some((Chain::Comp, place)), signals);
             }
+            // else the picture as it was shows round the moved one
+            let moves = |effect: &Effect| effect.enabled && EFFECTS.iter().any(|def| def.name == effect.kind && def.moves());
+            if show.effects.iter().any(moves) {
+                self.step(Step::Clear(Base::Comp), plain);
+            }
             self.composite_step(Blend::Normal, Base::Comp, 1.0);
         }
         self.videos.retain(|key, _| playing_videos.contains(key));
@@ -474,8 +479,8 @@ impl Engine {
                 continue;
             }
             if let Step::Clear(base) = step {
-                // a part is opaque black like the composition's background; a group starts see-through, as it always has
-                let colour = if matches!(base, Base::Part(_)) { wgpu::Color::BLACK } else { wgpu::Color::TRANSPARENT };
+                // a part is opaque black as the composition; a group starts see-through, as it always has
+                let colour = if matches!(base, Base::Group) { wgpu::Color::TRANSPARENT } else { wgpu::Color::BLACK };
                 drop(begin_with(encoder, self.view_at(pass.into), Some(colour), writes));
                 continue;
             }

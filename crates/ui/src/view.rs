@@ -287,6 +287,7 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Skew",
             "Sphere",
             "Terraces",
+            "Transform 2D",
             "Tunnel wrap",
             "Twisted screens",
             "Zoom rotate",

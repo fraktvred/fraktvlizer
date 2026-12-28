@@ -4,10 +4,10 @@
 //! it and on every patch edit; on the render thread that was three to five dropped frames.
 use crate::{
     BELOW_FRAGMENT, BRIGHTEN_FRAGMENT, Blend, COMPOSITE_FRAGMENT, DEPTH_STUB, EFFECT_SOURCE, EFFECTS, GENERATOR_FRAGMENT, GENERATORS,
-    KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT, PARTICLE_STATE_WGSL,
-    PARTICLE_STREAK_DRAW, PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, TRANSITION_FRAGMENT, UNIFORM, UNIFORM_BYTES, VERTEX,
-    WORK_FORMAT, blend_state, depth_read, depth_read_for_steps, effect_history, generator_history, patch_pass_source, patch_source,
-    pipeline, shader,
+    KEY_FRAGMENT, LIT_FRAGMENT, LIT_OVER, MOVE_FRAGMENT, Memory, OBJECT_EFFECT_FRAGMENT, PARTICLE_DRAW, PARTICLE_FORMAT,
+    PARTICLE_STATE_WGSL, PARTICLE_STREAK_DRAW, PARTICLE_TRAIL_WEIGHT, SIM_FRAGMENT, SIM_STATE, SOURCE, TRANSITION_FRAGMENT, UNIFORM,
+    UNIFORM_BYTES, VERTEX, WORK_FORMAT, blend_state, depth_read, depth_read_for_steps, effect_history, generator_history,
+    patch_pass_source, patch_source, pipeline, shader,
 };
 
 /// `depth_at` for the passes of a generator that reads the depth only in its steps (`GeneratorDef::reads_depth`).
@@ -496,6 +496,7 @@ impl Pipelines {
             Key::Effect(index) if EFFECTS[index].memory() == Memory::None => {
                 let fragment = match &EFFECTS[index] {
                     def if def.keys() => KEY_FRAGMENT,
+                    def if def.moves() => MOVE_FRAGMENT,
                     def if def.brightens() => BRIGHTEN_FRAGMENT,
                     def if def.lights() => &format!("{LIT_OVER}{LIT_FRAGMENT}"),
                     _ => OBJECT_EFFECT_FRAGMENT,

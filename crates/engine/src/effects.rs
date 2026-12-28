@@ -49,6 +49,12 @@ impl EffectDef {
         self.wgsl.contains("fn key(")
     }
 
+    /// It moves the whole picture, alpha too, and leaves the rest see-through (`fn place(uv: vec2f) -> vec3f`,
+    /// `MOVE_FRAGMENT`). In a patch, which has no alpha, the rest is black.
+    pub fn moves(&self) -> bool {
+        self.wgsl.contains("fn place(")
+    }
+
     /// It reads the depth camera (`depth_at` in its WGSL, `depth_read`): the depth picture is bound in group 2.
     pub fn reads_depth(&self) -> bool {
         self.wgsl.contains("depth_at(")
@@ -322,6 +328,11 @@ impl EffectDef {
             // p * 2 times the colour; p * 2 - 1, 0 as it was (user, 2026-11-24: minus colder, plus warmer)
             ("Grade", 0) => return Reading::Range { min: 0.0, max: 2.0 },
             ("Grade", 1) => return Reading::Range { min: -1.0, max: 1.0 },
+            // p * 2 - 1 frames; p * 4 times; (p - 0.5) * 360 degrees; p * 2 times
+            ("Transform 2D", 0 | 1) => return Reading::Range { min: -1.0, max: 1.0 },
+            ("Transform 2D", 2) => return Reading::Range { min: 0.0, max: 4.0 },
+            ("Transform 2D", 3) => return Reading::Range { min: -180.0, max: 180.0 },
+            ("Transform 2D", 4 | 5) => return Reading::Range { min: 0.0, max: 2.0 },
             _ => return Reading::Plain,
         };
         Reading::Steps(steps)
@@ -1561,6 +1572,30 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "Stepped square outlines whose copies keep falling into depth. *Fall* ties them to the beat. Heavy on the \
                 GPU.",
         wgsl: include_str!("effects/pixel_matrix.wgsl"),
+    },
+    // named apart from the patch operator Transform: effects and operators share one name space there
+    EffectDef {
+        name: "Transform 2D",
+        params: &[
+            ("X", 0.5),
+            ("Y", 0.5),
+            ("Scale", 0.25),
+            ("Rotate", 0.5),
+            ("Width", 0.5),
+            ("Height", 0.5),
+            ("Anchor X", 0.5),
+            ("Anchor Y", 0.5),
+        ],
+        look: "Moves, scales and turns the whole picture once, with nothing past its edges: the layers below show there \
+                (black with none), so it places a clip as a picture in picture. The defaults change nothing. X and Y move it \
+                by up to a whole frame (0.5 unmoved, 0 left or up, 1 right or down); Scale 0 is gone, 0.25 actual size, 0.5 \
+                twice, 1 four times; Rotate 0.5 is straight, 0 and 1 half a turn either way, so a Saw LFO over all of it \
+                spins without a jump; Width and Height stretch one side (0 gone, 0.5 as it is, 1 double); Anchor X, Anchor Y \
+                the point it scales and turns about (0.5 the middle). Put it last in a chain: effects after it work inside \
+                the area it left.",
+        about: "Moves, scales and turns the picture; the layers below show round it. *Anchor X* and *Anchor Y* set the point \
+                it turns about.",
+        wgsl: include_str!("effects/transform_2d.wgsl"),
     },
 ];
 

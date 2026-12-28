@@ -144,6 +144,19 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Transform 2D",
+        &[
+            "Moves the picture left or right; 1 is a whole frame.",
+            "Moves the picture up or down; 1 is a whole frame down.",
+            "How big the picture is; 1 is actual size, 0 gone.",
+            "Turns the picture, in degrees; 0 is straight.",
+            "Stretches the picture sideways; 1 leaves it as it is.",
+            "Stretches the picture up and down; 1 leaves it as it is.",
+            "The point it scales and turns about, left to right.",
+            "The point it scales and turns about, top to bottom.",
+        ],
+    ),
+    (
         "Zoom rotate",
         &[
             "0.5 is actual size, 1 four times closer, 0 a quarter.",

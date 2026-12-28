@@ -25,6 +25,68 @@ fn brightness_and_contrast() {
     near(at(0.6, 0.0), 153);
 }
 
+/// Transform 2D changes nothing at its defaults, moves a layer's see-through parts along with it, shows the layer below
+/// where the picture no longer is, and is gone at Scale 0. Over the whole composition the rest is black.
+#[test]
+fn transform_2d_places_the_picture() {
+    let mut e = engine();
+    let transform = |values: &[(usize, f32)]| {
+        let mut effect = Effect::new("Transform 2D").unwrap();
+        for (index, value) in values {
+            effect.params[*index].value = *value;
+        }
+        effect
+    };
+    let mut frame = |layers: Vec<Layer>, master: Vec<Effect>| {
+        e.render(&Show { effects: master, ..show(layers) }, 0.0, &Signals::default());
+        e.read_preview()
+    };
+    // the red channel at a place in the frame, 0..1 each way
+    let red = |pixels: &[u8], x: f32, y: f32| {
+        let (w, h) = PREVIEW_SIZE;
+        pixels[(((y * h as f32) as u32 * w + (x * w as f32) as u32) * 4) as usize] as i32
+    };
+    let with = |generator: &str, effects: Vec<Effect>| {
+        let mut layer = layer(generator, Blend::Normal, 1.0);
+        layer.clips[0].as_mut().unwrap().effects = effects;
+        layer
+    };
+    let plain = frame(vec![with("Plasma", vec![])], vec![]);
+    let at_rest = frame(vec![with("Plasma", vec![transform(&[])])], vec![]);
+    assert!(plain.iter().zip(&at_rest).all(|(a, b)| a.abs_diff(*b) <= 1), "the defaults change the picture");
+
+    // black over white, a quarter of the frame to the right
+    let black = |values: &[(usize, f32)]| {
+        let mut black = with("Solid", vec![transform(values)]);
+        black.clips[0].as_mut().unwrap().params[2].value = 0.0;
+        black
+    };
+    let white = || with("Solid", vec![]);
+    let moved = frame(vec![white(), black(&[(0, 0.625)])], vec![]);
+    near(red(&moved, 0.1, 0.5), 255);
+    near(red(&moved, 0.5, 0.5), 0);
+    near(red(&moved, 0.95, 0.5), 0);
+    // half the size about the top left corner
+    let small = frame(vec![white(), black(&[(2, 0.125), (6, 0.0), (7, 0.0)])], vec![]);
+    near(red(&small, 0.25, 0.25), 0);
+    near(red(&small, 0.75, 0.25), 255);
+    near(red(&small, 0.25, 0.75), 255);
+    let gone = frame(vec![white(), black(&[(2, 0.0)])], vec![]);
+    near(red(&gone, 0.5, 0.5), 255);
+    // a bar along the top, then a second one turning it a clockwise quarter: it stands at the right, and what the
+    // first left see-through turned along
+    let mut bar = black(&[(5, 0.1), (7, 0.0)]);
+    near(red(&frame(vec![white(), bar.clone()], vec![]), 0.5, 0.1), 0);
+    bar.clips[0].as_mut().unwrap().effects.push(transform(&[(3, 0.75)]));
+    let turned = frame(vec![white(), bar], vec![]);
+    near(red(&turned, 0.725, 0.5), 0);
+    near(red(&turned, 0.275, 0.5), 255);
+    near(red(&turned, 0.5, 0.1), 255);
+    let master = frame(vec![white()], vec![transform(&[(2, 0.125)])]);
+    near(red(&master, 0.5, 0.5), 255);
+    near(red(&master, 0.1, 0.5), 0);
+}
+
 /// The master chain new shows start with, and old ones get once (`Effect::correction`), leaves the
 /// picture as it was: a colourful generator to within a step, and a boosted white stays past white
 /// (half the master opacity leaves it white, where a clipped white would go grey).

@@ -519,6 +519,16 @@ pub(crate) const KEY_FRAGMENT: &str = "
     return vec4f(clamp(fx(v.uv), vec3f(0.0), max(vec3f(1.0), s.rgb)), clamp(key(v.uv), 0.0, 1.0) * s.a);
 }";
 
+/// An effect that moves the whole picture (`EffectDef::moves`): `place(uv)` is where to read it and how much of it
+/// covers the pixel. Its alpha and any light past white move along, and what it leaves uncovered is see-through, and
+/// black for whatever reads the colour alone (the outputs, a later effect).
+pub(crate) const MOVE_FRAGMENT: &str = "
+@fragment fn fs(v: V) -> @location(0) vec4f {
+    let at = place(v.uv);
+    let s = src4(at.xy);
+    return vec4f(select(vec3f(0.0), s.rgb, at.z > 0.0), s.a * at.z);
+}";
+
 pub(crate) const COMPOSITE_FRAGMENT: &str = "
 @fragment fn fs(v: V) -> @location(0) vec4f {
     let s = src4(v.uv);
