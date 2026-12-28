@@ -284,8 +284,13 @@ impl App {
         // is the picked look of every tab: RAISED with the focus() edge along its foot, beside the
         // playing ring rather than under it
         let picked = self.clip_picked == Some(at) || self.also_picked.contains(&at);
+        // the name lights by itself, since a click on it picks where one on the picture plays (user,
+        // 2026-12-28); ⌥ previews from anywhere on the clip
+        let on_name = !alt && response.hover_pos().is_some_and(|pos| label.contains(pos));
         if picked {
             crate::widgets::picked_tab(painter, label);
+        } else if on_name {
+            painter.rect_filled(label, 0.0, RAISED);
         } else {
             painter.rect_filled(label, 0.0, GROUND.gamma_multiply(NAME_BAND_ALPHA));
         }
@@ -297,7 +302,7 @@ impl App {
         let renaming = self.renaming.as_ref().is_some_and(|(what, _)| *what == Rename::Clip(at));
         if !renaming {
             // elided, not clipped: two names cut flat at the edge looked the same (the hover says it whole)
-            let colour = if live || picked { FG } else { DIM };
+            let colour = if live || picked || on_name { FG } else { DIM };
             let mut job = egui::text::LayoutJob::simple(clip.title().into_owned(), body(11.0), colour, label.right() - x - 2.0);
             job.wrap.max_rows = 1;
             job.wrap.break_anywhere = true;
@@ -314,7 +319,7 @@ impl App {
             focus()
         } else if self.cue == Some(at) {
             FG.gamma_multiply(0.6)
-        } else if hot {
+        } else if hot && !on_name {
             // hover alone: queued has its bar and picked its edge, so neither reads as the pointer
             LINE_STRONG
         } else {

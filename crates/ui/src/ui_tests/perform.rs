@@ -629,6 +629,10 @@ fn render_the_deck_states() {
         harness.run_steps(4);
         harness.render().expect("a GPU to render with").save(&file).unwrap();
         if accent == "Blue" {
+            let slot = harness.state().slot_rects.iter().find(|(at, _)| *at == (0, 1)).expect("a clip").1;
+            harness.event(Event::PointerMoved(slot.center_bottom() - Vec2::new(0.0, 6.0)));
+            harness.run_steps(2);
+            harness.render().expect("a GPU to render with").save(sibling("name")).unwrap();
             // held, not let go: the drag's tag, the dimmed source and the live slot's landing
             let (from, to) = (slot_centre(&harness, (2, 0)), slot_centre(&harness, (1, live)));
             harness.event(Event::PointerMoved(from));
