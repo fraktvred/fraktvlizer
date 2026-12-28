@@ -8,9 +8,12 @@ set -u
 main_dir="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
 cd "$main_dir" || exit 2
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
-# Its own target dir, kept between runs so they stay incremental; never main's target/debug, where a
+# Its own target dir, kept between runs so the dependencies stay built; never main's target/debug, where a
 # worktree's build leaves crates that main's next build takes for fresh.
 export CARGO_TARGET_DIR="$main_dir/target/full-suite-target"
+# No incremental caches: 3.6 GB of the folder, for a check run now and then (2026-12-29). The price is
+# our own crates compiled whole each run.
+export CARGO_INCREMENTAL=0
 report="$main_dir/target/full-suite.txt"
 log="$main_dir/target/full-suite.log"
 mkdir -p "$CARGO_TARGET_DIR"
