@@ -268,11 +268,15 @@ pub fn countdown(clock: f32) -> Clip {
 /// The video files a clip plays (ffmpeg, or HAP in the app): the file dialogs' filter, and what a drop takes.
 pub const VIDEO_EXTENSIONS: [&str; 13] = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "mpg", "mpeg", "wmv", "mxf", "mts", "ogv"];
 
-/// Whether a dropped path can be played or imported: a video, an image, a folder of images, or a 3D model.
+/// Whether a dropped path can be played or imported: a video, an image, a folder of images, a 3D model, or a three.js scene.
 pub fn playable(path: &std::path::Path) -> bool {
     let text = path.to_string_lossy();
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    engine::is_still(&text) || engine::is_model(&text) || extension == "fbx" || VIDEO_EXTENSIONS.contains(&extension.as_str())
+    engine::is_still(&text)
+        || engine::is_model(&text)
+        || engine::ffgl::is_scene(path)
+        || extension == "fbx"
+        || VIDEO_EXTENSIONS.contains(&extension.as_str())
 }
 
 /// Ask for an image file (or several: then their folder, as a slideshow).

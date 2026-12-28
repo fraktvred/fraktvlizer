@@ -174,6 +174,12 @@ Yes, on macOS, Windows and Linux. Fraktvlizer looks in the standard FreeFrame an
 </details>
 
 <details>
+<summary><b>Can I play three.js scenes?</b></summary>
+
+On macOS, yes: drop a `.three.js` file (the kind ISF Browser uses) onto a slot. Its controls become values you can modulate and map. Ordinary three.js web pages, add-on imports and scenes that load textures or models don't play.
+</details>
+
+<details>
 <summary><b>Does it sync to the DJ?</b></summary>
 
 It listens: auto tempo, kick and hats detection and audio bands come from any audio input, and Autopilot changes looks on the music's phrases. Tap tempo is always there. Ableton Link is not supported yet.

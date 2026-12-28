@@ -256,8 +256,8 @@ impl App {
             Some("SHADER")
         } else if clip.patch.is_some() {
             Some("PATCH")
-        } else if engine::ffgl::parse(&clip.generator).is_some() {
-            Some("FFGL")
+        } else if let Some((_, file)) = engine::ffgl::parse(&clip.generator) {
+            Some(if engine::ffgl::is_scene(file.as_ref()) { "THREE.JS" } else { "FFGL" })
         } else {
             None
         };

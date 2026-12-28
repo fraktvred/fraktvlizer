@@ -87,6 +87,15 @@ impl App {
         rows.row(ui, "ONNX Runtime", "set-onnx-credit", |ui| {
             credit(ui, "MIT · © Microsoft Corporation, in the app", "https://github.com/microsoft/onnxruntime/blob/main/LICENSE")
         });
+        // both in the macOS binary, for three.js scenes (`engine::ffgl`)
+        if cfg!(target_os = "macos") {
+            rows.row(ui, "three.js", "set-three-credit", |ui| {
+                credit(ui, "MIT · © 2010-2024 three.js authors, in the app", "https://github.com/mrdoob/three.js/blob/r170/LICENSE")
+            });
+            rows.row(ui, "V8", "set-v8-credit", |ui| {
+                credit(ui, "BSD-3 · © the V8 project authors, in the app", "https://github.com/v8/v8/blob/main/LICENSE")
+            });
+        }
         // Syphon's BSD licence asks binary releases to carry its notice (the macOS release bundles it)
         if cfg!(target_os = "macos") {
             rows.row(ui, "Syphon", "set-syphon-credit", |ui| {

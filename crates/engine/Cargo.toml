@@ -41,6 +41,8 @@ objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
 objc2-io-surface = "0.3"
 objc2-core-foundation = "0.3"
 mach2 = "0.6"
+# runs three.js scenes in the helper (`ffgl/scene.rs`; MIT). Its build fetches the prebuilt library (40 MB).
+v8 = "158.1.0"
 
 # FFGL plugins on Windows: the helper's OpenGL (WGL) imports memory wgpu's Vulkan device exported,
 # its handles duplicated into the helper. All already in the lockfile through wgpu and winit.
@@ -68,4 +70,9 @@ libc = "0.2"
 # argument parsing would refuse.
 [[test]]
 name = "ffgl"
+harness = false
+
+# as above
+[[test]]
+name = "scene"
 harness = false

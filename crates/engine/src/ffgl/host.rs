@@ -24,6 +24,59 @@ type Kept = super::memory::Memory;
 #[cfg(windows)]
 struct Inbox;
 
+/// What the helper runs: an FFGL plugin or a three.js scene.
+enum Guest {
+    Plugin(Plugin),
+    #[cfg(target_os = "macos")]
+    Scene(Box<super::scene::Scene>),
+}
+
+impl Guest {
+    fn load(path: &std::path::Path) -> Result<Guest, String> {
+        #[cfg(target_os = "macos")]
+        if super::is_scene(path) {
+            return super::scene::Scene::load(path).map(|scene| Guest::Scene(Box::new(scene)));
+        }
+        Plugin::load(path).map(Guest::Plugin)
+    }
+
+    fn info(&self) -> &super::PluginInfo {
+        match self {
+            Guest::Plugin(plugin) => &plugin.info,
+            #[cfg(target_os = "macos")]
+            Guest::Scene(scene) => &scene.info,
+        }
+    }
+
+    fn instantiate(&mut self, width: u32, height: u32) -> Result<(), String> {
+        match self {
+            Guest::Plugin(plugin) => plugin.instantiate(width, height),
+            #[cfg(target_os = "macos")]
+            Guest::Scene(scene) => scene.instantiate(width, height),
+        }
+    }
+
+    fn set(&mut self, values: &[f32], time: f64, bpm: f32, bar_phase: f32) {
+        match self {
+            Guest::Plugin(plugin) => {
+                plugin.set_values(values);
+                plugin.set_time(time, bpm, bar_phase);
+            }
+            #[cfg(target_os = "macos")]
+            Guest::Scene(scene) => scene.set(values, time),
+        }
+    }
+
+    /// Draws `input` (a source gets none) into the framebuffer `to`, `width` × `height`.
+    fn process(&mut self, input: Option<gl::GLuint>, to: gl::GLuint, width: u32, height: u32) -> Result<(), String> {
+        match self {
+            Guest::Plugin(plugin) => plugin.process(input, to, width, height),
+            #[cfg(target_os = "macos")]
+            Guest::Scene(scene) => scene.process(to),
+        }
+    }
+}
+
 /// How long the surfaces may take to arrive after `Surfaces`.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const SURFACES_WITHIN: Duration = Duration::from_secs(5);
@@ -131,15 +184,15 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let (inbox, context) = (Inbox::check_in(service)?, super::egl::make_context()?);
     let knobs = Knobs::read();
-    let mut plugin: Option<Plugin> = None;
+    let mut plugin: Option<Guest> = None;
     let mut frames: Option<Frames> = None;
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|e| format!("reading the app: {e}"))?;
         let message: ToHost = serde_json::from_str(&line).map_err(|e| format!("the app said {line:?}: {e}"))?;
         match message {
             ToHost::Load { path } => {
-                let loaded = Plugin::load(std::path::Path::new(&path))?;
-                say(out, &FromHost::Loaded(loaded.info.clone()));
+                let loaded = Guest::load(std::path::Path::new(&path))?;
+                say(out, &FromHost::Loaded(loaded.info().clone()));
                 plugin = Some(loaded);
             }
             ToHost::Surfaces { width, height, handover } => {
@@ -159,8 +212,7 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
                 let plugin = plugin.as_mut().ok_or("a frame before a plugin")?;
                 let frames = frames.as_ref().ok_or("a frame before its pictures")?;
                 let slot = slot.min(SLOTS - 1);
-                plugin.set_values(&values);
-                plugin.set_time(time, bpm, bar_phase);
+                plugin.set(&values, time, bpm, bar_phase);
                 draw(plugin, frames, slot)?;
                 if let Some(slow) = knobs.slow {
                     std::thread::sleep(slow);
@@ -176,9 +228,9 @@ fn run(service: &str, out: &mut impl Write) -> Result<(), String> {
 
 /// Input surface `slot` through the plugin into output surface `slot`, finished before it returns:
 /// the app reads the output as soon as `Done` arrives, and nothing else tells it OpenGL is done.
-fn draw(plugin: &Plugin, frames: &Frames, slot: usize) -> Result<(), String> {
+fn draw(plugin: &mut Guest, frames: &Frames, slot: usize) -> Result<(), String> {
     let (width, height) = (frames.width, frames.height);
-    let source = plugin.info.kind == super::PluginKind::Source;
+    let source = plugin.info().kind == super::PluginKind::Source;
     if !source {
         frames.inputs[slot].blit_flipped(&frames.plugin_in, width, height);
     }

@@ -13,6 +13,7 @@
 //! drag <label> [@n] <dx> <dy>  presses on the widget, moves by dx, dy points over 10 frames, lets go
 //! key <combo>          e.g. `key Space`, `key cmd+Z`, `key shift+ArrowDown` (egui's key names; cmd is ⌘ on
 //!                      macOS, Ctrl elsewhere); held only for one frame
+//! drop <file>          drops a file from the desktop where the pointer is (`hover-at` first)
 //! type <text>          types the text into whatever has the keyboard focus
 //! shot <file.png>      saves the window as it is now
 //! show <file.json>     writes the show as published, as Save writes it (with what plays): read it with
@@ -59,6 +60,7 @@ pub enum Command {
     Drag(String, usize, egui::Vec2),
     Key(egui::Modifiers, egui::Key),
     Type(String),
+    Drop(PathBuf),
     Shot(PathBuf),
     Show(PathBuf),
     Timeout(Duration),
@@ -85,6 +87,20 @@ enum Doing {
     Shooting(PathBuf, Instant),
 }
 
+/// A file as egui hands a drop over.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
 /// The screenshot's way back from egui's callback: 0 nothing yet, 1 saved, 2 failed.
 type ShotDone = Arc<AtomicU8>;
 
@@ -100,6 +116,8 @@ pub struct Script {
     /// A screenshot to ask for at the end of this pass, and whether it came back.
     shoot: Option<PathBuf>,
     shot: ShotDone,
+    /// A file to drop in this frame.
+    dropping: Option<PathBuf>,
     /// Frames since the last line ran out.
     ending: u32,
 }
@@ -195,6 +213,7 @@ fn parse(line: &str) -> Result<Command, String> {
             Command::Key(modifiers, key)
         }
         "type" => Command::Type(rest.to_string()),
+        "drop" => Command::Drop(PathBuf::from(rest)),
         "shot" => Command::Shot(PathBuf::from(if rest.is_empty() { "shot.png" } else { rest })),
         "show" => Command::Show(PathBuf::from(if rest.is_empty() { "show.json" } else { rest })),
         "timeout" => Command::Timeout(Duration::from_secs_f32(number(Some(rest), "seconds")?)),
@@ -216,6 +235,7 @@ impl Script {
             timeout: TIMEOUT,
             shoot: None,
             shot: Arc::new(AtomicU8::new(0)),
+            dropping: None,
             ending: 0,
         }
     }
@@ -336,6 +356,7 @@ impl Script {
                 self.doing = Doing::Sending(vec![press, vec![event(false)]]);
             }
             Command::Type(text) => self.doing = Doing::Sending(vec![vec![egui::Event::Text(text)]]),
+            Command::Drop(path) => self.dropping = Some(path),
             Command::Shot(path) => {
                 self.shot.store(0, Ordering::SeqCst);
                 self.shoot = Some(path.clone());
@@ -403,6 +424,9 @@ impl egui::Plugin for Script {
             return;
         }
         self.run();
+        if let Some(path) = self.dropping.take() {
+            input.dropped_files.push(Arc::new(Dropped(path)));
+        }
         // a command that sends events starts in this frame
         if let Doing::Sending(_) = self.doing {
             self.input_hook(ctx, input);
@@ -459,6 +483,7 @@ mod tests {
         assert!(modifiers.command && modifiers.shift);
         assert_eq!(parse("key Space"), Ok(Command::Key(egui::Modifiers::NONE, egui::Key::Space)));
         assert!(parse("key cmd+Nothing").is_err() && parse("frobnicate").is_err() && parse("wait").is_err());
+        assert_eq!(parse("drop /a b/c.three.js"), Ok(Command::Drop("/a b/c.three.js".into())));
         assert_eq!(parse("type hello there"), Ok(Command::Type("hello there".into())));
     }
 }

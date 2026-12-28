@@ -13,6 +13,8 @@
 //! Windows, as a file descriptor sent over a Unix socket (`fds`) on Linux, and the helper's OpenGL
 //! (`wgl`, `egl`) takes it in (OpenGL's EXT_memory_object); the rest is as on macOS. Elsewhere
 //! `serve_if_asked` refuses.
+//!
+//! A three.js scene (`scene`, macOS so far) runs in the same helper as a source, V8 in the plugin's place.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -38,6 +40,8 @@ mod mach;
 mod memory;
 #[cfg(target_os = "macos")]
 mod metal;
+#[cfg(target_os = "macos")]
+mod scene;
 #[cfg(any(windows, target_os = "linux"))]
 mod vulkan;
 #[cfg(windows)]
@@ -60,7 +64,19 @@ pub fn kind(name: &str, file: &str) -> String {
 
 /// The plugin's name and file name in an effect `kind` made by `kind`; None for a built-in effect.
 pub fn parse(kind: &str) -> Option<(&str, &str)> {
-    kind.strip_prefix("FFGL ")?.strip_suffix(')')?.rsplit_once(" (")
+    let kind = kind.strip_prefix("FFGL ")?.strip_suffix(')')?;
+    // the last " (" whose file closes what it opens: a second download is named "Scene (1).three.js"
+    let whole = |file: &str| file.matches('(').count() == file.matches(')').count();
+    kind.rmatch_indices(" (").map(|(at, opening)| (&kind[..at], &kind[at + opening.len()..])).find(|(_, file)| whole(file))
+}
+
+/// What a three.js scene's file name ends in (`scene.rs`): a source like a plugin's, found, named and
+/// played as one.
+const SCENE_EXTENSION: &str = ".three.js";
+
+/// Whether `path` names a three.js scene.
+pub fn is_scene(path: &Path) -> bool {
+    path.to_string_lossy().to_ascii_lowercase().ends_with(SCENE_EXTENSION)
 }
 
 /// A new effect playing the plugin `info` in the file `file`, its values at the plugin's defaults.
@@ -366,6 +382,7 @@ mod tests {
     fn a_kind_names_the_plugin_and_its_file() {
         let kind = kind("Kaleido (Pro)", "Kaleido Pro.bundle");
         assert_eq!(parse(&kind), Some(("Kaleido (Pro)", "Kaleido Pro.bundle")));
+        assert_eq!(parse("FFGL Cubes (1) (Cubes (1).three.js)"), Some(("Cubes (1)", "Cubes (1).three.js")));
         assert_eq!(parse("Blur"), None);
         assert!(crate::EFFECTS.iter().all(|def| parse(def.name).is_none()));
     }

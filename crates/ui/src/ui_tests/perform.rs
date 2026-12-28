@@ -924,7 +924,7 @@ fn made_up_plugins() {
     ]);
 }
 
-/// The browser's FFGL sources folder lists a source; dragged onto an empty slot it becomes a clip
+/// The browser's Plugin sources folder lists a source; dragged onto an empty slot it becomes a clip
 /// of it, named by the plugin, with the plugin's values; the clip's inspector shows them, and a
 /// clip of a source this computer does not have says so. FRAKTVLIZER_SHOT=<file>.png saves the picture.
 #[test]

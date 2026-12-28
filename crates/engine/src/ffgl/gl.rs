@@ -79,7 +79,6 @@ macro_rules! gl_functions {
         )*
     };
 }
-#[cfg(not(target_os = "macos"))]
 pub(super) use gl_functions;
 
 gl_functions! {

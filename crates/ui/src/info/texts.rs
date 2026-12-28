@@ -1358,15 +1358,14 @@ pub const TEXTS: &[Text] = &[
     (
         "set-plugin-folder",
         "Plugin folder",
-        "Looked in for FFGL plugins, a vendor's own folder inside it too. Resolume's folders and the app's own come by default.",
+        "Looked in for FFGL plugins and .three.js scenes, folders inside it too. A scene dropped into the app is listed by itself.",
         &[],
     ),
     ("set-plugin-add", "Plugin folders", "*Add folder…* looks in one more folder; *Look again* finds plugins put in since.", &[]),
     (
         "set-plugin",
-        "FFGL plugin",
-        "A plugin found in a plugin folder, or why it cannot run here. An effect is measured on this GPU \
-         when first found; Jam offers it after that.",
+        "Plugin",
+        "A plugin or three.js scene found, or why it cannot run here. Jam offers it once it was measured on this GPU.",
         &[],
     ),
     ("set-folder", "Settings folder", "Holds settings, the recent list, autosaves, patch templates and crash.log. *Show* opens it.", &[]),
@@ -1423,6 +1422,8 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("set-onnx-credit", "ONNX Runtime", "Runs the people finder's model. Built into the app, under its own licence.", &[]),
+    ("set-three-credit", "three.js", "Draws the .three.js scenes. Built into the app, under its own licence.", &[]),
+    ("set-v8-credit", "V8", "Runs the .three.js scenes' code. Built into the app, under its own licence.", &[]),
     (
         "set-syphon-credit",
         "Syphon",

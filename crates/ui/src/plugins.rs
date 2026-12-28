@@ -28,6 +28,16 @@ pub struct Plugins {
     costs: Arc<Mutex<Costs>>,
     /// The file of the plugin being measured now.
     measuring: Arc<Mutex<Option<String>>>,
+    /// three.js scenes dropped into the app, until a look has read them (`App::scenes_found`).
+    arriving: Vec<Arriving>,
+}
+
+struct Arriving {
+    path: PathBuf,
+    /// The slot it was dropped on, by layer and column.
+    slot: Option<(usize, usize)>,
+    /// A look that knows of it was started; one under way as it was dropped does not.
+    asked: bool,
 }
 
 impl Plugins {
@@ -94,6 +104,7 @@ pub fn tag(why: &str) -> &'static str {
 pub fn name(found: &Found) -> String {
     match &found.info {
         Ok(info) => info.name.clone(),
+        Err(_) if ffgl::is_scene(&found.path) => found.file(),
         Err(_) => found.path.file_stem().map_or_else(|| found.file(), |stem| stem.to_string_lossy().into_owned()),
     }
 }
@@ -307,11 +318,15 @@ impl App {
     /// and clip naming the old file follows it (`relink`).
     pub(crate) fn find_plugin(&mut self, show: &mut engine::Show) {
         let Some(old) = engine::lock(&FIND).take() else { return };
-        let picked =
-            rfd::FileDialog::new().set_title(format!("Find {old}")).add_filter("FFGL plugin", &["bundle", "dll", "so"]).pick_file();
-        let Some((folder, new)) =
-            picked.and_then(|path| Some((path.parent()?.to_path_buf(), path.file_name()?.to_string_lossy().into_owned())))
-        else {
+        let picked = rfd::FileDialog::new()
+            .set_title(format!("Find {old}"))
+            .add_filter("Plugin or three.js scene", &["bundle", "dll", "so", "js"])
+            .pick_file();
+        // a scene is looked for by itself (`add_scene`)
+        let Some((folder, new)) = picked.and_then(|path| {
+            let folder = if ffgl::is_scene(&path) { path.clone() } else { path.parent()?.to_path_buf() };
+            Some((folder, path.file_name()?.to_string_lossy().into_owned()))
+        }) else {
             return;
         };
         if !folders(self.settings.as_deref(), &self.prefs.plugin_folders).contains(&folder) {
@@ -325,6 +340,37 @@ impl App {
             0 => format!("Looking for {new}"),
             n => format!("{n} effect{} or clip{} of {old} now play {new}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }),
         }));
+    }
+
+    /// Take in the three.js scene `path`, dropped on `slot` or beside the slots: it is looked for where
+    /// it is from now on (as a plugin folder of its own; nothing is copied), and played once read.
+    pub(crate) fn add_scene(&mut self, path: PathBuf, slot: Option<(usize, usize)>) {
+        if !self.prefs.plugin_folders.contains(&path) {
+            self.prefs.plugin_folders.push(path.clone());
+            self.save_settings();
+        }
+        self.say(Ok(format!("Reading {}…", path.display())));
+        self.plugins.arriving.push(Arriving { path, slot, asked: false });
+    }
+
+    /// Put each dropped scene a look has read in its slot, in the frame's edit, so it is one undo step.
+    pub(crate) fn scenes_found(&mut self, show: &mut engine::Show) {
+        if self.plugins.arriving.is_empty() || self.plugins.looking() {
+            return;
+        }
+        if self.plugins.arriving.iter().any(|scene| !scene.asked) {
+            self.plugins.arriving.iter_mut().for_each(|scene| scene.asked = true);
+            return self.look_for_plugins(false, &self.prefs.plugin_folders.clone());
+        }
+        let found = ffgl::found();
+        // taken: `say` needs the whole App, and every one of them is done with
+        for Arriving { path, slot, .. } in std::mem::take(&mut self.plugins.arriving) {
+            let said = arrived(show, &found, &path, slot);
+            if said.is_ok() && slot.is_none() {
+                self.browser_tab = 0;
+            }
+            self.say(said);
+        }
     }
 
     /// Look through the plugin folders (the default ones and `added`) on a thread, unless a look is
@@ -380,6 +426,24 @@ impl App {
         if started.is_err() {
             self.plugins.looking.store(false, Ordering::Relaxed);
         }
+    }
+}
+
+/// The scene `path` as the look found it, put in `slot`: what to say.
+fn arrived(show: &mut engine::Show, found: &[Found], path: &Path, slot: Option<(usize, usize)>) -> Result<String, String> {
+    let file = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    // a show names a plugin by its file alone, so the first of two is the one that plays
+    let first = found.iter().find(|found| found.file() == file).ok_or_else(|| format!("{} is gone", path.display()))?;
+    if first.path != path {
+        return Err(format!("{file} is already played from {}: rename one of the two", first.path.display()));
+    }
+    let info = first.info.as_ref().map_err(|why| format!("Can't play {file}: {why}"))?;
+    match slot.filter(|(layer, _)| *layer < show.layers.len()) {
+        Some(at) => {
+            crate::clips::replace_source(show, at, engine::Clip::new(&ffgl::kind(&info.name, &file)));
+            Ok(format!("Added {} to {}, column {}", info.name, show.layers[at.0].name, at.1 + 1))
+        }
+        None => Ok(format!("Added {} to Sources: drag it onto a slot to play it", info.name)),
     }
 }
 
@@ -446,6 +510,29 @@ mod tests {
         assert_eq!(tag("A 32-bit plugin, which cannot run in a 64-bit app: ask its maker for a 64-bit version"), "32-bit");
         assert_eq!(tag("A mixer, which takes two pictures: not offered"), "mixer");
         assert_eq!(tag("Not an FFGL plugin: the bundle holds no program"), "won't load");
+    }
+
+    /// A dropped scene is placed once it was read; one that can't run, one named as another already
+    /// found, and one gone meanwhile say so and leave the show alone.
+    #[test]
+    fn a_dropped_scene_is_placed_or_says_why_not() {
+        let at = |path: &str, info| Found { path: path.into(), modified: 0, info };
+        let info = |name: &str| ffgl::PluginInfo { name: name.into(), id: "3js".into(), kind: PluginKind::Source, params: Vec::new() };
+        let found = [
+            at("/a/Cubes.three.js", Ok(info("Cubes"))),
+            at("/b/Cubes.three.js", Ok(info("Cubes"))),
+            at("/a/Bad.three.js", Err("SyntaxError: no".into())),
+        ];
+        let mut show = engine::Show::demo();
+        let before = show.clone();
+        for (path, why) in [("/b/Cubes.three.js", "/a/Cubes.three.js"), ("/a/Bad.three.js", "SyntaxError"), ("/a/Gone.three.js", "gone")] {
+            let said = arrived(&mut show, &found, Path::new(path), Some((0, 0)));
+            assert!(said.as_ref().is_err_and(|said| said.contains(why)), "{path}: {said:?}");
+        }
+        assert!(arrived(&mut show, &found, Path::new("/a/Cubes.three.js"), None).is_ok());
+        assert!(show == before, "nothing was to be placed");
+        arrived(&mut show, &found, Path::new("/a/Cubes.three.js"), Some((0, 0))).unwrap();
+        assert_eq!(show.layers[0].clips[0].as_ref().unwrap().generator, "FFGL Cubes (Cubes.three.js)");
     }
 
     /// Every chain and source clip, on the deck shown and the others, follows a plugin found under

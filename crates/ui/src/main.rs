@@ -148,7 +148,10 @@ impl App {
         let (paths, refused): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| clips::playable(path));
         self.place_playable(&paths, show, pointer);
         if let Some(path) = refused.first() {
-            self.refuse(format!("Can't play {}: drop a video, a PNG or JPEG image, a folder of images or a 3D model", path.display()));
+            self.refuse(format!(
+                "Can't play {}: drop a video, a PNG or JPEG image, a folder of images, a 3D model or a .three.js scene",
+                path.display()
+            ));
         }
     }
 
@@ -161,7 +164,13 @@ impl App {
             engine::is_model(&text) || text.to_lowercase().ends_with(".fbx")
         });
         let slot = pointer.and_then(|pointer| self.slot_rects.iter().find(|(at, rect)| rect.contains(pointer) && at.0 < show.layers.len()));
-        let slot = slot.map(|(at, _)| *at).filter(|_| models.len() == 1 && paths.is_empty());
+        let slot = slot.map(|(at, _)| *at);
+        let (scenes, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|path| engine::ffgl::is_scene(path));
+        let alone = models.len() + scenes.len() == 1 && paths.is_empty();
+        let slot = slot.filter(|_| alone);
+        for path in scenes {
+            self.add_scene(path, slot);
+        }
         for path in &models {
             self.import_model(path, show, slot);
         }
@@ -844,6 +853,7 @@ impl App {
         self.companion_act(&mut edit.show);
         self.agent_answers(ui.ctx(), &mut edit.show, &mut edit.setup);
         self.imports_done(&mut edit.show);
+        self.scenes_found(&mut edit.show);
         self.capture_frame(ui.ctx(), &edit.show);
         self.draw(ui, &mut edit.show, &mut edit.setup);
         self.floating_windows(ui.ctx(), &edit.show);

@@ -293,12 +293,14 @@ impl App {
                             for found in &plugin_sources {
                                 let Ok(info) = &found.info else { continue };
                                 let name = crate::plugins::name(found);
-                                let response = browser_row(ui, IN_FOLDER, &name, GEN.gamma_multiply(0.8), false, "ffgl", DIM);
+                                let (side, about) = if engine::ffgl::is_scene(&found.path) {
+                                    ("three.js", "A three.js scene from a file, played like a built-in source.")
+                                } else {
+                                    ("ffgl", "An FFGL source from a plugin folder, played like a built-in source.")
+                                };
+                                let response = browser_row(ui, IN_FOLDER, &name, GEN.gamma_multiply(0.8), false, side, DIM);
                                 response.dnd_set_drag_payload(Drag::PluginSource(engine::ffgl::kind(&info.name, &found.file())));
-                                response.hint_with(ui, || {
-                                    Info::new(&name, "An FFGL source from a plugin folder, played like a built-in source.")
-                                        .key("Drag", "Place")
-                                });
+                                response.hint_with(ui, || Info::new(&name, about).key("Drag", "Place"));
                             }
                         }
                     }
@@ -488,5 +490,5 @@ impl App {
 
 /// The browser's folder of FFGL plugins, after the built-in effects' folders.
 const PLUGIN_FOLDER: &str = "FFGL plugins";
-/// Its folder of FFGL sources, after the 3D sources; a name of its own, as folders fold by name.
-const PLUGIN_SOURCES: &str = "FFGL sources";
+/// Its folder of FFGL sources and three.js scenes, after the 3D sources; a name of its own, as folders fold by name.
+const PLUGIN_SOURCES: &str = "Plugin sources";

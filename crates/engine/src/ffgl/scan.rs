@@ -45,7 +45,7 @@ fn plugin_files(folders: &[PathBuf]) -> Vec<PathBuf> {
         entries.sort();
         for path in entries {
             let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-            if matches!(extension.as_deref(), Some("bundle" | "dll" | "so")) {
+            if matches!(extension.as_deref(), Some("bundle" | "dll" | "so")) || super::is_scene(&path) {
                 into.push(path);
             } else if depth > 1 && path.is_dir() {
                 walk(&path, depth - 1, into);
@@ -54,7 +54,12 @@ fn plugin_files(folders: &[PathBuf]) -> Vec<PathBuf> {
     }
     let mut files = Vec::new();
     for folder in folders {
-        walk(folder, DEPTH, &mut files);
+        // a scene dropped into the app is looked for by itself, not everything in its folder (Downloads, mostly)
+        if super::is_scene(folder) && folder.is_file() {
+            files.push(folder.clone());
+        } else {
+            walk(folder, DEPTH, &mut files);
+        }
     }
     let mut seen = std::collections::HashSet::new();
     files.retain(|path| seen.insert(path.clone()));
@@ -74,6 +79,9 @@ fn super_binary(bundle: &Path) -> PathBuf {
 
 /// Why the plugin at `path` cannot run on this computer, read from the file alone; None when it can.
 pub fn not_for_this_computer(path: &Path) -> Option<String> {
+    if super::is_scene(path) {
+        return (!cfg!(target_os = "macos")).then(|| "A three.js scene, which plays only in the app for macOS so far".into());
+    }
     let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     let system = match extension.as_deref() {
         Some("bundle") => "macOS",
@@ -259,6 +267,13 @@ fn describe(_: &Path) -> Result<PluginInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_is_found_by_itself_and_in_a_folder() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scenes");
+        let scene = folder.join("Test_Scene.three.js");
+        assert_eq!(plugin_files(&[scene.clone(), folder]), [scene]);
+    }
 
     #[test]
     fn a_plugins_processors_are_read_from_its_header() {
