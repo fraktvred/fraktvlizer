@@ -690,6 +690,7 @@ impl App {
         let Some(path) = rfd::FileDialog::new().add_filter("Show", &["json", "show"]).set_file_name(name(&self.path)).save_file() else {
             return;
         };
+        self.keep_scenes_beside(show);
         (self.path, self.no_file) = (path, false);
         self.save_show(show, setup);
     }
@@ -703,6 +704,8 @@ impl App {
                 self.replace_show(show, loaded, Cause::Load(Load::Opened { bpm }));
                 (self.path, self.no_file) = (path.clone(), false);
                 self.remember(&path);
+                // a packaged show brings its three.js scenes in its media folder
+                self.look_for_plugins(false, &self.prefs.plugin_folders.clone());
                 self.say(Ok(format!("Opened {}", name(&path))));
                 self.look_for_autosave(show);
             }

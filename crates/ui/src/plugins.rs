@@ -30,14 +30,38 @@ pub struct Plugins {
     measuring: Arc<Mutex<Option<String>>>,
     /// three.js scenes dropped into the app, until a look has read them (`App::scenes_found`).
     arriving: Vec<Arriving>,
+    /// A look asked for while one was under way, which does not know what the ask was for.
+    again: bool,
 }
 
 struct Arriving {
     path: PathBuf,
     /// The slot it was dropped on, by layer and column.
     slot: Option<(usize, usize)>,
-    /// A look that knows of it was started; one under way as it was dropped does not.
-    asked: bool,
+}
+
+/// The files of the three.js scenes `show` plays, on every deck, as found on this computer, and how many
+/// of them were not found.
+pub(crate) fn scenes_used(show: &engine::Show, found: &[Found]) -> (Vec<PathBuf>, usize) {
+    let others = show.decks.iter().enumerate().filter(|(index, _)| *index != show.deck).flat_map(|(_, deck)| &deck.clips);
+    let clips = show.layers.iter().map(|layer| &layer.clips).chain(others).flatten().flatten();
+    let files: std::collections::BTreeSet<String> = clips
+        .filter_map(|clip| ffgl::parse(&clip.generator))
+        .map(|(_, file)| file.to_string())
+        .filter(|file| ffgl::is_scene(file.as_ref()))
+        .collect();
+    let paths: Vec<PathBuf> =
+        files.iter().filter_map(|file| found.iter().find(|found| &found.file() == file)).map(|found| found.path.clone()).collect();
+    let there: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).collect();
+    let missing = files.len() - there.len();
+    (there, missing)
+}
+
+/// The scenes in the media folder of the show at `path`, where Package show puts them. Scenes only: a show
+/// someone sends must not bring FFGL plugins, which are programs with the run of the computer.
+fn scenes_beside(path: &Path) -> Vec<PathBuf> {
+    let media = crate::media::media_dir(path);
+    crate::package::files_below(&media).into_iter().map(|(file, _)| media.join(file)).filter(|file| ffgl::is_scene(file)).collect()
 }
 
 impl Plugins {
@@ -350,21 +374,37 @@ impl App {
             self.save_settings();
         }
         self.say(Ok(format!("Reading {}…", path.display())));
-        self.plugins.arriving.push(Arriving { path, slot, asked: false });
+        self.plugins.arriving.push(Arriving { path, slot });
+        self.look_for_plugins(false, &self.prefs.plugin_folders.clone());
+    }
+
+    /// Before the show is saved under another path: the scenes it plays out of its media folder, which is
+    /// looked in only while the show lies beside it, are looked for by themselves from now on.
+    pub(crate) fn keep_scenes_beside(&mut self, show: &engine::Show) {
+        let media = crate::media::media_dir(&self.path);
+        let (used, _) = scenes_used(show, &ffgl::found());
+        let folders = &mut self.prefs.plugin_folders;
+        let before = folders.len();
+        folders.extend(used.into_iter().filter(|path| path.starts_with(&media)));
+        if folders.len() > before {
+            self.save_settings();
+        }
     }
 
     /// Put each dropped scene a look has read in its slot, in the frame's edit, so it is one undo step.
     pub(crate) fn scenes_found(&mut self, show: &mut engine::Show) {
-        if self.plugins.arriving.is_empty() || self.plugins.looking() {
+        if self.plugins.looking() {
             return;
         }
-        if self.plugins.arriving.iter().any(|scene| !scene.asked) {
-            self.plugins.arriving.iter_mut().for_each(|scene| scene.asked = true);
+        if std::mem::take(&mut self.plugins.again) {
             return self.look_for_plugins(false, &self.prefs.plugin_folders.clone());
+        }
+        if self.plugins.arriving.is_empty() {
+            return;
         }
         let found = ffgl::found();
         // taken: `say` needs the whole App, and every one of them is done with
-        for Arriving { path, slot, .. } in std::mem::take(&mut self.plugins.arriving) {
+        for Arriving { path, slot } in std::mem::take(&mut self.plugins.arriving) {
             let said = arrived(show, &found, &path, slot);
             if said.is_ok() && slot.is_none() {
                 self.browser_tab = 0;
@@ -373,10 +413,12 @@ impl App {
         }
     }
 
-    /// Look through the plugin folders (the default ones and `added`) on a thread, unless a look is
-    /// under way. At start (`kept`), what the last look found is put in place first.
+    /// Look through the plugin folders (the default ones and `added`) and the show's media folder on a
+    /// thread, after the look under way if there is one. At start (`kept`), what the last look found is
+    /// put in place first.
     pub fn look_for_plugins(&mut self, kept: bool, added: &[PathBuf]) {
         if self.plugins.looking.swap(true, Ordering::Relaxed) {
+            self.plugins.again = true;
             return;
         }
         let dir = self.settings.clone();
@@ -400,13 +442,17 @@ impl App {
         let gpu = self.gpu.as_ref().map(|gpu| (gpu.device.clone(), gpu.queue.clone()));
         let (costs, measuring) = (self.plugins.costs.clone(), self.plugins.measuring.clone());
         let folders = folders(dir.as_deref(), added);
+        let show_path = (!self.no_file).then(|| self.path.clone());
         let (looking, wake) = (self.plugins.looking.clone(), self.wake.clone());
         let started = std::thread::Builder::new().name("plugin look".into()).spawn(move || {
             // there, so Settings' Show finds the folder to drop plugins into
             if let Some(dir) = &dir {
                 let _ = std::fs::create_dir_all(ffgl::own_folder(dir));
             }
-            let found = ffgl::scan(&folders, &ffgl::found());
+            // the show's own first: of two scenes of one name it plays the one it came with
+            let mut all = show_path.as_deref().map_or_else(Vec::new, scenes_beside);
+            all.extend(folders);
+            let found = ffgl::scan(&all, &ffgl::found());
             if let Some(dir) = &dir
                 && let Ok(text) = serde_json::to_string_pretty(&found)
                 && let Err(e) = engine::write_whole(&dir.join(FILE), &text)
@@ -533,6 +579,31 @@ mod tests {
         assert!(show == before, "nothing was to be placed");
         arrived(&mut show, &found, Path::new("/a/Cubes.three.js"), Some((0, 0))).unwrap();
         assert_eq!(show.layers[0].clips[0].as_ref().unwrap().generator, "FFGL Cubes (Cubes.three.js)");
+    }
+
+    /// The scenes a show plays are listed for its package from every deck, each once, a lost one counted;
+    /// those in a show's media folder are looked for with it, and an FFGL plugin there is not.
+    #[test]
+    fn a_show_s_scenes_are_packed_and_found_beside_it() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-scenes-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("media/deep")).unwrap();
+        for file in ["A.three.js", "media/deep/B.three.js", "media/Evil.dll"] {
+            std::fs::write(dir.join(file), b"x").unwrap();
+        }
+        let at = |path: PathBuf| Found { path, modified: 0, info: Err(String::new()) };
+        let found = [at(dir.join("A.three.js")), at(dir.join("media/deep/B.three.js")), at(dir.join("Gone.three.js"))];
+        let clip = |file: &str| Some(engine::Clip::new(&ffgl::kind("Scene", file)));
+        let mut show = engine::Show::welcome();
+        show.layers[0].clips[0] = clip("A.three.js");
+        show.layers[0].clips[1] = clip("A.three.js");
+        show.layers[0].clips[2] = clip("Aurora.bundle");
+        let other = (0..show.decks.len()).find(|deck| *deck != show.deck).unwrap();
+        show.decks[other].clips[0][0] = clip("B.three.js");
+        show.decks[other].clips[0][1] = clip("Gone.three.js");
+        assert_eq!(scenes_used(&show, &found), (vec![dir.join("A.three.js"), dir.join("media/deep/B.three.js")], 1));
+        assert_eq!(scenes_beside(&dir.join("club.json")), [dir.join("media/deep/B.three.js")]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every chain and source clip, on the deck shown and the others, follows a plugin found under

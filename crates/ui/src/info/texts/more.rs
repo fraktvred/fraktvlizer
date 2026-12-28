@@ -295,7 +295,7 @@ pub const TEXTS: &[Text] = &[
         "Packs the show as it is now, unsaved changes too, naming its media folder's files relative to it.",
         &[],
     ),
-    ("more-package-media", "Media folder", "Packs every file in the media folder beside the show file.", &[]),
+    ("more-package-media", "Media folder", "Packs the media folder beside the show file, and the three.js scenes the show plays.", &[]),
     ("more-package-go", "Package", "Asks where to save the zip, then writes it. Everything in it sits in one folder.", &[]),
     ("more-relink", "Relink", "Points every clip that uses this file at one you pick.", &[]),
     (
