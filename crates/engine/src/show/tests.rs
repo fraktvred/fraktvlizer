@@ -14,6 +14,16 @@ fn an_effect_clip_is_titled_by_its_effects() {
     assert_eq!(clip.title(), "Wash");
 }
 
+/// The text and logo effects were called "Text …" for a day: a show from then opens with them under their names now.
+#[test]
+fn an_effect_renamed_since_loads_by_its_new_name() {
+    for name in ["Backdrop", "Copies", "Motion", "Surface"] {
+        let effect = Effect::new(name).unwrap();
+        let old = serde_json::to_string(&effect).unwrap().replace(name, &format!("Text {}", name.to_lowercase()));
+        assert_eq!(serde_json::from_str::<Effect>(&old).unwrap(), effect);
+    }
+}
+
 /// The strobe is live like Blackout: no edit, never in the file, carried over by `with_live_from`;
 /// its speed is saved, left out at its default. It blinks as the Strobe effect does.
 #[test]

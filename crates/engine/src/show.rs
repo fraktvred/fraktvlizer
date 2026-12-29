@@ -435,6 +435,7 @@ impl Signals {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Effect {
     /// Name of a built-in effect (see `EFFECTS`).
+    #[serde(deserialize_with = "effect_kind")]
     pub kind: String,
     /// In the order the effect declares them; missing ones use the default.
     pub params: Vec<Param>,
@@ -449,6 +450,18 @@ pub struct Effect {
     /// is the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+}
+
+/// An effect's name as a file has it, one renamed since by its new name (2026-12-29: on a logo "Text" was wrong).
+fn effect_kind<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    let kind = String::deserialize(from)?;
+    Ok(match kind.as_str() {
+        "Text backdrop" => "Backdrop".into(),
+        "Text copies" => "Copies".into(),
+        "Text motion" => "Motion".into(),
+        "Text surface" => "Surface".into(),
+        _ => kind,
+    })
 }
 
 fn on() -> bool {

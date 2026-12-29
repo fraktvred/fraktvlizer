@@ -1,18 +1,17 @@
 //! The text sources (user, 2026-12-29): a name on screen in one drag and typing, with room to go from a plain
-//! event title to a cheesy logo. Each is an ordinary Text clip with the engine's effect of the same name on it, so
+//! event title to a cheesy logo. Each is an ordinary Text clip with one of the engine's effects made for it, so
 //! every value can be moved, modulated and mapped; `LOOKS` are three settings of it to start from.
 //!
 //! An Image clip wears the same looks as a logo (`apply_logo`; user, 2026-12-29: a client's logo in as few clicks as a
 //! name, dark ones too).
 use engine::{Advance, Clip, Effect, Font, Logo, Param, Text};
 
-/// The sources by name (`clips::CUSTOM` lists them too), each also the effect that draws it, with what the browser
-/// says about it.
-const SOURCES: [(&str, &str); 4] = [
-    ("Text backdrop", "Your words on a moving ground: glow, lines, dots, or a burst on the beat. Type them in the inspector."),
-    ("Text surface", "Your words with light on the letters: a sheen, two colours, chrome or neon. Type them in the inspector."),
-    ("Text copies", "Your words with copies behind: outlines, a shadow or a rainbow trail. Type them in the inspector."),
-    ("Text motion", "Your words moving: a slow drift, a sliced cut or a glitch. Type them in the inspector."),
+/// The sources by name (`clips::CUSTOM` lists them too), the effect that draws each, and what the browser says about it.
+const SOURCES: [(&str, &str, &str); 4] = [
+    ("Text backdrop", "Backdrop", "Your words on a moving ground: glow, lines, dots, or a burst on the beat. Type them in the inspector."),
+    ("Text surface", "Surface", "Your words with light on the letters: a sheen, two colours, chrome or neon. Type them in the inspector."),
+    ("Text copies", "Copies", "Your words with copies behind: outlines, a shadow or a rainbow trail. Type them in the inspector."),
+    ("Text motion", "Motion", "Your words moving: a slow drift, a sliced cut or a glitch. Type them in the inspector."),
 ];
 
 /// The settings each source offers, from one that can stay on screen for hours to one that hits on every beat.
@@ -25,14 +24,19 @@ pub fn about(name: &str) -> Option<&'static str> {
     if name == "Logo" {
         return Some("A logo from a file, on a moving ground. Pick another look in the inspector. Works best on a see-through PNG.");
     }
-    SOURCES.iter().find(|(source, _)| *source == name).map(|(_, about)| *about)
+    SOURCES.iter().find(|(source, ..)| *source == name).map(|(.., about)| *about)
+}
+
+/// The effect that draws the source called `name`; "" for any other source, which has no looks.
+fn kind_of(name: &str) -> &'static str {
+    SOURCES.iter().find(|(source, ..)| *source == name).map_or("", |(_, kind, _)| kind)
 }
 
 /// The source called `name`, ready to play in its plain look; None for any other source.
 pub fn source(name: &str) -> Option<Clip> {
-    let (kind, _) = SOURCES.iter().find(|(source, _)| *source == name)?;
+    let (source, ..) = SOURCES.iter().find(|(source, ..)| *source == name)?;
     let text = Text { lines: "Your Event".into(), ..Text::default() };
-    let mut clip = Clip { text: Some(text), generator: (*kind).into(), ..Clip::text() };
+    let mut clip = Clip { text: Some(text), generator: (*source).into(), ..Clip::text() };
     apply(&mut clip, 0);
     Some(clip)
 }
@@ -47,7 +51,7 @@ pub fn logo(path: &std::path::Path) -> Clip {
 /// Give a clip of one of these sources look `index`: its font, size, tracking, colour and advance, and its effects.
 /// The words, their place and any effect the user added stay.
 pub fn apply(clip: &mut Clip, index: usize) {
-    let Some(look) = look(&clip.generator, index) else { return };
+    let Some(look) = look(kind_of(&clip.generator), index) else { return };
     let Some(text) = &mut clip.text else { return };
     (text.font, text.font_file, text.advance, text.colour) = (look.font, None, look.advance, look.colour.into());
     // Size and Tracking; one a modulator moved starts at rest
@@ -60,7 +64,8 @@ pub fn apply(clip: &mut Clip, index: usize) {
 
 /// Which look a clip's effects are at; None for another source, or once a value was moved.
 pub fn picked(clip: &Clip) -> Option<usize> {
-    (0..LOOKS.len()).find(|index| look(&clip.generator, *index).is_some_and(|look| clip.effects.starts_with(&look.effects)))
+    let kind = kind_of(&clip.generator);
+    (0..LOOKS.len()).find(|index| look(kind, *index).is_some_and(|look| clip.effects.starts_with(&look.effects)))
 }
 
 /// Whether `clip` is one of these sources, so its inspector offers `LOOKS`.
@@ -68,14 +73,14 @@ pub fn has_looks(clip: &Clip) -> bool {
     clip.text.is_some() && about(&clip.generator).is_some()
 }
 
-/// The looks an Image clip's inspector offers for a logo: none, then `SOURCES` in the browser's order.
+/// The looks an Image clip's inspector offers for a logo: none, then the effects of `SOURCES` in the browser's order.
 pub const LOGO_KINDS: [&str; 5] = ["None", "Backdrop", "Copies", "Motion", "Surface"];
 
 /// How large a picture still at its whole size becomes with its first look: room for copies, a bounce and the ground.
 const LOGO_SIZE: f32 = 0.35;
 
-fn logo_kind(index: usize) -> Option<String> {
-    (1..LOGO_KINDS.len()).contains(&index).then(|| format!("Text {}", LOGO_KINDS[index].to_lowercase()))
+fn logo_kind(index: usize) -> Option<&'static str> {
+    LOGO_KINDS.get(index).copied().filter(|_| index > 0)
 }
 
 /// Which of `LOGO_KINDS` an Image clip wears, and which of `LOOKS` its effects are at (None once a value was moved).
@@ -84,7 +89,7 @@ pub fn logo_worn(clip: &Clip) -> (usize, Option<usize>) {
     let Some(index) = (1..LOGO_KINDS.len()).find(worn) else { return (0, None) };
     let kind = logo_kind(index).unwrap_or_default();
     let at = |look: &usize| {
-        [Logo::Opaque, Logo::Light, Logo::Dark].iter().any(|logo| clip.effects.starts_with(&logo_effects(&kind, *look, *logo)))
+        [Logo::Opaque, Logo::Light, Logo::Dark].iter().any(|logo| clip.effects.starts_with(&logo_effects(kind, *look, *logo)))
     };
     (index, (0..LOOKS.len()).find(at))
 }
@@ -93,7 +98,7 @@ pub fn logo_worn(clip: &Clip) -> (usize, Option<usize>) {
 /// Any effect the user added stays.
 pub fn apply_logo(clip: &mut Clip, kind: usize, look: usize) {
     // the look worn goes, and the Bloom that came with it
-    if let Some(at) = clip.effects.iter().position(|effect| about(&effect.kind).is_some()) {
+    if let Some(at) = clip.effects.iter().position(|effect| LOGO_KINDS[1..].contains(&effect.kind.as_str())) {
         let glows = logo_effects(&clip.effects[at].kind, 0, Logo::Light).len() > 1;
         clip.effects.remove(at);
         if glows && clip.effects.get(at).is_some_and(|effect| effect.kind == "Bloom") {
@@ -101,7 +106,7 @@ pub fn apply_logo(clip: &mut Clip, kind: usize, look: usize) {
         }
     }
     let (Some(kind), Some(path)) = (logo_kind(kind), &clip.video) else { return };
-    let effects = logo_effects(&kind, look, engine::logo(path));
+    let effects = logo_effects(kind, look, engine::logo(path));
     clip.effects.splice(0..0, effects);
     // see-through, as the look goes by the logo's shape; Size only where nobody set it
     if let Some(size) = clip.params.get_mut(0).filter(|size| **size == Param::new(engine::IMAGE_PARAMS[0].1)) {
@@ -120,8 +125,8 @@ fn logo_effects(kind: &str, index: usize, logo: Logo) -> Vec<Effect> {
     if light_ground {
         // colours made for black are too pale on white
         let deep: &[[f32; 3]] = match (kind, index) {
-            ("Text surface", 1) => &[[0.0, 0.35, 0.85], [0.6, 0.0, 0.7]],
-            ("Text copies", 1) => &[[0.0, 0.55, 0.4]],
+            ("Surface", 1) => &[[0.0, 0.35, 0.85], [0.6, 0.0, 0.7]],
+            ("Copies", 1) => &[[0.0, 0.55, 0.4]],
             _ => &[],
         };
         if !deep.is_empty() {
@@ -153,45 +158,43 @@ struct Look {
     effects: Vec<Effect>,
 }
 
-/// Look `index` of the source `name`. Every value is a guess, set from stills.
+/// Look `index` of the effect `name`. Every value is a guess, set from stills.
 fn look(name: &str, index: usize) -> Option<Look> {
     let plain = |size, effects| Look { font: Font::Inter, size, tracking: 0.03, colour: WHITE, advance: Advance::All, effects };
     let loud = |font, size, effects| Look { font, tracking: 0.1, ..plain(size, effects) };
     Some(match (name, index) {
-        ("Text backdrop", 0) => plain(0.5, vec![effect(name, &[0.125, 0.125, 0.75], &[[0.2, 0.52, 1.0], [0.2, 0.9, 1.0]])]),
-        ("Text backdrop", 1) => {
-            loud(Font::ArchivoBlack, 0.44, vec![effect(name, &[0.376, 0.376, 0.85], &[[1.0, 0.2, 0.87], [1.0, 0.2, 0.3]])])
-        }
-        ("Text backdrop", 2) => Look {
+        ("Backdrop", 0) => plain(0.5, vec![effect(name, &[0.125, 0.125, 0.75], &[[0.2, 0.52, 1.0], [0.2, 0.9, 1.0]])]),
+        ("Backdrop", 1) => loud(Font::ArchivoBlack, 0.44, vec![effect(name, &[0.376, 0.376, 0.85], &[[1.0, 0.2, 0.87], [1.0, 0.2, 0.3]])]),
+        ("Backdrop", 2) => Look {
             advance: Advance::WordBeat,
             ..loud(Font::Anton, 0.8, vec![effect(name, &[0.627, 0.125, 1.0, 0.0, 0.0, 0.0, 1.0], &[WHITE])])
         },
-        ("Text surface", 0) => plain(0.5, vec![effect(name, &[], &[]), bloom(None)]),
-        ("Text surface", 1) => {
+        ("Surface", 0) => plain(0.5, vec![effect(name, &[], &[]), bloom(None)]),
+        ("Surface", 1) => {
             let colours = [[0.4, 0.9, 1.0], [0.95, 0.4, 1.0]];
             loud(Font::Unbounded, 0.4, vec![effect(name, &[0.15, 0.5, 1.0, 0.35], &colours), bloom(Some([0.1, 0.0, 0.5]))])
         }
-        ("Text surface", 2) => Look {
+        ("Surface", 2) => Look {
             colour: [1.0, 0.2, 0.65],
             ..loud(Font::Monoton, 0.5, vec![effect(name, &[0.15, 0.5, 0.0, 0.0, 0.125, 0.0, 0.4], &[]), bloom(Some([0.9, 0.0, 0.6]))])
         },
-        ("Text copies", 0) => plain(0.42, vec![effect(name, &[], &[])]),
-        ("Text copies", 1) => {
+        ("Copies", 0) => plain(0.42, vec![effect(name, &[], &[])]),
+        ("Copies", 1) => {
             // 6 copies
             let values = [0.423, 0.27, 0.125, 1.0, 0.45, 0.0, 0.5];
             loud(Font::ArchivoBlack, 0.44, vec![effect(name, &values, &[[0.25, 1.0, 0.77]])])
         }
-        ("Text copies", 2) => {
+        ("Copies", 2) => {
             // 10 copies
             loud(Font::ArchivoBlack, 0.42, vec![effect(name, &[0.731, 0.0, 0.25, 0.0, 0.3, 0.0, 0.0, 1.0, 1.0], &[])])
         }
-        ("Text motion", 0) => plain(0.5, vec![effect(name, &[], &[[0.2, 0.45, 1.0]]), bloom(None)]),
-        ("Text motion", 1) => {
+        ("Motion", 0) => plain(0.5, vec![effect(name, &[], &[[0.2, 0.45, 1.0]]), bloom(None)]),
+        ("Motion", 1) => {
             // 2 slices
             let values = [0.0, 0.0, 0.125, 0.065, 0.26, 0.0, 0.0, 0.45];
             loud(Font::Anton, 0.7, vec![effect(name, &values, &[[1.0, 0.3, 0.2]]), bloom(None)])
         }
-        ("Text motion", 2) => {
+        ("Motion", 2) => {
             // 7 slices
             let values = [0.0, 0.0, 0.125, 0.283, 0.55, 0.6, 0.0, 0.0];
             loud(Font::Anton, 0.7, vec![effect(name, &values, &[]), bloom(Some([0.3, 0.0, 0.5]))])
@@ -222,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_look_keeps_the_words_and_added_effects_and_mend_leaves_it_alone() {
-        for (name, _) in SOURCES {
+        for (name, ..) in SOURCES {
             assert!(crate::clips::CUSTOM.contains(&name), "{name}");
             let mut clip = source(name).unwrap();
             assert_eq!((clip.title(), picked(&clip)), (name.into(), Some(0)));
@@ -262,7 +265,7 @@ mod tests {
         assert_eq!(clip.params[0].value, 0.6, "a size set by hand stays");
         apply_logo(&mut clip, 0, 0);
         assert_eq!((logo_worn(&clip), clip.effects.len(), clip.effects[0].kind.as_str()), ((0, None), 1, "Hue"));
-        for kind in SOURCES.map(|(kind, _)| kind) {
+        for kind in SOURCES.map(|(_, kind, _)| kind) {
             for look in 0..LOOKS.len() {
                 for logo in [Logo::Opaque, Logo::Light, Logo::Dark] {
                     let effects = logo_effects(kind, look, logo);
@@ -282,13 +285,13 @@ mod tests {
         let logo = std::env::var("FRAKTVLIZER_LOGO").ok();
         let mut show = engine::Show::new();
         show.layers = (SOURCES.iter().zip(1..))
-            .map(|((name, _), number)| {
+            .map(|((name, effect, _), number)| {
                 let clips = (0..LOOKS.len()).map(|index| {
                     let mut clip = source(name)?;
                     apply(&mut clip, index);
                     if let Some(logo) = &logo {
                         clip = Clip::video(logo.as_ref());
-                        let kind = (0..LOGO_KINDS.len()).find(|kind| logo_kind(*kind).as_deref() == Some(*name))?;
+                        let kind = (0..LOGO_KINDS.len()).find(|kind| logo_kind(*kind) == Some(*effect))?;
                         apply_logo(&mut clip, kind, index);
                     }
                     Some(clip)

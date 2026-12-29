@@ -594,7 +594,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     (
-        "Text backdrop",
+        "Backdrop",
         &[
             ("Pattern", 0.552),
             ("Speed", 0.031),
@@ -607,7 +607,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     (
-        "Text surface",
+        "Surface",
         &[
             ("Colour", 0.000),
             ("Second", 0.000),
@@ -621,7 +621,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     (
-        "Text copies",
+        "Copies",
         &[
             ("Count", 0.590),
             ("Spread", 0.384),
@@ -636,7 +636,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     (
-        "Text motion",
+        "Motion",
         &[
             ("Wave", 0.161),
             ("Length", 0.104),

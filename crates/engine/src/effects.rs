@@ -153,9 +153,40 @@ impl EffectDef {
             // Sync on sets the delay in beats: select(u.p.x, synced, k >= 1.0 && ...), k = floor(u.p.z * 3.99)
             ("RGB delay", 0) => (p(2) * 3.99).floor() >= 1.0,
             // Burst (kind == 2.0) has one colour on black and no round of its own
-            ("Text backdrop", 1 | 4 | 5) => (p(0) * 3.99).floor() == 2.0,
+            ("Backdrop", 1 | 4 | 5) => (p(0) * 3.99).floor() == 2.0,
             _ => false,
         }
+    }
+
+    /// Why parameter `index` changes nothing just now, for a value another one has to wake or stands in for: the
+    /// inspector dims it and says so, but it still drags (an effect is set up at 0, see `idle`). `own` is whether the
+    /// effect has colours of its own. Mirrors the WGSL; `a_slider_said_to_do_nothing_does_nothing` draws every case.
+    /// shortcut: only the four text and logo effects, where the user met it (2026-12-29); add others as they are met.
+    pub fn asleep(&self, index: usize, values: &[f32], own: bool) -> Option<&'static str> {
+        let p = |i: usize| values.get(i).copied().unwrap_or(1.0);
+        let off = |i: usize| p(i) <= 0.0;
+        // 1 + floor(p * 23) slices; 2 to 4 glide, more tear
+        let slices = 1.0 + (p(3) * 23.0).floor();
+        let glides = (2.0..5.0).contains(&slices) && !off(4);
+        Some(match (self.name, index) {
+            ("Backdrop", 1 | 4) if off(2) => "Does nothing until *Amount* is up.",
+            ("Backdrop", 3) if off(2) && (p(0) * 3.99).floor() == 2.0 => "Does nothing until *Amount* is up.",
+            ("Backdrop", 3 | 4) if own => "The colours below are used instead.",
+            // floor(how * 3.99) == 2.0 draws the light ground itself
+            ("Backdrop", 5) if (p(7) * 3.99).floor() == 2.0 => "*Matte* On light sets a light ground.",
+            ("Surface", 0 | 1 | 7) if off(2) && off(5) => "Does nothing until *Tint* or *Chrome* is up.",
+            ("Surface", 0 | 1) if own => "The colours below are used instead.",
+            ("Surface", 2) if p(5) >= 1.0 => "Does nothing while *Chrome* is full.",
+            ("Surface", 4) if off(3) => "Does nothing until *Sheen* is up.",
+            ("Copies", 2) if off(1) => "Does nothing until *Spread* is up.",
+            ("Copies", 6) if p(7) >= 1.0 => "Does nothing while *Rainbow* is full.",
+            ("Motion", 1) if off(0) => "Does nothing until *Wave* is up.",
+            ("Motion", 2) if off(0) && !glides => "Does nothing until *Wave* is up or 2 to 4 *Slices* move.",
+            ("Motion", 3) if off(4) && off(5) => "Does nothing until *Shift* or *Split* is up.",
+            ("Motion", 4) if slices < 2.0 => "Does nothing until there are 2 *Slices*.",
+            ("Motion", 8) if off(7) => "Does nothing until *Ground* is up.",
+            _ => return None,
+        })
     }
 
     /// How parameter `index` reads. Each stepped one mirrors the line of the WGSL that makes it
@@ -306,23 +337,21 @@ impl EffectDef {
             ("FM", 1) => return Reading::Log { min: 0.05, max: 150.0, off: None },
             ("FM", 2) => return Reading::Log { min: 2.0, max: 255.0, off: Some("Off") },
             // floor(how * 3.99), in `matte`
-            ("Text backdrop", 7) | ("Text surface", 8) | ("Text copies" | "Text motion", 9) => {
+            ("Backdrop", 7) | ("Surface", 8) | ("Copies" | "Motion", 9) => {
                 Steps::names(&["Words", "Logo", "On light", "Lifted"]).floored(3.99)
             }
             // floor(p * 3.99)
-            ("Text backdrop", 0) => Steps::names(&["Glow", "Lines", "Burst", "Dots"]).floored(3.99),
+            ("Backdrop", 0) => Steps::names(&["Glow", "Lines", "Burst", "Dots"]).floored(3.99),
             // in_bars(32 / exp2(floor(p * 3.99))) beats
-            ("Text backdrop", 1) | ("Text surface", 4) => {
-                Steps::names(&["Every 8 bars", "Every 4 bars", "Every 2 bars", "Every bar"]).floored(3.99)
-            }
+            ("Backdrop", 1) | ("Surface", 4) => Steps::names(&["Every 8 bars", "Every 4 bars", "Every 2 bars", "Every bar"]).floored(3.99),
             // 1 + floor(p * 13); a * 2 pi; p >= 0.5, both
-            ("Text copies", 0) => Steps::floor(13.0, 1.0, 1.0),
-            ("Text copies", 2) => return Reading::Range { min: 0.0, max: 360.0 },
-            ("Text copies", 3 | 5) => Steps::names(OFF_ON),
+            ("Copies", 0) => Steps::floor(13.0, 1.0, 1.0),
+            ("Copies", 2) => return Reading::Range { min: 0.0, max: 360.0 },
+            ("Copies", 3 | 5) => Steps::names(OFF_ON),
             // in_bars(16 / exp2(floor(p * 3.99))) beats
-            ("Text motion", 2) => Steps::names(&["Every 4 bars", "Every 2 bars", "Every bar", "Every 2 beats"]).floored(3.99),
+            ("Motion", 2) => Steps::names(&["Every 4 bars", "Every 2 bars", "Every bar", "Every 2 beats"]).floored(3.99),
             // 1 + floor(p * 23)
-            ("Text motion", 3) => Steps::floor(23.0, 1.0, 1.0),
+            ("Motion", 3) => Steps::floor(23.0, 1.0, 1.0),
             // p >= 0.5
             ("FM", 3) => Steps::names(&["Grey", "RGB"]),
             // floor(p * 145): off, else 15 + that many rows
@@ -1626,7 +1655,7 @@ pub const EFFECTS: &[EffectDef] = &[
     // on black: a Text clip with one of them is a source of its own in the browser (`text_looks.rs` in the UI).
     // Defaults are the plain end, which can stay on screen for hours. Their glow is a Bloom after them.
     EffectDef {
-        name: "Text backdrop",
+        name: "Backdrop",
         params: &[
             ("Pattern", 0.125),
             ("Speed", 0.125),
@@ -1647,10 +1676,10 @@ pub const EFFECTS: &[EffectDef] = &[
                 see-through logo Logo (0.4, its own colours), On light (0.6, on a light ground, for a dark logo) or Lifted \
                 (1, dark colours raised to show on black).",
         about: "Puts a moving ground behind the words. *Pattern* picks it; *Pulse* makes the words hit on the beat.",
-        wgsl: include_str!("effects/text_backdrop.wgsl"),
+        wgsl: include_str!("effects/backdrop.wgsl"),
     },
     EffectDef {
-        name: "Text surface",
+        name: "Surface",
         params: &[
             ("Colour", 0.15),
             ("Second", 0.5),
@@ -1667,12 +1696,12 @@ pub const EFFECTS: &[EffectDef] = &[
                 crossing the words, the rest a little darker (0 none); Every how often it crosses, every 8 bars (0), 4 bars, \
                 2 bars or bar (1); Chrome turns them to metal with a hard horizon in the two colours; Flicker dips the light \
                 at random like a faulty sign (0 steady); Span how much of the frame's height, round the middle, the colours \
-                run over: match it to the text's size. For a neon sign put Bloom after it. Matte as Text backdrop's.",
+                run over: match it to the text's size. For a neon sign put Bloom after it. Matte as Backdrop's.",
         about: "Lights the letters: a passing *Sheen*, two colours, *Chrome* or a sign's *Flicker*. Bloom after it makes neon.",
-        wgsl: include_str!("effects/text_surface.wgsl"),
+        wgsl: include_str!("effects/surface.wgsl"),
     },
     EffectDef {
-        name: "Text copies",
+        name: "Copies",
         params: &[
             ("Count", 0.1),
             ("Spread", 0.78),
@@ -1690,12 +1719,12 @@ pub const EFFECTS: &[EffectDef] = &[
                 0.5 left, 0.75 up; Outline 1 thin outlines, 0 filled; Fade how fast they dim with distance (0 all alike); \
                 Mirror 1 copies the other way too; Colour 0 the words' own colour, above a tint; Rainbow colours words and \
                 copies round the wheel, turning every bar; Bounce moves the words up and down over two beats, the copies \
-                late behind them. Matte as Text backdrop's. Heavy on the GPU with many outlined copies.",
+                late behind them. Matte as Backdrop's. Heavy on the GPU with many outlined copies.",
         about: "Draws copies behind the words. *Bounce* moves the words, the copies trailing late. Heavy on the GPU with many outlines.",
-        wgsl: include_str!("effects/text_copies.wgsl"),
+        wgsl: include_str!("effects/copies.wgsl"),
     },
     EffectDef {
-        name: "Text motion",
+        name: "Motion",
         params: &[
             ("Wave", 0.06),
             ("Length", 0.0),
@@ -1713,9 +1742,9 @@ pub const EFFECTS: &[EffectDef] = &[
                 Slices 1 (0, uncut) to 24 bands: up to 4 glide apart and back, from 5 they tear to new places every \
                 half beat, a glitch; Shift how far slices go; Split red and blue parting on each beat; Punch a jump in \
                 size on each beat; Ground a plain colour behind the words (0 black), Colour which; Matte as \
-                Text backdrop's.",
+                Backdrop's.",
         about: "Moves the words. 2 to 4 *Slices* glide apart, 5 or more tear on the beat; *Shift* sets how far.",
-        wgsl: include_str!("effects/text_motion.wgsl"),
+        wgsl: include_str!("effects/motion.wgsl"),
     },
 ];
 

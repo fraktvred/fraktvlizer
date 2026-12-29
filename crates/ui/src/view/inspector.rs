@@ -242,8 +242,15 @@ pub(crate) fn chain(
                             let about = crate::params::about_value(&effect.kind, p, engine::about(&effect.kind));
                             let reading = def.map_or(Reading::Plain, |def| def.reading(p));
                             let idle = def.is_some_and(|def| def.idle(p, &live));
+                            let asleep = def.and_then(|def| def.asleep(p, &live, !effect.colours.is_empty())).filter(|_| !idle);
+                            let said = asleep.map(|why| format!("{about} {why}"));
+                            let about = said.as_deref().unwrap_or(about);
                             let response = ui
                                 .add_enabled_ui(!idle, |ui| {
+                                    // as dim as an idle one, but it drags
+                                    if asleep.is_some() {
+                                        ui.multiply_opacity(ui.visuals().disabled_alpha());
+                                    }
                                     param_read(ui, (title, index, p), name, param_ref, (*default, reading, about), signals, inner)
                                 })
                                 .inner;

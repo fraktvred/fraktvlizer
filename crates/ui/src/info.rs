@@ -1115,6 +1115,27 @@ mod tests {
                 }
             }
         }
+        // with why it does nothing just now (`EffectDef::asleep`), at each value off or full
+        let still = engine::Param::new(0.0);
+        let mut seen = std::collections::HashSet::new();
+        for def in engine::EFFECTS.iter().filter(|def| ["Backdrop", "Copies", "Motion", "Surface"].contains(&def.name)) {
+            for bits in 0..1_u32 << def.params.len() {
+                let values: Vec<f32> = (0..def.params.len()).map(|i| (bits >> i & 1) as f32).collect();
+                for (index, (name, default)) in def.params.iter().enumerate() {
+                    for why in [false, true].into_iter().filter_map(|own| def.asleep(index, &values, own)) {
+                        if !seen.insert((def.name, index, why)) {
+                            continue;
+                        }
+                        let text = format!("{} {why}", crate::params::about_value(def.name, index, def.about));
+                        let info = crate::params::info(name, &still, (*default, def.reading(index), &text), false, &signals);
+                        if !fits(&ctx, &info, LEFT_BOX, PIN_ROOM) {
+                            too_long.push(format!("{} › {name}: {why}", def.name));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen.len() > 10, "{seen:?}");
         assert!(too_long.is_empty(), "too long for the Info View: {too_long:?}");
     }
 

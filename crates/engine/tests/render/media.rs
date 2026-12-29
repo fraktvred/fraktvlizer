@@ -312,6 +312,47 @@ fn a_changing_text_never_drops_a_still_one_from_the_cache() {
     }
 }
 
+/// Wherever the inspector says a slider of the text and logo effects does nothing (`idle`, `asleep`), moving it leaves
+/// the picture as it was: held over a spread of values, with and without own colours.
+#[test]
+fn a_slider_said_to_do_nothing_does_nothing() {
+    let mut e = engine();
+    let mut clip = Clip::text();
+    clip.text = Some(engine::Text { lines: "ANNA".into(), ..engine::Text::default() });
+    let mut drawn = |effect: &Effect| {
+        let clip = Clip { effects: vec![effect.clone()], ..clip.clone() };
+        let layer = Layer { clips: vec![Some(clip)], playing: Some(0), ..Layer::new("Text", 1) };
+        e.render(&show(vec![layer]), 0.0, &Signals { beat: 5.1, ..Signals::default() });
+        e.read_preview()
+    };
+    for kind in ["Backdrop", "Copies", "Motion", "Surface"] {
+        let def = EFFECTS.iter().find(|def| def.name == kind).unwrap();
+        let mut said = 0;
+        for case in 0..40_usize {
+            let mut effect = Effect::new(kind).unwrap();
+            if case % 2 == 1 {
+                effect.colours = vec![[1.0, 0.2, 0.1].into(), [0.1, 0.4, 1.0].into()];
+            }
+            // each value off, part way or full, in another order for each case
+            for (i, param) in effect.params.iter_mut().enumerate() {
+                param.value = [0.0, 0.1, 0.6, 1.0][(case * (2 * i + 3) + case / 4 + i) % 4];
+            }
+            let values: Vec<f32> = effect.params.iter().map(|param| param.value).collect();
+            let quiet = |i: &usize| def.idle(*i, &values) || def.asleep(*i, &values, case % 2 == 1).is_some();
+            let before = drawn(&effect);
+            for index in (0..values.len()).filter(quiet) {
+                said += 1;
+                for value in [0.05, 0.5, 0.95] {
+                    let mut moved = effect.clone();
+                    moved.params[index].value = value;
+                    assert!(drawn(&moved) == before, "{kind} › {} at {value} shows, from {values:?}", def.params[index].0);
+                }
+            }
+        }
+        assert!(said > 5, "{kind}: {said}");
+    }
+}
+
 #[test]
 fn text_clips_draw_place_flash_and_scroll() {
     use engine::{Flash, Motion, Text};

@@ -320,8 +320,8 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Zoom blur",
         ],
     ),
-    // made for words on black; each on a Text clip is a source too (`text_looks`). Not "Text": that is a source
-    ("Words", OUT, &["Text backdrop", "Text copies", "Text motion", "Text surface"]),
+    // made for words on black and logos; each on a Text clip is a source too (`text_looks`), whose folder has this name
+    ("Text & logos", OUT, &["Backdrop", "Copies", "Motion", "Surface"]),
     // made for a live camera (Live › Camera), useful on any picture
     ("Camera", LIVE, &["Depth lines", "Edges", "Movement", "Thermal"]),
     // the only effects that make a layer see-through (`EffectDef::keys`)

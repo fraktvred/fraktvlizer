@@ -40,7 +40,7 @@ pub(crate) fn job(effect: &str) -> Job {
         "Hue" | "Colourise" | "Thermal" | "Beat palette" | "Grade" => Job::Colour,
         "Threshold" | "Pixelate" | "LED screen" | "Halftone" | "CRT" | "Venetian" | "ASCII" | "Dither" | "Film grain" | "Oil paint"
         | "Edges" | "Dilate" | "Scanlines" | "Ridgelines" | "Ring scan" | "FM" | "Blur" | "Tilt-shift" | "Pin screen" | "Pixel matrix"
-        | "Text backdrop" | "Text copies" | "Text motion" | "Text surface" => Job::Texture,
+        | "Backdrop" | "Copies" | "Motion" | "Surface" => Job::Texture,
         "Bloom" | "Star flare" | "Neon" | "God rays" => Job::Glow,
         "RGB split"
         | "Slice glitch"
@@ -91,7 +91,7 @@ pub(crate) fn insert(effects: &mut Vec<Effect>, effect: Effect) {
 /// look's (user, 2026-11-22; `jam::STROBE`). Blur (2026-11-22) was made for patches and plain softening,
 /// not asked of Jam; a soft copy of the live look reads as no change. Transform 2D (2026-12-28) places a clip by
 /// hand: at rest it shows nothing, and moved it bares the frame's edges.
-/// The Text effects (2026-12-29) take the picture for words on black: over a full one little of them shows.
+/// Backdrop, Copies, Motion and Surface (2026-12-29) take the picture for words on black: over a full one little of them shows.
 /// A new effect is offered from the start, tried or not (user, 2026-11-24): only a reason like those above keeps
 /// one out.
 pub(crate) const NOT_OFFERED: &[&str] = &[
@@ -105,10 +105,10 @@ pub(crate) const NOT_OFFERED: &[&str] = &[
     "Strobe",
     "Blur",
     "Transform 2D",
-    "Text backdrop",
-    "Text copies",
-    "Text motion",
-    "Text surface",
+    "Backdrop",
+    "Copies",
+    "Motion",
+    "Surface",
 ];
 
 /// Effects whose vibe comes from what they are mixed with (source, other effects, colours), not

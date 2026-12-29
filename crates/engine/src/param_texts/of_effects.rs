@@ -827,7 +827,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Text backdrop",
+        "Backdrop",
         &[
             "What moves behind the words.",
             "How often the pattern goes round.",
@@ -840,7 +840,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Text surface",
+        "Surface",
         &[
             "The colour at the top of the letters.",
             "The colour at their foot.",
@@ -854,7 +854,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Text copies",
+        "Copies",
         &[
             "How many copies, 1 to 14.",
             "How far apart the copies sit.",
@@ -869,7 +869,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Text motion",
+        "Motion",
         &[
             "How far the words ride up and down; 0 still.",
             "One long wave, or many short ones.",
