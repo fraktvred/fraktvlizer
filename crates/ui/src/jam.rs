@@ -187,6 +187,9 @@ impl Vibe {
                 "Chains",
                 "Louvres",
                 "Columns",
+                "Half moons",
+                "Pinwheel",
+                "Ribbons",
             ],
             Vibe::Build => &[
                 "Tunnel",
@@ -214,6 +217,9 @@ impl Vibe {
                 "Facet tunnel",
                 "Twisted bars",
                 "Web",
+                "Tunnel truchet",
+                "Sphere spirals",
+                "Woven",
             ],
             Vibe::Chill => &[
                 "Gyroid dive",
@@ -235,6 +241,9 @@ impl Vibe {
                 "Caustics",
                 "Chrome ribbons",
                 "Glass halo",
+                "Panes",
+                "Sun cells",
+                "Dot grid",
             ],
             // calm and sparse by measure (`BUSY`), not intricate: its fractals and textures were the busiest
             // tiles of any vibe in the log (user, 2026-11-17: "almost always as chaotic as drop")
@@ -251,6 +260,8 @@ impl Vibe {
                 "Chords",
                 "Tumblers",
                 "Chrome loop",
+                "Beads",
+                "Brian's Brain",
             ],
         }
     }
