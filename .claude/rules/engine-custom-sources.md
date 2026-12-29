@@ -4,9 +4,10 @@ paths:
   - "crates/engine/src/mips.rs"
   - "crates/engine/src/text.rs"
   - "crates/engine/src/text/**"
+  - "crates/engine/src/effects/text_*.wgsl"
   - "crates/engine/src/media.rs"
   - "crates/ui/src/clips.rs"
-  - "crates/ui/src/logos.rs"
+  - "crates/ui/src/text_looks.rs"
   - "crates/ui/src/text_clip.rs"
   - "crates/ui/src/media.rs"
 ---
@@ -16,5 +17,5 @@ paths:
 - **A text's letters are rasterized on the CPU once, everything that moves is the shader's** (`text::raster`, `TEXT_FRAGMENT`; user, 2026-12-28, untried): Outline reads each pixel's depth in its letter from the texture's green (`text/depth.rs`, worked out only for an Outline above 0) and Line spacing re-places the texture's rows, so modulating either rasterizes nothing. Tracking still does, in 64ths. A new look of the letters goes the same way, or a kick on it rasterizes every frame on the render thread. `TEXT_PARAMS` is append only, and the Text node's `uniform` lines follow it.
 - **A text's own font file** (`Text::font_file`; `text/font_file.rs`) is read on a thread and kept for the whole app: the output draws no words until it is in (a picture waits), and `Text::font` stands in while it can't be read (red in the inspector, tried again every 2 s). It is media, walked by the UI's `clip_paths`. No variable weights: a file draws as it is.
 - **Shader is a one-node patch** (`Clip::shader`, `Clip::lone_shader`), starting with a template that reads no input (the node template's `in_a` would draw black alone). Its inspector's Edit shader opens the patch editor on that node.
-- **Text logos** (`crates/ui/src/logos.rs`, user 2026-12-29, untried; every value a guess): the browser's folder of ready-made animated text, so a name takes one drag and typing. Each is a plain Text clip with effects and modulation, no engine code. A source that brings effects keeps them in `clips::replace_source`, and takes over the words of a text it replaces. No 3D one: a 3D text's words are typed in the 3D tab, not in Perform.
+- **Text looks** (`crates/ui/src/text_looks.rs`, user 2026-12-29, untried; every value a guess): Text backdrop, copies, motion and surface, sources so a name takes one drag and typing. Each is a Text clip with the engine's effect of the same name (made for words on black, so Jam never offers them), and the inspector's Look row sets font, size, colour and effects to Plain, Bolder or Cheesy. **The user wants room from corporate to cheesy in one source**: four fixed logos were too cheesy, four calm ones too corporate, and the cheesy end must stay near those first logos (word punch, neon, rainbow echo, glitch), not whimsical. Glow is a Bloom after the effect; where a look has none it stays in the chain switched off, so mappings by place survive a change of look. A source that brings effects keeps them in `clips::replace_source`, and takes over the words of a text it replaces. No 3D one: a 3D text's words are typed in the 3D tab, not in Perform.
 - `clips::CUSTOM` is the browser's order of sources after the generators: append only, an armed index must stay the source it was. `clips::source` returns None when Image's file dialog is cancelled.

@@ -26,7 +26,7 @@ pub(crate) fn source_info(name: &str) -> Info {
         "Shader" => {
             "Your own WGSL, starting as white rings on the kick. Its uniform lines are sliders in Perform; Edit shader opens the code."
         }
-        _ => crate::logos::about(name).unwrap_or_else(|| engine::about(name)),
+        _ => crate::text_looks::about(name).unwrap_or_else(|| engine::about(name)),
     };
     let body = if about.is_empty() { crate::info::text("gen").body.to_string() } else { about.to_string() };
     let hears = GENERATORS.iter().any(|def| def.name == name && def.hears());

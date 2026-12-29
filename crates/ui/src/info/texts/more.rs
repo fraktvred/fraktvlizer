@@ -176,6 +176,7 @@ pub const TEXTS: &[Text] = &[
         "Sets the words it draws, one line per row. {time} shows the local time, {left} the time left until *Until*, {bpm} the tempo.",
         &[],
     ),
+    ("more-text-look", "Look", "Sets font, size, colour and this source's effects at once. The words and effects you added stay.", &[]),
     ("more-until", "Until", "Sets the local time {left} counts down to, as HH:MM. Once passed it shows 0:00.", &[]),
     (
         "more-font",

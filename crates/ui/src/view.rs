@@ -196,7 +196,7 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     // generators that keep a state of their own (`GeneratorDef::simulates`, Life's `prev`)
     ("Simulations", Color32::from_rgb(0x9a, 0xd8, 0xe8), &["Brian's Brain", "Flow field", "Fluid", "Life", "Reaction diffusion", "Swarm"]),
     ("Custom", OUT, &["Countdown", "Image", "Patch", "Shader", "Text"]),
-    ("Text logos", OUT, &["Logo echo", "Logo glitch", "Logo neon", "Logo punch"]),
+    ("Text looks", OUT, &["Text backdrop", "Text copies", "Text motion", "Text surface"]),
     // what comes in from outside the app
     ("Live", LIVE, &["Camera"]),
     // what an Azure Kinect sees, the feeds and the generators drawn from them (user, 2026-12-05: a folder of their own)
@@ -319,6 +319,8 @@ pub(crate) const EFFECT_FOLDERS: &[(&str, Color32, &[&str])] = &[
             "Zoom blur",
         ],
     ),
+    // made for words on black; each on a Text clip is a source too (`text_looks`). Not "Text": that is a source
+    ("Words", OUT, &["Text backdrop", "Text copies", "Text motion", "Text surface"]),
     // made for a live camera (Live › Camera), useful on any picture
     ("Camera", LIVE, &["Depth lines", "Edges", "Movement", "Thermal"]),
     // the only effects that make a layer see-through (`EffectDef::keys`)

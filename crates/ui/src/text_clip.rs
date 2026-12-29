@@ -8,6 +8,7 @@ use crate::info::Hint;
 use crate::menu;
 use crate::params::param_read;
 use crate::style::*;
+use crate::text_looks;
 use crate::widgets::{Value, note, picker_sized, reachable, section, segmented};
 use eframe::egui::{self, Color32, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use std::path::Path;
@@ -40,8 +41,17 @@ pub fn text_block(
     for (index, (_, default)) in TEXT_PARAMS.iter().enumerate().skip(clip.params.len()) {
         clip.params.insert(index, Param::new(*default));
     }
+    words(ui, clip.text.as_mut()?, width);
+    if text_looks::has_looks(clip) {
+        section(ui, "Look");
+        let now = text_looks::picked(clip).unwrap_or(usize::MAX);
+        let row = ui.scope(|ui| segmented(ui, &text_looks::LOOKS, now, Some(width)));
+        if let Some(index) = row.inner {
+            text_looks::apply(clip, index);
+        }
+        row.response.hint(ui, "more-text-look");
+    }
     let text = clip.text.as_mut()?;
-    words(ui, text, width);
     type_row(ui, text, width, show_path);
     for (index, (name, default)) in TEXT_PARAMS.iter().enumerate() {
         let meta = (*default, engine::Reading::Plain, TEXT_ABOUT[index]);

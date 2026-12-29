@@ -229,8 +229,20 @@ pub fn duplicate(show: &mut Show, at: Slot) -> Option<Slot> {
 
 /// The browser's sources after the generators, in index order (`source`). New ones go on the end,
 /// so an armed index stays the source it was.
-pub const CUSTOM: [&str; 12] =
-    ["Patch", "Text", "Camera", "Shader", "Countdown", "Image", "Depth", "Infrared", "Logo echo", "Logo glitch", "Logo neon", "Logo punch"];
+pub const CUSTOM: [&str; 12] = [
+    "Patch",
+    "Text",
+    "Camera",
+    "Shader",
+    "Countdown",
+    "Image",
+    "Depth",
+    "Infrared",
+    "Text backdrop",
+    "Text copies",
+    "Text motion",
+    "Text surface",
+];
 
 /// How many sources the browser lists.
 pub const SOURCES: usize = GENERATORS.len() + CUSTOM.len();
@@ -249,7 +261,7 @@ pub fn source(armed: usize) -> Option<Clip> {
         "Image" => Clip::video(&pick_image()?),
         "Depth" => Clip::depth(),
         "Infrared" => Clip::infrared(),
-        name => crate::logos::logo(name).unwrap_or_else(Clip::camera),
+        name => crate::text_looks::source(name).unwrap_or_else(Clip::camera),
     })
 }
 
@@ -290,7 +302,7 @@ fn pick_image() -> Option<std::path::PathBuf> {
 }
 
 /// Give the clip in a slot a new source and keep its effects and name; an empty slot gets a new clip.
-/// A text logo is its effects, so it brings its own, and shows the words a text there already had.
+/// A text look (`text_looks`) is its effects, so it brings its own, and shows the words a text there already had.
 pub fn replace_source(show: &mut Show, at: Slot, mut new: Clip) {
     let Some(slot) = slot_mut(show, at) else { return };
     if let Some(old) = slot.take() {
@@ -579,13 +591,13 @@ mod tests {
         replace_source(&mut show, (0, 1), source(0).unwrap());
         let replaced = clip(&show, (0, 1)).unwrap();
         assert_eq!((replaced.generator.as_str(), replaced.effects.len(), replaced.name.as_deref()), (GENERATORS[0].name, 1, Some("Warm")));
-        // a logo brings its own effects; one dropped on another keeps the words
-        let logo = |name: &str| crate::logos::logo(name).unwrap();
+        // a text look brings its own effects; one dropped on a text keeps the words
+        let look = |name: &str| crate::text_looks::source(name).unwrap();
         put(&mut show, (1, 3), engine::Clip { effects: vec![engine::Effect::new("Hue").unwrap()], ..engine::Clip::text() });
         slot_mut(&mut show, (1, 3)).unwrap().as_mut().unwrap().text.as_mut().unwrap().lines = "ANNA".into();
-        replace_source(&mut show, (1, 3), logo("Logo neon"));
+        replace_source(&mut show, (1, 3), look("Text surface"));
         let named = clip(&show, (1, 3)).unwrap();
-        assert_eq!((&named.effects, named.text.as_ref().unwrap().lines.as_str()), (&logo("Logo neon").effects, "ANNA"));
+        assert_eq!((&named.effects, named.text.as_ref().unwrap().lines.as_str()), (&look("Text surface").effects, "ANNA"));
         clear(&mut show, (1, 3));
         put(&mut show, (1, 2), engine::Clip::effect("Hue").unwrap());
         add_effects(&mut show, (1, 2), (0, 1), false); // ⇧: onto the chain, the effect clip leaves

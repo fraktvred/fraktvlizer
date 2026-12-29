@@ -648,11 +648,11 @@ impl App {
                 self.clip_command(Command::Duplicate, show, self.acting_on(at));
             }
             menu::separator(ui);
-            menu::submenu(ui, "Replace source", "Swaps the source; the effects and name stay. A text logo brings its own effects.", |ui| {
+            menu::submenu(ui, "Replace source", "Swaps the source; the effects and name stay. A text look brings its own effects.", |ui| {
                 let query = menu::filter(ui, &mut self.menu_find);
                 let item = |ui: &mut Ui, index: usize| {
                     let name = source_name(index);
-                    let about = crate::logos::about(name).unwrap_or_else(|| engine::about(name));
+                    let about = crate::text_looks::about(name).unwrap_or_else(|| engine::about(name));
                     let body = if about.is_empty() { "Plays this source through the clip’s effects." } else { about };
                     menu::item(ui, source_name(index), "", body).then_some(index)
                 };

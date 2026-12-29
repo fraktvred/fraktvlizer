@@ -147,6 +147,8 @@ impl EffectDef {
             ("RGB split", 1) => p(2) >= 0.5,
             // Sync on sets the delay in beats: select(u.p.x, synced, k >= 1.0 && ...), k = floor(u.p.z * 3.99)
             ("RGB delay", 0) => (p(2) * 3.99).floor() >= 1.0,
+            // Burst (kind == 2.0) has one colour on black and no round of its own
+            ("Text backdrop", 1 | 4 | 5) => (p(0) * 3.99).floor() == 2.0,
             _ => false,
         }
     }
@@ -298,6 +300,20 @@ impl EffectDef {
             ("FM", 0) => return Reading::Log { min: 0.05, max: 300.0, off: None },
             ("FM", 1) => return Reading::Log { min: 0.05, max: 150.0, off: None },
             ("FM", 2) => return Reading::Log { min: 2.0, max: 255.0, off: Some("Off") },
+            // floor(p * 3.99)
+            ("Text backdrop", 0) => Steps::names(&["Glow", "Lines", "Burst", "Dots"]).floored(3.99),
+            // in_bars(32 / exp2(floor(p * 3.99))) beats
+            ("Text backdrop", 1) | ("Text surface", 4) => {
+                Steps::names(&["Every 8 bars", "Every 4 bars", "Every 2 bars", "Every bar"]).floored(3.99)
+            }
+            // 1 + floor(p * 13); a * 2 pi; p >= 0.5, both
+            ("Text copies", 0) => Steps::floor(13.0, 1.0, 1.0),
+            ("Text copies", 2) => return Reading::Range { min: 0.0, max: 360.0 },
+            ("Text copies", 3 | 5) => Steps::names(OFF_ON),
+            // in_bars(16 / exp2(floor(p * 3.99))) beats
+            ("Text motion", 2) => Steps::names(&["Every 4 bars", "Every 2 bars", "Every bar", "Every 2 beats"]).floored(3.99),
+            // 1 + floor(p * 23)
+            ("Text motion", 3) => Steps::floor(23.0, 1.0, 1.0),
             // p >= 0.5
             ("FM", 3) => Steps::names(&["Grey", "RGB"]),
             // floor(p * 145): off, else 15 + that many rows
@@ -1596,6 +1612,94 @@ pub const EFFECTS: &[EffectDef] = &[
         about: "Moves, scales and turns the picture; the layers below show round it. *Anchor X* and *Anchor Y* set the point \
                 it turns about.",
         wgsl: include_str!("effects/transform_2d.wgsl"),
+    },
+    // The four text looks (user, 2026-12-29: enough control to reach from corporate to cheesy), each made for words
+    // on black: a Text clip with one of them is a source of its own in the browser (`text_looks.rs` in the UI).
+    // Defaults are the plain end, which can stay on screen for hours. Their glow is a Bloom after them.
+    EffectDef {
+        name: "Text backdrop",
+        params: &[
+            ("Pattern", 0.125),
+            ("Speed", 0.125),
+            ("Amount", 0.75),
+            ("Colour", 0.15),
+            ("Second", 0.0),
+            ("Ground", 0.0),
+            ("Pulse", 0.0),
+        ],
+        look: "Made for a Text clip: lays a moving ground behind the words, filling the frame, the picture's bright parts \
+                staying on top. Pattern Glow (0, two soft pools of light drifting), Lines (0.4, thin waving lines), Burst \
+                (0.6, streaks of light thrown out from the words, on black) or Dots (1, a grid of dots swelling in waves); \
+                Speed a round every 8 bars (0), 4 bars, 2 bars or bar (1); Amount how strong the pattern is (0 the plain \
+                ground); Colour and Second its two colours (own colours: the first and the last); Ground dark (0) to near \
+                white (1), the words turning dark past 0.5; Pulse 0 the words stand still, 1 they jump, lean and shake on \
+                each beat and the pattern flashes with them.",
+        about: "Puts a moving ground behind the words. *Pattern* picks it; *Pulse* makes the words hit on the beat.",
+        wgsl: include_str!("effects/text_backdrop.wgsl"),
+    },
+    EffectDef {
+        name: "Text surface",
+        params: &[
+            ("Colour", 0.15),
+            ("Second", 0.5),
+            ("Tint", 0.0),
+            ("Sheen", 0.8),
+            ("Every", 0.125),
+            ("Chrome", 0.0),
+            ("Flicker", 0.0),
+            ("Span", 0.13),
+        ],
+        look: "Made for a Text clip: paints the letters themselves, black round them. Tint 0 keeps the words' own colour, 1 \
+                runs from Colour at the top to Second below (own colours: the first and the last); Sheen a slanted light \
+                crossing the words, the rest a little darker (0 none); Every how often it crosses, every 8 bars (0), 4 bars, \
+                2 bars or bar (1); Chrome turns them to metal with a hard horizon in the two colours; Flicker dips the light \
+                at random like a faulty sign (0 steady); Span how much of the frame's height, round the middle, the colours \
+                run over: match it to the text's size. For a neon sign put Bloom after it.",
+        about: "Lights the letters: a passing *Sheen*, two colours, *Chrome* or a sign's *Flicker*. Bloom after it makes neon.",
+        wgsl: include_str!("effects/text_surface.wgsl"),
+    },
+    EffectDef {
+        name: "Text copies",
+        params: &[
+            ("Count", 0.1),
+            ("Spread", 0.78),
+            ("Angle", 0.25),
+            ("Outline", 1.0),
+            ("Fade", 0.45),
+            ("Mirror", 1.0),
+            ("Colour", 0.0),
+            ("Rainbow", 0.0),
+            ("Bounce", 0.0),
+        ],
+        look: "Made for a Text clip: draws copies of the words behind them on black. Count 1 (0) to 14 copies; Spread how far \
+                apart (0 on top of each other, 1 a quarter of the height each); Angle the way they go, 0 right, 0.25 down, \
+                0.5 left, 0.75 up; Outline 1 thin outlines, 0 filled; Fade how fast they dim with distance (0 all alike); \
+                Mirror 1 copies the other way too; Colour 0 the words' own colour, above a tint; Rainbow colours words and \
+                copies round the wheel, turning every bar; Bounce moves the words up and down over two beats, the copies \
+                late behind them. Heavy on the GPU with many outlined copies.",
+        about: "Draws copies behind the words. *Bounce* moves the words, the copies trailing late. Heavy on the GPU with many outlines.",
+        wgsl: include_str!("effects/text_copies.wgsl"),
+    },
+    EffectDef {
+        name: "Text motion",
+        params: &[
+            ("Wave", 0.06),
+            ("Length", 0.0),
+            ("Speed", 0.125),
+            ("Slices", 0.0),
+            ("Shift", 0.3),
+            ("Split", 0.0),
+            ("Punch", 0.0),
+            ("Ground", 0.3),
+            ("Colour", 0.3),
+        ],
+        look: "Made for a Text clip: moves the words themselves. Wave how far they ride up and down on a wave (0 still), \
+                Length one long wave (0) to many short ones; Speed a round every 4 bars (0), 2 bars, bar or 2 beats (1); \
+                Slices 1 (0, uncut) to 24 bands: up to 4 glide apart and back, from 5 they tear to new places every \
+                half beat, a glitch; Shift how far slices go; Split red and blue parting on each beat; Punch a jump in \
+                size on each beat; Ground a plain colour behind the words (0 black), Colour which.",
+        about: "Moves the words. 2 to 4 *Slices* glide apart, 5 or more tear on the beat; *Shift* sets how far.",
+        wgsl: include_str!("effects/text_motion.wgsl"),
     },
 ];
 

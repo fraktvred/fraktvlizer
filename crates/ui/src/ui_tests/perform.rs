@@ -761,7 +761,9 @@ fn render_the_text_inspector() {
             motion: engine::Motion::ScrollLeft,
             ..Default::default()
         };
-        show.layers[1].clips[6] = Some(engine::Clip { text: Some(text), ..engine::Clip::text() });
+        // FRAKTVLIZER_LOOK="Text surface": that source, with its Look row, in place of a plain text
+        let look = std::env::var("FRAKTVLIZER_LOOK").ok().and_then(|name| crate::text_looks::source(&name));
+        show.layers[1].clips[6] = Some(look.unwrap_or(engine::Clip { text: Some(text), ..engine::Clip::text() }));
         show.layers[1].playing = Some(6);
     }
     harness.run_steps(4);
@@ -771,6 +773,28 @@ fn render_the_text_inspector() {
         harness.run_steps(3);
     }
     harness.render().expect("a GPU to render with").save(path).unwrap();
+}
+
+/// The Look row of a text source sets its font and effects in one click and leaves the words; a plain text has none.
+#[test]
+fn a_text_sources_look_is_one_click() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    let mut source = crate::text_looks::source("Text surface").unwrap();
+    source.text.as_mut().unwrap().lines = "ANNA".into();
+    edit_show(&mut harness, |show| {
+        show.layers[1].clips[6] = Some(source.clone());
+        show.layers[1].playing = Some(6);
+    });
+    harness.run_steps(4);
+    harness.get_by_label("Cheesy").click();
+    harness.run_steps(3);
+    let after = show(&harness).layers[1].clips[6].clone().unwrap();
+    assert_eq!(crate::text_looks::picked(&after), Some(2));
+    let text = after.text.unwrap();
+    assert_eq!((text.lines.as_str(), text.font), ("ANNA", engine::Font::Monoton));
+    edit_show(&mut harness, |show| show.layers[1].clips[6] = Some(engine::Clip::text()));
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Cheesy").is_none());
 }
 
 /// Stop deck stops what a deck has on the output, also held while another deck shows, and
