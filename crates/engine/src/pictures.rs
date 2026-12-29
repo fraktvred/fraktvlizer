@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Past this many image files, the ones no picture has asked for since the last batch are let go.
+const STILLS_KEPT: usize = 8;
+
 impl Engine {
     /// Draw each clip of `pictures` alone, with its own effects (as its slot's thumbnail shows it;
     /// no layer, no master), into its cell of `atlas`: a texture of `grid` × `grid` cells of `cell`
@@ -50,6 +53,7 @@ impl Engine {
             // an image decodes on a thread with no ffmpeg, so a Jam tile of one is drawn; a video only with
             // `picture_clock`, its pictures of one file sharing one player (kept by the slot's first half and path)
             let decoder = clip.video.as_deref().is_some_and(|path| !crate::is_still(path));
+            self.pipelines.waited = false;
             let draws = (!decoder || self.picture_clock.is_some())
                 && !clip.fx
                 && self.clip_steps(clip, *slot, self.picture_clock, Base::Comp, false, signals, &mut playing);
@@ -72,6 +76,10 @@ impl Engine {
                 }
             }
             let draws = draws && !waits;
+            // an effect still building was left out (a show just opened): a still kept so would never show it
+            if self.pipelines.waited {
+                self.pictures_behind.insert(*slot);
+            }
             // drawn all the same, so its plugins get the picture, but asked for again until they first answer
             let plugin_keys = || steps.iter().filter_map(Step::plugin);
             let shown = plugin_keys().all(|key| self.plugin_shown(key));
@@ -372,6 +380,9 @@ impl Engine {
         drop(pass);
         self.pending = Some(encoder);
         self.submit();
+        // a still tile is drawn once, so its file (up to 85 MB on the GPU) would otherwise stay for good; a few are
+        // kept for tiles that take turns or move under the pointer
+        self.stills.sweep_over(STILLS_KEPT);
         drawn
     }
 
@@ -435,6 +446,25 @@ impl Engine {
             }
         }
     }
+}
+
+/// A picture drawn while its effect's pipeline still builds is behind, so a still is drawn again with it.
+#[cfg(test)]
+#[test]
+fn a_picture_without_its_effect_yet_is_behind() {
+    let Gpu { device, queue, .. } = Gpu::open();
+    let mut engine = Engine::with_pipelines(device.clone(), queue, 128, 72, Pipelines::in_background(&device));
+    let view = preview_texture(&device, (64, 36)).create_view(&Default::default());
+    let last = EFFECTS.len() - 1;
+    let clip = Clip { effects: vec![Effect::new(EFFECTS[last].name).unwrap()], ..Clip::new("Solid") };
+    let started = Instant::now();
+    while engine.render_pictures(&[(&clip, (0, 0), 0)], 0.0, &Signals::default(), &view, 1, (64, 36)) != [true]
+        || engine.picture_behind((0, 0))
+    {
+        assert!(started.elapsed().as_secs() < 60, "never done");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(engine.pipelines.count(|key| *key == Key::Effect(last)), 1);
 }
 
 /// A heavy generator's picture drawn at half size looks like the one at full size: the same light

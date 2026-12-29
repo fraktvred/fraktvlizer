@@ -797,6 +797,25 @@ fn a_text_sources_look_is_one_click() {
     assert!(harness.query_by_label("Cheesy").is_none());
 }
 
+/// An image's tile shows its file, and once it wears effects the clip as it plays: a dark logo's
+/// tile was black on black without the light ground its look draws (user, 2026-12-29).
+#[test]
+fn an_image_with_effects_is_pictured_as_it_plays() {
+    let file = std::env::temp_dir().join(format!("fraktvlizer-logo-tile-{}.png", std::process::id()));
+    engine::save_picture(&file, (2, 2), &[0; 16]).unwrap();
+    let mut harness = whole_app(crate::Workspace::Perform);
+    harness.state_mut().prefs.thumbnails = crate::files::Thumbnails::Still;
+    let asked = |harness: &Harness<crate::App>| harness.state().preview.lock().unwrap().wanted.stills.contains(&(1, 6));
+    edit_show(&mut harness, |show| show.layers[1].clips[6] = Some(engine::Clip::video(&file)));
+    harness.run_steps(4);
+    assert!(!asked(&harness));
+    edit_show(&mut harness, |show| crate::text_looks::apply_logo(show.layers[1].clips[6].as_mut().unwrap(), 1, 0));
+    harness.run_steps(4);
+    let pictured = asked(&harness);
+    let _ = std::fs::remove_file(&file);
+    assert!(pictured);
+}
+
 /// An Image clip takes a text look as a logo in two clicks, and None takes it off again.
 /// `FRAKTVLIZER_SHOT=out.png` also draws the inspector with one on.
 #[test]

@@ -243,7 +243,8 @@ pub struct Engine {
     /// What the picture being planned is (`plugins::fingerprint`), so a plugin's slot knows when its
     /// output still shows an earlier clip.
     picture_fingerprint: u64,
-    /// The pictures of the last batch whose plugins show an earlier clip or none (`picture_behind`).
+    /// The pictures of the last batch whose plugins show an earlier clip or none, or that waited for a
+    /// pipeline (`picture_behind`).
     pictures_behind: HashSet<(usize, usize)>,
     /// The output's frame budget in GPU milliseconds: while set, the costliest layers draw smaller
     /// when the frame keeps going over it (`lowering.rs`; Settings › Over budget). Needs `time_passes`.

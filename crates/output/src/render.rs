@@ -424,8 +424,10 @@ impl Pictures {
         made: &'a mut Vec<((usize, usize), Clip)>,
     ) -> Vec<((usize, usize), &'a Clip)> {
         // videos are left out: a thumbnail would start a second ffmpeg for the file, and stop it again on the next turn
+        // (an image decodes without one)
+        let pictured = |clip: &&Clip| clip.video.as_deref().is_none_or(engine::is_still);
         let slots: Vec<(usize, usize)> =
-            wanted.slots.iter().copied().filter(|slot| clip_at(show, *slot).is_some_and(|clip| clip.video.is_none())).collect();
+            wanted.slots.iter().copied().filter(|slot| clip_at(show, *slot).filter(pictured).is_some()).collect();
         // the editor's monitor asked for a patch alone: it goes first, under the slot no clip has
         let alone = |patch: &Patch| Clip { patch: Some(patch.clone()), ..Clip::new("Patch") };
         made.extend(wanted.patch.iter().map(|patch| (PREVIEW_SLOT, alone(patch))));
@@ -470,7 +472,7 @@ impl Pictures {
             batch.extend(clip_at(show, slot).map(|clip| (slot, clip)));
         }
         batch.extend(wanted.stills.iter().filter(|slot| !wanted.slots.contains(slot)).filter_map(|slot| {
-            let clip = clip_at(show, *slot).filter(|clip| clip.video.is_none())?;
+            let clip = clip_at(show, *slot).filter(pictured)?;
             (!unchanged(slot, clip)).then_some((*slot, clip))
         }));
         batch

@@ -296,6 +296,28 @@ fn a_screen_removed_while_drawing_goes_black_and_the_others_draw_on() {
     assert!(pollster::block_on(errors.pop()).is_none(), "the GPU reported an error");
 }
 
+/// An image's slot gets a thumbnail, moving or still, once its file is decoded; a video's never does.
+#[test]
+fn an_image_in_a_slot_is_pictured_and_a_video_is_not() {
+    let gpu = engine::Gpu::open();
+    let file = std::env::temp_dir().join(format!("fraktvlizer-slot-picture-{}.png", std::process::id()));
+    engine::save_picture(&file, (2, 2), &[255; 16]).unwrap();
+    let clips = [&*file, "loop.mov".as_ref(), &*file].map(|path| Some(Clip::video(path))).into();
+    let show = Arc::new(show_of(vec![engine::Layer { clips, ..white_layer() }]));
+    let wanted = Wanted { slots: vec![(0, 0), (0, 1)], stills: vec![(0, 2)], ..Wanted::default() };
+    let ready: PreviewReady = Box::new(|| ());
+    let (device, queue, store) = (gpu.device.clone(), gpu.queue.clone(), engine::Pipelines::new(&gpu.device));
+    let mut pictures = Pictures::new(device, queue, store, Preview::default(), Arc::new(Mutex::new(ready)), Arc::default());
+    let started = Instant::now();
+    while pictures.cells.len() < 2 && started.elapsed().as_secs() < 10 {
+        pictures.draw(Batch { show: show.clone(), wanted: wanted.clone(), time: 0.0, signals: Signals::default(), drew: false });
+    }
+    let _ = std::fs::remove_file(&file);
+    let mut drawn: Vec<_> = pictures.cells.keys().copied().collect();
+    drawn.sort();
+    assert_eq!(drawn, [(0, 0), (0, 2)]);
+}
+
 #[test]
 fn freeze_holds_a_picture_but_never_hides_blackout() {
     assert!(freeze_holds(true, false, false), "frozen on a live picture holds it");

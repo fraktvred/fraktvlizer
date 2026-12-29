@@ -230,8 +230,9 @@ impl App {
             let mut job = egui::text::LayoutJob::simple(names.join(" → "), body(11.0), colour, area.width());
             job.wrap.max_rows = ((area.height() / 13.0).floor() as usize).max(1);
             painter.galley(area.min, painter.layout_job(job), colour);
-        } else if let Some(path) = &clip.video {
-            // the render thread draws no picture for a video (and the slot's cell may still hold the clip before it)
+        } else if let Some(path) = clip.video.as_ref().filter(|path| !(engine::is_still(path) && clip.effects.iter().any(|e| e.enabled))) {
+            // the render thread draws no picture for a video (and the slot's cell may still hold the clip before it);
+            // an image shows its file, until it wears effects: a dark logo is black on black without its ground
             thumbnail(ui, picture, self.still(ui.ctx(), path), if lane.shown(soloing) { Color32::WHITE } else { Color32::from_gray(100) });
         } else {
             thumbnail(

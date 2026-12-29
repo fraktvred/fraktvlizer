@@ -565,11 +565,13 @@ pub(crate) struct Taken {
     pub(crate) store: Pipelines,
     /// None for one that cannot be built (a patch that is not a valid shader).
     taken: HashMap<Key, Option<wgpu::RenderPipeline>>,
+    /// `want` answered "still building" since this was last set false (`render_pictures`, per picture).
+    pub(crate) waited: bool,
 }
 
 impl Taken {
     pub(crate) fn new(store: Pipelines) -> Taken {
-        Taken { store, taken: HashMap::new() }
+        Taken { store, taken: HashMap::new(), waited: false }
     }
 
     /// Whether `key`'s pipeline is there to draw with (`get`): Some(false) if it cannot be built,
@@ -579,7 +581,10 @@ impl Taken {
         if let Some(taken) = self.taken.get(&key) {
             return Some(taken.is_some());
         }
-        let built = self.store.get(key, wgsl)?;
+        let Some(built) = self.store.get(key, wgsl) else {
+            self.waited = true;
+            return None;
+        };
         let ready = built.is_some();
         self.taken.insert(key, built);
         Some(ready)

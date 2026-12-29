@@ -205,7 +205,8 @@ impl Engine {
     }
 
     /// Whether the last batch drew the picture of `slot` with a plugin's answer of an earlier clip,
-    /// or without a plugin for want of a helper: show it, but draw it again, as a still too.
+    /// without a plugin for want of a helper, or without an effect whose pipeline was still building:
+    /// show it, but draw it again, as a still too.
     pub fn picture_behind(&self, slot: (usize, usize)) -> bool {
         self.pictures_behind.contains(&slot)
     }
