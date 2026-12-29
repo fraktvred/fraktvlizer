@@ -196,7 +196,8 @@ pub(crate) const SOURCE_FOLDERS: &[(&str, Color32, &[&str])] = &[
     // generators that keep a state of their own (`GeneratorDef::simulates`, Life's `prev`)
     ("Simulations", Color32::from_rgb(0x9a, 0xd8, 0xe8), &["Brian's Brain", "Flow field", "Fluid", "Life", "Reaction diffusion", "Swarm"]),
     ("Custom", OUT, &["Countdown", "Image", "Patch", "Shader", "Text"]),
-    ("Text looks", OUT, &["Text backdrop", "Text copies", "Text motion", "Text surface"]),
+    // Logo first, not by the alphabet: nothing else in the browser says a picture can wear these looks (user, 2026-12-29)
+    ("Text & logos", OUT, &["Logo", "Text backdrop", "Text copies", "Text motion", "Text surface"]),
     // what comes in from outside the app
     ("Live", LIVE, &["Camera"]),
     // what an Azure Kinect sees, the feeds and the generators drawn from them (user, 2026-12-05: a folder of their own)

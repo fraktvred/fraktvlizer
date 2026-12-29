@@ -229,7 +229,7 @@ pub fn duplicate(show: &mut Show, at: Slot) -> Option<Slot> {
 
 /// The browser's sources after the generators, in index order (`source`). New ones go on the end,
 /// so an armed index stays the source it was.
-pub const CUSTOM: [&str; 12] = [
+pub const CUSTOM: [&str; 13] = [
     "Patch",
     "Text",
     "Camera",
@@ -242,13 +242,14 @@ pub const CUSTOM: [&str; 12] = [
     "Text copies",
     "Text motion",
     "Text surface",
+    "Logo",
 ];
 
 /// How many sources the browser lists.
 pub const SOURCES: usize = GENERATORS.len() + CUSTOM.len();
 
-/// A clip playing source `armed` (an index of `GENERATORS`, else of `CUSTOM` after them). Image
-/// asks for its file first; None when that is cancelled.
+/// A clip playing source `armed` (an index of `GENERATORS`, else of `CUSTOM` after them). Image and
+/// Logo ask for their file first; None when that is cancelled.
 pub fn source(armed: usize) -> Option<Clip> {
     if let Some(def) = GENERATORS.get(armed) {
         return Some(Clip::new(def.name));
@@ -259,6 +260,7 @@ pub fn source(armed: usize) -> Option<Clip> {
         "Shader" => Clip::shader(),
         "Countdown" => countdown(crate::local_clock()),
         "Image" => Clip::video(&pick_image()?),
+        "Logo" => crate::text_looks::logo(&pick_image()?),
         "Depth" => Clip::depth(),
         "Infrared" => Clip::infrared(),
         name => crate::text_looks::source(name).unwrap_or_else(Clip::camera),

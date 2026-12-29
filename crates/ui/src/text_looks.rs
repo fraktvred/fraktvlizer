@@ -22,6 +22,9 @@ const WHITE: [f32; 3] = [1.0; 3];
 
 /// What the browser says about the source called `name`; None for any other source.
 pub fn about(name: &str) -> Option<&'static str> {
+    if name == "Logo" {
+        return Some("A logo from a file, on a moving ground. Pick another look in the inspector. Works best on a see-through PNG.");
+    }
     SOURCES.iter().find(|(source, _)| *source == name).map(|(_, about)| *about)
 }
 
@@ -32,6 +35,13 @@ pub fn source(name: &str) -> Option<Clip> {
     let mut clip = Clip { text: Some(text), generator: (*kind).into(), ..Clip::text() };
     apply(&mut clip, 0);
     Some(clip)
+}
+
+/// The Logo source: an Image clip of the picture at `path` in the first look, Backdrop at Plain.
+pub fn logo(path: &std::path::Path) -> Clip {
+    let mut clip = Clip::video(path);
+    apply_logo(&mut clip, 1, 0);
+    clip
 }
 
 /// Give a clip of one of these sources look `index`: its font, size, tracking, colour and advance, and its effects.
@@ -237,7 +247,8 @@ mod tests {
 
     #[test]
     fn a_logo_wears_one_look_at_a_time_and_keeps_added_effects() {
-        let mut clip = Clip::video("/gone/logo.png".as_ref());
+        let mut clip = logo("/gone/logo.png".as_ref());
+        assert_eq!(logo_worn(&clip), (1, Some(0)));
         clip.effects = vec![Effect::new("Hue").unwrap()];
         for kind in [4, 1, 3, 2] {
             for look in [2, 0, 1] {

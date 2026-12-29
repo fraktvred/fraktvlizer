@@ -649,33 +649,38 @@ impl App {
                 self.clip_command(Command::Duplicate, show, self.acting_on(at));
             }
             menu::separator(ui);
-            menu::submenu(ui, "Replace source", "Swaps the source; the effects and name stay. A text look brings its own effects.", |ui| {
-                let query = menu::filter(ui, &mut self.menu_find);
-                let item = |ui: &mut Ui, index: usize| {
-                    let name = source_name(index);
-                    let about = crate::text_looks::about(name).unwrap_or_else(|| engine::about(name));
-                    let body = if about.is_empty() { "Plays this source through the clip’s effects." } else { about };
-                    menu::item(ui, source_name(index), "", body).then_some(index)
-                };
-                // folders as submenus; a filter lists the matches flat, still in folder order
-                let mut picked = None;
-                for (folder, _, names) in SOURCE_FOLDERS {
-                    if query.is_empty() {
-                        menu::submenu(ui, folder, &format!("{folder} sources."), |ui| {
-                            for index in source_indices(names) {
+            menu::submenu(
+                ui,
+                "Replace source",
+                "Swaps the source; the effects and name stay. Text & logos bring their own effects.",
+                |ui| {
+                    let query = menu::filter(ui, &mut self.menu_find);
+                    let item = |ui: &mut Ui, index: usize| {
+                        let name = source_name(index);
+                        let about = crate::text_looks::about(name).unwrap_or_else(|| engine::about(name));
+                        let body = if about.is_empty() { "Plays this source through the clip’s effects." } else { about };
+                        menu::item(ui, source_name(index), "", body).then_some(index)
+                    };
+                    // folders as submenus; a filter lists the matches flat, still in folder order
+                    let mut picked = None;
+                    for (folder, _, names) in SOURCE_FOLDERS {
+                        if query.is_empty() {
+                            menu::submenu(ui, folder, &format!("{folder} sources."), |ui| {
+                                for index in source_indices(names) {
+                                    picked = picked.or(item(ui, index));
+                                }
+                            });
+                        } else {
+                            for index in source_indices(names).filter(|i| crate::widgets::fuzzy(&query, source_name(*i), folder)) {
                                 picked = picked.or(item(ui, index));
                             }
-                        });
-                    } else {
-                        for index in source_indices(names).filter(|i| crate::widgets::fuzzy(&query, source_name(*i), folder)) {
-                            picked = picked.or(item(ui, index));
                         }
                     }
-                }
-                if let Some(clip) = picked.and_then(clips::source) {
-                    clips::replace_source(show, at, clip);
-                }
-            });
+                    if let Some(clip) = picked.and_then(clips::source) {
+                        clips::replace_source(show, at, clip);
+                    }
+                },
+            );
             if let Some(clip) = show.layers.get_mut(at.0).and_then(|layer| layer.clips.get_mut(at.1)?.as_mut()) {
                 effect_submenu(ui, &mut clip.effects, "Adds an effect to the end of this clip’s chain.");
             }
