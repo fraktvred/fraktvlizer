@@ -177,6 +177,8 @@ pub const TEXTS: &[Text] = &[
         &[],
     ),
     ("more-text-look", "Look", "Sets font, size, colour and this source's effects at once. The words and effects you added stay.", &[]),
+    ("more-logo-kind", "Logo look", "Animates the picture as a logo. Works best on a PNG with a see-through background.", &[]),
+    ("more-logo-look", "How loud", "Sets this look's effects at once, a dark logo on a light ground. Effects you added stay.", &[]),
     ("more-until", "Until", "Sets the local time {left} counts down to, as HH:MM. Once passed it shows 0:00.", &[]),
     (
         "more-font",

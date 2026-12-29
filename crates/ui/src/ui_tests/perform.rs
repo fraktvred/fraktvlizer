@@ -797,6 +797,32 @@ fn a_text_sources_look_is_one_click() {
     assert!(harness.query_by_label("Cheesy").is_none());
 }
 
+/// An Image clip takes a text look as a logo in two clicks, and None takes it off again.
+/// `FRAKTVLIZER_SHOT=out.png` also draws the inspector with one on.
+#[test]
+fn an_image_wears_a_logo_look() {
+    let mut harness = whole_app(crate::Workspace::Perform);
+    edit_show(&mut harness, |show| {
+        show.layers[1].clips[6] = Some(engine::Clip::video("/gone/logo.png".as_ref()));
+        show.layers[1].playing = Some(6);
+    });
+    harness.run_steps(4);
+    let worn = |harness: &Harness<crate::App>| crate::text_looks::logo_worn(show(harness).layers[1].clips[6].as_ref().unwrap());
+    assert!(harness.query_by_label("Cheesy").is_none());
+    harness.get_by_label("Surface").click();
+    harness.run_steps(3);
+    assert_eq!(worn(&harness), (4, Some(0)));
+    harness.get_by_label("Cheesy").click();
+    harness.run_steps(3);
+    assert_eq!(worn(&harness), (4, Some(2)));
+    if let Ok(path) = std::env::var("FRAKTVLIZER_SHOT") {
+        harness.render().unwrap().save(path).unwrap();
+    }
+    harness.get_by_label("None").click();
+    harness.run_steps(3);
+    assert_eq!(worn(&harness), (0, None));
+}
+
 /// Stop deck stops what a deck has on the output, also held while another deck shows, and
 /// leaves the other decks' clips playing.
 #[test]

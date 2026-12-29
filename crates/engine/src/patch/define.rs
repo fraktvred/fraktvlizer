@@ -42,6 +42,10 @@ pub(super) fn define(node: &Node) -> Definition {
             if def.centres() {
                 code += crate::FRAME_CENTRE;
             }
+            if def.mattes() {
+                code += crate::MATTE;
+                code += crate::PATCH_CUT;
+            }
             Some((def.params, code + "\nfn node(uv: vec2f) -> vec3f { return fx(uv); }"))
         }
         (_, Some(def)) => Some((def.params, generator_code(def))),

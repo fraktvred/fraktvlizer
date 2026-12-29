@@ -505,7 +505,8 @@ impl Pipelines {
                 if EFFECTS[index].reads_depth() {
                     (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{}{fragment}{}", depth_read(), EFFECTS[index].wgsl), &self.layouts.below)
                 } else {
-                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.source)
+                    let (matte, cut) = if EFFECTS[index].mattes() { (crate::MATTE, crate::CUT) } else { ("", "") };
+                    (format!("{VERTEX}{UNIFORM}{EFFECT_SOURCE}{matte}{cut}{fragment}{}", EFFECTS[index].wgsl), &self.layouts.source)
                 }
             }
             Key::Effect(index) => (

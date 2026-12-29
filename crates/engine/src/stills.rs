@@ -120,9 +120,58 @@ pub fn decode(path: &str) -> Result<Decoded, String> {
     Ok((rgba.into_raw(), size))
 }
 
+/// What a text look needs to know of a picture used as a logo (`logo`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Logo {
+    /// Nothing see-through: only its brightness can tell it from its ground.
+    Opaque,
+    Light,
+    /// Enough of it is too dark to show on black.
+    Dark,
+}
+
+/// Which `Logo` the picture at `path` is, a folder by its first; Opaque when it can't be read.
+// shortcut: decodes the file where it is called, once per look picked; onto a thread if big logos make the window hitch
+pub fn logo(path: &str) -> Logo {
+    let Some((rgba, _)) = images_in(path).first().and_then(|path| decode(path).ok()) else { return Logo::Opaque };
+    let covered = rgba.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 127);
+    let (mut all, mut dark) = (0, 0);
+    for pixel in covered {
+        all += 1;
+        // the light it sends, by the eye's weights: a pure blue is dark, too
+        let light = 0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32;
+        dark += usize::from(light < 70.0);
+    }
+    let pixels = rgba.len() / 4;
+    match () {
+        // a stray soft corner is no cut-out
+        () if all * 100 > pixels * 98 => Logo::Opaque,
+        // guess: a quarter, so dark lettering beside a coloured mark counts
+        () if dark * 4 > all => Logo::Dark,
+        () => Logo::Light,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logo_is_told_by_its_cut_out_and_its_ink() {
+        let dir = std::env::temp_dir().join(format!("fraktvlizer-logo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a mark over the left of the picture in `ink`, the rest `ground`
+        let told = |name: &str, ink: [u8; 4], ground: [u8; 4]| {
+            let path = dir.join(name);
+            image::RgbaImage::from_fn(40, 10, |x, _| image::Rgba(if x < 15 { ink } else { ground })).save(&path).unwrap();
+            logo(&path.to_string_lossy())
+        };
+        assert_eq!(told("navy.png", [20, 30, 60, 255], [0; 4]), Logo::Dark);
+        assert_eq!(told("white.png", [255; 4], [0; 4]), Logo::Light);
+        assert_eq!(told("box.png", [20, 30, 60, 255], [255; 4]), Logo::Opaque);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(logo("/gone.png"), Logo::Opaque);
+    }
 
     #[test]
     fn folders_list_their_pictures_and_step_on_the_beat() {

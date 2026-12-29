@@ -603,6 +603,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Second", 0.000),
             ("Ground", 0.170),
             ("Pulse", 0.141),
+            ("Matte", 0.913),
         ],
     ),
     (
@@ -616,6 +617,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Chrome", 0.486),
             ("Flicker", 0.249),
             ("Span", 0.000),
+            ("Matte", 0.722),
         ],
     ),
     (
@@ -630,6 +632,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Colour", 0.000),
             ("Rainbow", 0.346),
             ("Bounce", 0.115),
+            ("Matte", 1.482),
         ],
     ),
     (
@@ -644,6 +647,7 @@ pub(crate) const STRENGTH: &[(&str, &[(&str, f32)])] = &[
             ("Punch", 0.108),
             ("Ground", 0.082),
             ("Colour", 0.000),
+            ("Matte", 0.961),
         ],
     ),
 ];

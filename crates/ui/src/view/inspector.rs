@@ -563,6 +563,7 @@ impl App {
             .filter(|(_, clip)| clip.video.as_deref().is_some_and(engine::is_still))
         {
             section_named(ui, "Image", &clip.title());
+            crate::text_clip::logo_rows(ui, clip, width);
             let folder = clip.video.as_deref().is_some_and(engine::is_folder);
             for (index, (name, default)) in engine::IMAGE_PARAMS.iter().enumerate() {
                 // a clip saved with fewer parameters gets them at their defaults

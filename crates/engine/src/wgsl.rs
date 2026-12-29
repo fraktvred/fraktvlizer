@@ -276,9 +276,43 @@ fn effect_reach() -> f32 {
     let frame = length(vec2f(u.aspect, 1.0) * 0.5);
     if (on_object() && u.last.w > 0.5 && u.last.z > 0.0) { return clamp(1.3 * sqrt(u.last.z * u.aspect / 3.14159), 0.02, frame); }
     return frame;
-}"
+}
+// 1 once a text effect went by the picture's transparency (`CUT`): it draws a ground of its own, so its pass is opaque
+var<private> whole: f32 = 0.0;"
 );
 
+/// What a text effect (`EffectDef::mattes`) reads: `cut(uv, how)` is the picture's colour times how much of it covers
+/// the pixel, and that share. With `MATTE`.
+pub(crate) const CUT: &str = "
+fn cut(uv: vec2f, how: f32) -> vec4f {
+    let s = src4(uv);
+    if (how * 3.99 < 1.0 || on_object()) { return matte(seen(s), -1.0, how); }
+    whole = 1.0;
+    return matte(s.rgb, s.a, how);
+}";
+
+/// `CUT` where a text effect is a patch node: a patch has no alpha.
+pub(crate) const PATCH_CUT: &str = "
+fn cut(uv: vec2f, how: f32) -> vec4f { return matte(in_a(uv), -1.0, how); }";
+
+/// How `cut` reads a picture. `how` is the effect's Matte, floor(p * 3.99): Words (its brightness, white words on
+/// black), Logo (its transparency), On light (that, and the effect draws a light ground) or Lifted (that, dark
+/// colours raised until they show on black). `covered` is the pixel's alpha, below 0 to go by brightness.
+pub(crate) const MATTE: &str = "
+fn matte(colour: vec3f, covered: f32, how: f32) -> vec4f {
+    let v = max(colour.r, max(colour.g, colour.b));
+    if (covered < 0.0) { return vec4f(colour, v); }
+    var c = colour;
+    if (how * 3.99 >= 3.0) {
+        // the hue kept, a near black turned grey
+        let raised = max(v, 0.85);
+        c = mix(vec3f(raised), mix(colour / max(v, 0.001) * raised, vec3f(raised), 0.35 * (1.0 - v)), smoothstep(0.0, 0.15, v));
+    }
+    return vec4f(c * covered, covered);
+}
+fn matte_light(how: f32) -> bool { return floor(how * 3.99) == 2.0; }
+// A logo painted over in one colour keeps its darker parts apart; 1 for words
+fn matte_detail(m: vec4f) -> f32 { return mix(0.45, 1.0, min(max(m.r, max(m.g, m.b)) / max(m.a, 0.001), 1.0)); }";
 /// `effect_centre()` and `effect_reach()` where an effect is compiled outside its own pass (a patch node): the
 /// frame's middle and half diagonal.
 pub(crate) const FRAME_CENTRE: &str = "
@@ -307,7 +341,8 @@ pub(crate) const OBJECT_EFFECT_FRAGMENT: &str = "
         let a = clamp(max(max(k.r, max(k.g, k.b)), max(c.r, max(c.g, c.b)) * s.a), 0.0, 1.0);
         return vec4f(c / max(a, 1e-4), a);
     }
-    return vec4f(clamp(fx(v.uv), vec3f(0.0), max(vec3f(1.0), s.rgb)), s.a);
+    let c = clamp(fx(v.uv), vec3f(0.0), max(vec3f(1.0), s.rgb));
+    return vec4f(c, max(s.a, whole));
 }";
 
 /// Earlier frames for an effect that reads them (`Memory`): `hist` holds a ring of frames, `u.mode`

@@ -76,6 +76,11 @@ impl EffectDef {
         self.wgsl.contains("effect_centre(")
     }
 
+    /// It lays words or a logo over a ground of its own (`cut` in its WGSL, `CUT`).
+    pub fn mattes(&self) -> bool {
+        self.wgsl.contains("cut(")
+    }
+
     /// Makes the picture brighter than white, for an HDR output (`BRIGHTEN_FRAGMENT`). Not a patch
     /// node: a patch's output is clipped at white like a generator's.
     pub fn brightens(&self) -> bool {
@@ -300,6 +305,10 @@ impl EffectDef {
             ("FM", 0) => return Reading::Log { min: 0.05, max: 300.0, off: None },
             ("FM", 1) => return Reading::Log { min: 0.05, max: 150.0, off: None },
             ("FM", 2) => return Reading::Log { min: 2.0, max: 255.0, off: Some("Off") },
+            // floor(how * 3.99), in `matte`
+            ("Text backdrop", 7) | ("Text surface", 8) | ("Text copies" | "Text motion", 9) => {
+                Steps::names(&["Words", "Logo", "On light", "Lifted"]).floored(3.99)
+            }
             // floor(p * 3.99)
             ("Text backdrop", 0) => Steps::names(&["Glow", "Lines", "Burst", "Dots"]).floored(3.99),
             // in_bars(32 / exp2(floor(p * 3.99))) beats
@@ -1626,6 +1635,7 @@ pub const EFFECTS: &[EffectDef] = &[
             ("Second", 0.0),
             ("Ground", 0.0),
             ("Pulse", 0.0),
+            ("Matte", 0.0),
         ],
         look: "Made for a Text clip: lays a moving ground behind the words, filling the frame, the picture's bright parts \
                 staying on top. Pattern Glow (0, two soft pools of light drifting), Lines (0.4, thin waving lines), Burst \
@@ -1633,7 +1643,9 @@ pub const EFFECTS: &[EffectDef] = &[
                 Speed a round every 8 bars (0), 4 bars, 2 bars or bar (1); Amount how strong the pattern is (0 the plain \
                 ground); Colour and Second its two colours (own colours: the first and the last); Ground dark (0) to near \
                 white (1), the words turning dark past 0.5; Pulse 0 the words stand still, 1 they jump, lean and shake on \
-                each beat and the pattern flashes with them.",
+                each beat and the pattern flashes with them. Matte Words (0) for white words on black; for an Image clip's \
+                see-through logo Logo (0.4, its own colours), On light (0.6, on a light ground, for a dark logo) or Lifted \
+                (1, dark colours raised to show on black).",
         about: "Puts a moving ground behind the words. *Pattern* picks it; *Pulse* makes the words hit on the beat.",
         wgsl: include_str!("effects/text_backdrop.wgsl"),
     },
@@ -1648,13 +1660,14 @@ pub const EFFECTS: &[EffectDef] = &[
             ("Chrome", 0.0),
             ("Flicker", 0.0),
             ("Span", 0.13),
+            ("Matte", 0.0),
         ],
         look: "Made for a Text clip: paints the letters themselves, black round them. Tint 0 keeps the words' own colour, 1 \
                 runs from Colour at the top to Second below (own colours: the first and the last); Sheen a slanted light \
                 crossing the words, the rest a little darker (0 none); Every how often it crosses, every 8 bars (0), 4 bars, \
                 2 bars or bar (1); Chrome turns them to metal with a hard horizon in the two colours; Flicker dips the light \
                 at random like a faulty sign (0 steady); Span how much of the frame's height, round the middle, the colours \
-                run over: match it to the text's size. For a neon sign put Bloom after it.",
+                run over: match it to the text's size. For a neon sign put Bloom after it. Matte as Text backdrop's.",
         about: "Lights the letters: a passing *Sheen*, two colours, *Chrome* or a sign's *Flicker*. Bloom after it makes neon.",
         wgsl: include_str!("effects/text_surface.wgsl"),
     },
@@ -1670,13 +1683,14 @@ pub const EFFECTS: &[EffectDef] = &[
             ("Colour", 0.0),
             ("Rainbow", 0.0),
             ("Bounce", 0.0),
+            ("Matte", 0.0),
         ],
         look: "Made for a Text clip: draws copies of the words behind them on black. Count 1 (0) to 14 copies; Spread how far \
                 apart (0 on top of each other, 1 a quarter of the height each); Angle the way they go, 0 right, 0.25 down, \
                 0.5 left, 0.75 up; Outline 1 thin outlines, 0 filled; Fade how fast they dim with distance (0 all alike); \
                 Mirror 1 copies the other way too; Colour 0 the words' own colour, above a tint; Rainbow colours words and \
                 copies round the wheel, turning every bar; Bounce moves the words up and down over two beats, the copies \
-                late behind them. Heavy on the GPU with many outlined copies.",
+                late behind them. Matte as Text backdrop's. Heavy on the GPU with many outlined copies.",
         about: "Draws copies behind the words. *Bounce* moves the words, the copies trailing late. Heavy on the GPU with many outlines.",
         wgsl: include_str!("effects/text_copies.wgsl"),
     },
@@ -1692,12 +1706,14 @@ pub const EFFECTS: &[EffectDef] = &[
             ("Punch", 0.0),
             ("Ground", 0.3),
             ("Colour", 0.3),
+            ("Matte", 0.0),
         ],
         look: "Made for a Text clip: moves the words themselves. Wave how far they ride up and down on a wave (0 still), \
                 Length one long wave (0) to many short ones; Speed a round every 4 bars (0), 2 bars, bar or 2 beats (1); \
                 Slices 1 (0, uncut) to 24 bands: up to 4 glide apart and back, from 5 they tear to new places every \
                 half beat, a glitch; Shift how far slices go; Split red and blue parting on each beat; Punch a jump in \
-                size on each beat; Ground a plain colour behind the words (0 black), Colour which.",
+                size on each beat; Ground a plain colour behind the words (0 black), Colour which; Matte as \
+                Text backdrop's.",
         about: "Moves the words. 2 to 4 *Slices* glide apart, 5 or more tear on the beat; *Shift* sets how far.",
         wgsl: include_str!("effects/text_motion.wgsl"),
     },

@@ -836,6 +836,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "The pattern's second colour.",
             "Dark to bright; past the middle the words turn dark.",
             "How hard the words hit on each beat; 0 they stand still.",
+            "White words, or a see-through logo: as it is, on light, or lifted.",
         ],
     ),
     (
@@ -849,6 +850,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "Turns the letters to metal.",
             "How deep the light dips, like a faulty sign; 0 steady.",
             "How tall the run of colours is; match it to the text's size.",
+            "White words, or a see-through logo: as it is, on light, or lifted.",
         ],
     ),
     (
@@ -863,6 +865,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "0 the words' own colour; above, a tint.",
             "Colours words and copies round the wheel.",
             "How far the words bounce, the copies late behind them.",
+            "White words, or a see-through logo: as it is, on light, or lifted.",
         ],
     ),
     (
@@ -877,6 +880,7 @@ pub(super) const TEXTS: &[(&str, &[&str])] = &[
             "How much the words jump in size on the beat.",
             "How bright the colour behind the words is; 0 black.",
             "Which colour is behind the words.",
+            "White words, or a see-through logo: as it is, on light, or lifted.",
         ],
     ),
 ];

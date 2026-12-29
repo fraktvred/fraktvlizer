@@ -17,7 +17,15 @@ fn fx(uv: vec2f) -> vec3f {
     q.x += u.q[0].x * 0.22 * select(glide, jump, torn) * select(0.0, 1.0, n > 1.5);
     // colours part on the beat, each torn band by its own amount
     let apart = u.q[0].y * 0.022 * (0.3 + 0.7 * hit) * select(1.0, 0.4 + 1.2 * text_motion_rnd(band + step), torn);
-    let w = vec3f(src(q - vec2f(apart, 0.0)).r, src(q).g, src(q + vec2f(apart, 0.0)).b);
-    let back = vivid(u.q[1].x) * u.q[0].w * mix(0.35, 0.2, uv.y);
-    return back * (1.0 - max(w.r, max(w.g, w.b))) + w;
+    let how = u.q[1].y;
+    let r = cut(q - vec2f(apart, 0.0), how);
+    let g = cut(q, how);
+    let b = cut(q + vec2f(apart, 0.0), how);
+    let w = vec3f(r.r, g.g, b.b);
+    // words hide the ground by their brightest channel, a logo by each channel's own cover
+    let hidden = select(vec3f(r.a, g.a, b.a), vec3f(max(w.r, max(w.g, w.b))), how * 3.99 < 1.0);
+    let colour = vivid(u.q[1].x);
+    let dark = colour * u.q[0].w * mix(0.35, 0.2, uv.y);
+    let back = select(dark, mix(vec3f(0.96), colour, u.q[0].w * mix(0.25, 0.4, uv.y)), matte_light(how));
+    return back * (1.0 - hidden) + w;
 }

@@ -126,7 +126,7 @@ pub use show::{
     Source, StrobeShows, With, fit_in_f32, fix_random_seed, spectrum_hz, write_whole,
 };
 use steps::*;
-pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, image_reading, images_in, is_folder, is_still, save_picture};
+pub use stills::{EVERY, IMAGE_ABOUT, IMAGE_PARAMS, Logo, image_reading, images_in, is_folder, is_still, logo, save_picture};
 pub use text::{Advance, Align, Flash, Font, Motion, TEXT_PARAMS, TOKENS, Text, font_file_failed, until_seconds};
 pub use three::not_drawn;
 pub use timing::Timing;

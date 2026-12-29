@@ -1,7 +1,10 @@
 //! The text sources (user, 2026-12-29): a name on screen in one drag and typing, with room to go from a plain
 //! event title to a cheesy logo. Each is an ordinary Text clip with the engine's effect of the same name on it, so
 //! every value can be moved, modulated and mapped; `LOOKS` are three settings of it to start from.
-use engine::{Advance, Clip, Effect, Font, Param, Text};
+//!
+//! An Image clip wears the same looks as a logo (`apply_logo`; user, 2026-12-29: a client's logo in as few clicks as a
+//! name, dark ones too).
+use engine::{Advance, Clip, Effect, Font, Logo, Param, Text};
 
 /// The sources by name (`clips::CUSTOM` lists them too), each also the effect that draws it, with what the browser
 /// says about it.
@@ -53,6 +56,82 @@ pub fn picked(clip: &Clip) -> Option<usize> {
 /// Whether `clip` is one of these sources, so its inspector offers `LOOKS`.
 pub fn has_looks(clip: &Clip) -> bool {
     clip.text.is_some() && about(&clip.generator).is_some()
+}
+
+/// The looks an Image clip's inspector offers for a logo: none, then `SOURCES` in the browser's order.
+pub const LOGO_KINDS: [&str; 5] = ["None", "Backdrop", "Copies", "Motion", "Surface"];
+
+/// How large a picture still at its whole size becomes with its first look: room for copies, a bounce and the ground.
+const LOGO_SIZE: f32 = 0.35;
+
+fn logo_kind(index: usize) -> Option<String> {
+    (1..LOGO_KINDS.len()).contains(&index).then(|| format!("Text {}", LOGO_KINDS[index].to_lowercase()))
+}
+
+/// Which of `LOGO_KINDS` an Image clip wears, and which of `LOOKS` its effects are at (None once a value was moved).
+pub fn logo_worn(clip: &Clip) -> (usize, Option<usize>) {
+    let worn = |index: &usize| logo_kind(*index).is_some_and(|kind| clip.effects.iter().any(|effect| effect.kind == kind));
+    let Some(index) = (1..LOGO_KINDS.len()).find(worn) else { return (0, None) };
+    let kind = logo_kind(index).unwrap_or_default();
+    let at = |look: &usize| {
+        [Logo::Opaque, Logo::Light, Logo::Dark].iter().any(|logo| clip.effects.starts_with(&logo_effects(&kind, *look, *logo)))
+    };
+    (index, (0..LOOKS.len()).find(at))
+}
+
+/// Give an Image clip look `look` of the `LOGO_KINDS` at `kind`, set for the logo it shows, or take its look off (0).
+/// Any effect the user added stays.
+pub fn apply_logo(clip: &mut Clip, kind: usize, look: usize) {
+    // the look worn goes, and the Bloom that came with it
+    if let Some(at) = clip.effects.iter().position(|effect| about(&effect.kind).is_some()) {
+        let glows = logo_effects(&clip.effects[at].kind, 0, Logo::Light).len() > 1;
+        clip.effects.remove(at);
+        if glows && clip.effects.get(at).is_some_and(|effect| effect.kind == "Bloom") {
+            clip.effects.remove(at);
+        }
+    }
+    let (Some(kind), Some(path)) = (logo_kind(kind), &clip.video) else { return };
+    let effects = logo_effects(&kind, look, engine::logo(path));
+    clip.effects.splice(0..0, effects);
+    // see-through, as the look goes by the logo's shape; Size only where nobody set it
+    if let Some(size) = clip.params.get_mut(0).filter(|size| **size == Param::new(engine::IMAGE_PARAMS[0].1)) {
+        size.value = LOGO_SIZE;
+    }
+    if let Some(background) = clip.params.get_mut(5) {
+        *background = Param::new(0.0);
+    }
+}
+
+/// The effects of look `index` of `kind`, set for a logo: by its shape where it has one, and a dark one on a light
+/// ground, or with its dark colours raised where the look is made of light. Guesses, set from stills.
+fn logo_effects(kind: &str, index: usize, logo: Logo) -> Vec<Effect> {
+    let Some(mut effects) = look(kind, index).map(|look| look.effects) else { return Vec::new() };
+    let light_ground = logo == Logo::Dark && index < 2;
+    if light_ground {
+        // colours made for black are too pale on white
+        let deep: &[[f32; 3]] = match (kind, index) {
+            ("Text surface", 1) => &[[0.0, 0.35, 0.85], [0.6, 0.0, 0.7]],
+            ("Text copies", 1) => &[[0.0, 0.55, 0.4]],
+            _ => &[],
+        };
+        if !deep.is_empty() {
+            effects[0].colours = deep.iter().map(|colour| (*colour).into()).collect();
+        }
+    }
+    if let Some(matte) = effects[0].params.last_mut() {
+        matte.value = match logo {
+            Logo::Opaque => 0.0,
+            Logo::Light => 0.375,
+            Logo::Dark if light_ground => 0.625,
+            Logo::Dark => 0.875,
+        };
+    }
+    if let Some(bloom) = effects.get_mut(1) {
+        // a light ground would glow whole, and a logo's areas are larger than letters
+        bloom.enabled &= !light_ground;
+        bloom.params[0].value *= 0.5;
+    }
+    effects
 }
 
 struct Look {
@@ -156,18 +235,51 @@ mod tests {
         assert!(!has_looks(&Clip::text()));
     }
 
+    #[test]
+    fn a_logo_wears_one_look_at_a_time_and_keeps_added_effects() {
+        let mut clip = Clip::video("/gone/logo.png".as_ref());
+        clip.effects = vec![Effect::new("Hue").unwrap()];
+        for kind in [4, 1, 3, 2] {
+            for look in [2, 0, 1] {
+                apply_logo(&mut clip, kind, look);
+                assert_eq!(logo_worn(&clip), (kind, Some(look)));
+            }
+        }
+        assert_eq!(clip.params[0].value, LOGO_SIZE);
+        clip.params[0].value = 0.6;
+        apply_logo(&mut clip, 4, 2);
+        assert_eq!(clip.params[0].value, 0.6, "a size set by hand stays");
+        apply_logo(&mut clip, 0, 0);
+        assert_eq!((logo_worn(&clip), clip.effects.len(), clip.effects[0].kind.as_str()), ((0, None), 1, "Hue"));
+        for kind in SOURCES.map(|(kind, _)| kind) {
+            for look in 0..LOOKS.len() {
+                for logo in [Logo::Opaque, Logo::Light, Logo::Dark] {
+                    let effects = logo_effects(kind, look, logo);
+                    let def = engine::EFFECTS.iter().find(|def| def.name == kind).unwrap();
+                    assert_eq!((effects[0].params.len(), def.params.last().unwrap().0), (def.params.len(), "Matte"), "{kind}");
+                }
+            }
+        }
+    }
+
     /// Writes a show with every look in a column of its own, a row per source, to `FRAKTVLIZER_SHOW`, to look at
-    /// (`cargo shot`, `cargo show-perf`).
+    /// (`cargo shot`, `cargo show-perf`). `FRAKTVLIZER_LOGO` a picture's path: on that picture instead of words.
     #[test]
     #[ignore = "writes a show file"]
     fn write_a_show_of_every_look() {
         let Ok(path) = std::env::var("FRAKTVLIZER_SHOW") else { return };
+        let logo = std::env::var("FRAKTVLIZER_LOGO").ok();
         let mut show = engine::Show::new();
         show.layers = (SOURCES.iter().zip(1..))
             .map(|((name, _), number)| {
                 let clips = (0..LOOKS.len()).map(|index| {
                     let mut clip = source(name)?;
                     apply(&mut clip, index);
+                    if let Some(logo) = &logo {
+                        clip = Clip::video(logo.as_ref());
+                        let kind = (0..LOGO_KINDS.len()).find(|kind| logo_kind(*kind).as_deref() == Some(*name))?;
+                        apply_logo(&mut clip, kind, index);
+                    }
                     Some(clip)
                 });
                 engine::Layer { clips: clips.collect(), playing: Some(0), ..engine::Layer::new(name, number) }

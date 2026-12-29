@@ -64,6 +64,24 @@ pub fn text_block(
     picked
 }
 
+/// An Image clip's Logo look: which of the text looks it wears, and how loud.
+pub fn logo_rows(ui: &mut Ui, clip: &mut Clip, width: f32) {
+    section(ui, "Logo look");
+    let (kind, look) = text_looks::logo_worn(clip);
+    let row = ui.scope(|ui| segmented(ui, &text_looks::LOGO_KINDS, kind, Some(width)));
+    if let Some(picked) = row.inner {
+        text_looks::apply_logo(clip, picked, look.unwrap_or(0));
+    }
+    row.response.hint(ui, "more-logo-kind");
+    if kind > 0 {
+        let row = ui.scope(|ui| segmented(ui, &text_looks::LOOKS, look.unwrap_or(usize::MAX), Some(width)));
+        if let Some(picked) = row.inner {
+            text_looks::apply_logo(clip, kind, picked);
+        }
+        row.response.hint(ui, "more-logo-look");
+    }
+}
+
 /// The words, and the time {left} counts down to once they say it.
 pub fn words(ui: &mut Ui, text: &mut Text, width: f32) {
     section(ui, "Text");
