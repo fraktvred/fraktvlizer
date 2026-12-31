@@ -7,6 +7,8 @@ description: How Fraktvlizer releases are built and cut (CI workflow, version bu
 
 `.github/workflows/build.yml` builds macOS (arm64), Windows x64 and Linux x64 on a pushed `v*` tag and makes a GitHub Release (manual runs build artifacts only). Only when the user asks for a release. To release: bump `version` in root `Cargo.toml` `[workspace.package]`, build so `Cargo.lock` follows (CI uses `--locked`), commit, push, tag `v<version>`. ffmpeg is pinned by URL + SHA-256 in the workflow (Martin Riedl for macOS, BtbN month-end builds for Windows/Linux, never a daily); update all entries and `FFMPEG_VERSION` together. Linux also gets an AppImage (same files, ffmpeg in `usr/bin` beside the app); appimagetool and the type2 runtime are pinned by URL + SHA-256 the same way. The bundling workflow first ran green on CI for v0.4.0 (2026-11-15).
 
+Before a release, see whether `vendor/wgpu-hal` can go (user, 2026-12-31: wgpu's own release as soon as it has the fix): a wgpu release with #11000 that egui already takes. What it fixes: `crates/output/CLAUDE.md`.
+
 ## macOS: the app, the DMG and signing
 
 Since 2026-12-03 (after 1.0.0, which shipped a tar.gz; the DMG step first ran green on CI on 2026-12-03) macOS ships as `Fraktvlizer.app` in a drag-to-Applications DMG, made by `packaging/macos/make-dmg.sh` (bundle id `com.fraktvred.fraktvlizer`, `Info.plist` beside it with the camera, microphone, system audio and local network texts; ffmpeg in `Contents/MacOS`, Syphon in `Contents/Frameworks`, where the code already looks; the `.icns` made from `crates/ui/icon-macos.png` each build). It runs on a Mac too: `SIGN_IDENTITY=<sha1> DMGBUILD=<venv>/bin/dmgbuild packaging/macos/make-dmg.sh <files> <version> out.dmg`.
