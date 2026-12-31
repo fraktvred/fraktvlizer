@@ -29,7 +29,7 @@ pub const TEXTS: &[Text] = &[
     (
         "clip",
         "Clip",
-        "Plays on its layer, at once or on the next beat or bar, as *Launch* says.",
+        "Plays on its layer when *Launch* says.",
         &[
             ("Click", "Play"),
             ("Click name", "Pick, to inspect"),
