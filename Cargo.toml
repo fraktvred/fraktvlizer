@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "1.4.0"
@@ -12,6 +13,11 @@ repository = "https://github.com/fraktvred/fraktvlizer"
 wgpu = "30"
 winit = "0.30"
 pollster = "1"
+
+# shortcut: wgpu-hal 30.0.1 with wgpu's own fix #11000, without which a display changing its resolution
+# under an output crashes the app on Windows; delete this and `vendor/wgpu-hal` once a wgpu release has it
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal" }
 
 # `cargo run -p fraktvlizer` for quick iteration: our crates build fast (incremental, ~6 s after a
 # UI edit against ~11 s for --release), dependencies (wgpu, egui, naga) run optimised, so the app
