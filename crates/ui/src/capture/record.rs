@@ -1140,13 +1140,21 @@ mod tests {
             });
             // the start must be in before the frames
             std::thread::sleep(Duration::from_millis(250));
+            // the recorder asks ffmpeg for its encoders before it takes anything
+            let asked = Instant::now();
+            while ENCODERS.get().is_none() && asked.elapsed() < SOON {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             // Homebrew's ffmpeg has no HAP
             if !format.writable() {
                 recorder.stop();
                 continue;
             }
+            // from now, not from the test's start: a slow ffmpeg made the later takes' grabs so old that
+            // the time up to the stop read as a frozen picture
+            let now = Instant::now();
             for i in 0..50 {
-                recorder.frames().send(grab(i)).unwrap();
+                recorder.frames().send(output::Grab { at: now + Duration::from_millis(40 * i), ..grab(i as u32) }).unwrap();
             }
             std::thread::sleep(Duration::from_millis(250));
             recorder.stop();
