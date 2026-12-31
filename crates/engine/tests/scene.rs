@@ -23,10 +23,34 @@ mod scenes {
         a_scene_draws_upright_with_its_inputs(&gpu);
         a_scene_cannot_draw_from_memory_in_no_buffer(&gpu);
         a_scene_that_cannot_run_says_why(&gpu);
+        a_late_scene_is_stopped_only_on_an_output(&gpu);
         if let Some(file) = std::env::var_os("FRAKTVLIZER_SCENE") {
             draw_and_time(&gpu, Path::new(&file));
         }
         println!("scene: all passed");
+    }
+
+    /// A helper for `file` that a busy computer's late frames don't stop.
+    fn patient(file: &Path) -> Result<Helper, String> {
+        let mut helper = Helper::start(file)?;
+        helper.be_patient();
+        Ok(helper)
+    }
+
+    /// Every frame past the budget: an output's helper stops it, a thumbnail's draws on.
+    fn a_late_scene_is_stopped_only_on_an_output(gpu: &engine::Gpu) {
+        let file = std::env::temp_dir().join(format!("Late {}.three.js", std::process::id()));
+        let source = "export function create() {} export function render() {} \
+             export function update() { const end = Date.now() + 40; while (Date.now() < end) {} }";
+        std::fs::write(&file, source).unwrap();
+        let mut output = Helper::start(&file).expect("the scene starts");
+        frames(gpu, &mut output, (64, 64), &[], 0.0, 6);
+        assert!(matches!(output.health(), Health::Stopped(why) if why.contains("longer than a frame")), "{:?}", output.health());
+        let mut picture = patient(&file).expect("the scene starts");
+        frames(gpu, &mut picture, (64, 64), &[], 0.0, 6);
+        assert_eq!(picture.health(), &Health::Running);
+        std::fs::remove_file(&file).unwrap();
+        println!("scene: a late one stopped on an output, not in a thumbnail");
     }
 
     /// Runs frames at `time` until `count` more are finished or the scene stops; each one's time.
@@ -54,7 +78,7 @@ mod scenes {
 
     fn a_scene_draws_upright_with_its_inputs(gpu: &engine::Gpu) {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scenes/Test_Scene.three.js");
-        let mut helper = Helper::start(&file).expect("the scene starts");
+        let mut helper = patient(&file).expect("the scene starts");
         let info = helper.info.clone();
         assert_eq!((info.name.as_str(), info.kind), ("Test Scene", PluginKind::Source));
         let kinds: Vec<_> = info.params.iter().map(|param| (param.name.as_str(), param.kind.clone(), param.default)).collect();
@@ -102,9 +126,11 @@ mod scenes {
              export function render({ scene, renderer, camera }) { renderer.render(scene, camera); const gl = renderer.getContext(); \
              gl.bindVertexArray(gl.createVertexArray()); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); \
              gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 4096); gl.drawArrays(gl.TRIANGLES, 0, 3); \
-             gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 4096); }";
+             gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 4096); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); \
+             gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2]), gl.STATIC_DRAW); \
+             gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0); }";
         std::fs::write(&file, source).unwrap();
-        let mut helper = Helper::start(&file).expect("the scene starts");
+        let mut helper = patient(&file).expect("the scene starts");
         frames(gpu, &mut helper, (64, 64), &[], 0.0, 4);
         assert_eq!(helper.health(), &Health::Running);
         std::fs::remove_file(&file).unwrap();
@@ -133,7 +159,7 @@ mod scenes {
         ] {
             let file: PathBuf = folder.join("Broken.three.js");
             std::fs::write(&file, &source).unwrap();
-            let said = match Helper::start(&file) {
+            let said = match patient(&file) {
                 Err(said) => said,
                 Ok(mut helper) => {
                     frames(gpu, &mut helper, (64, 64), &[], 0.0, 4);

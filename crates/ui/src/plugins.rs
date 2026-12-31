@@ -85,9 +85,18 @@ impl Plugins {
 #[serde(default)]
 pub struct Costs {
     pub computer: Computer,
-    /// By file: GPU ms a frame at `MEASURED_AT`, or why it could not be measured (it never keeps up,
-    /// so Jam never offers it; Look again does not measure it again).
+    /// By file: GPU ms a frame at `MEASURED_AT`, or why it could not be measured (it did not keep up,
+    /// so Jam does not offer it; Look again does not measure it again, the next start does).
     pub of: BTreeMap<String, Result<f32, String>>,
+}
+
+impl Costs {
+    /// What an earlier run measured, without what failed: a computer busy for a moment fails a plugin
+    /// that keeps up, and Jam never offered it again.
+    fn measured(mut self) -> Costs {
+        self.of.retain(|_, cost| cost.is_ok());
+        self
+    }
 }
 
 /// Every folder looked in, each once: the default ones (Resolume's, then the settings folder's own),
@@ -440,7 +449,7 @@ impl App {
             && let Ok(costs) = serde_json::from_str::<Costs>(&text)
             && costs.computer == computer
         {
-            *engine::lock(&self.plugins.costs) = costs;
+            *engine::lock(&self.plugins.costs) = costs.measured();
         }
         engine::lock(&self.plugins.costs).computer = computer;
         let gpu = self.gpu.as_ref().map(|gpu| (gpu.device.clone(), gpu.queue.clone()));
@@ -551,6 +560,14 @@ fn measure_new(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_measure_is_not_kept_over_a_restart() {
+        let of = [("Fast.dll".to_string(), Ok(1.5)), ("Late.dll".to_string(), Err("Late took longer than a frame".to_string()))];
+        let costs = Costs { of: of.into(), ..Default::default() };
+        let read: Costs = serde_json::from_str(&serde_json::to_string(&costs).unwrap()).unwrap();
+        assert_eq!(read.measured().of, [("Fast.dll".to_string(), Ok(1.5))].into());
+    }
 
     #[test]
     fn each_reason_a_plugin_cannot_run_gets_its_tag() {

@@ -14,7 +14,8 @@
 //! but `picture_behind`, so a still is drawn again until it shows its own clip. At most
 //! `PICTURE_HELPERS` run there at once; a picture past them is drawn without its plugin and behind
 //! until a helper is free (one no picture drew is dropped after `PICTURE_SWEEP`). Never Try again
-//! or the status bar's problems: those are the output's. The looks thread and the 3D view leave
+//! or the status bar's problems: those are the output's, so late frames don't stop a picture's
+//! helper either (`Helper::be_patient`). The looks thread and the 3D view leave
 //! plugins out (shortcut: Jam's profile learns from looks measured without their plugins; give the
 //! looks thread helpers if plugin tiles are judged wrongly).
 use super::*;
@@ -237,7 +238,12 @@ impl Engine {
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             match &mut slot.state {
                 State::Starting(started) => match started.try_recv() {
-                    Ok(Ok(helper)) => slot.state = State::Running(Box::new(helper)),
+                    Ok(Ok(mut helper)) => {
+                        if self.plugins_in_pictures {
+                            helper.be_patient();
+                        }
+                        slot.state = State::Running(Box::new(helper));
+                    }
                     Ok(Err(why)) => slot.state = State::Failed(why),
                     Err(std::sync::mpsc::TryRecvError::Empty) => {}
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => slot.state = State::Failed("the plugin did not start".into()),

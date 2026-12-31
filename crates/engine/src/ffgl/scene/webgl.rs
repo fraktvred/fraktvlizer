@@ -4,6 +4,7 @@
 //! the size it is said to have is refused before OpenGL reads past its end, and no call writes into
 //! the scene's memory (`readPixels` and `getBufferSubData` are left out).
 use std::ffi::{CString, c_char, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 type Scope<'s, 'i> = v8::PinScope<'s, 'i>;
 type Args<'s> = v8::FunctionCallbackArguments<'s>;
@@ -88,6 +89,7 @@ gl_functions! {
     fn glStencilOpSeparate(face: u32, fail: u32, depth_fail: u32, pass: u32);
     fn glTexParameterf(target: u32, name: u32, value: f32);
     fn glTexParameteri(target: u32, name: u32, value: i32);
+    fn glGetVertexAttribiv(at: u32, name: u32, into: *mut i32);
     fn glVertexAttribDivisor(at: u32, divisor: u32);
     fn glVertexAttribPointer(at: u32, size: i32, kind: u32, normalised: u8, stride: i32, offset: usize);
     fn glVertexAttribIPointer(at: u32, size: i32, kind: u32, stride: i32, offset: usize);
@@ -192,20 +194,63 @@ fn is_bound(binding: u32) -> bool {
     buffer != 0
 }
 
+const GL_VERTEX_ATTRIB_ARRAY_ENABLED: u32 = 0x8622;
+const GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING: u32 = 0x889F;
+/// More attributes than any driver has.
+const MOST_ATTRIBUTES: u32 = 64;
+
+/// One more than the highest attribute the scene ever switched on, so a draw asks only about those.
+static ATTRIBUTES: AtomicU32 = AtomicU32::new(0);
+
+/// Whether every attribute switched on has a buffer to read from.
+fn attributes_have_buffers() -> bool {
+    let asked = |at: u32, name: u32| {
+        let mut value = 0;
+        // SAFETY: the context is current; both names are one number, left alone for an attribute there is not
+        unsafe { glGetVertexAttribiv(at, name, &mut value) };
+        value != 0
+    };
+    (0..ATTRIBUTES.load(Ordering::Relaxed))
+        .all(|at| !asked(at, GL_VERTEX_ATTRIB_ARRAY_ENABLED) || asked(at, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING))
+}
+
 /// With no buffer bound these take an offset for an address. A core context should refuse that, but Mesa
-/// goes there and crashes; they do nothing instead, as in a browser.
+/// goes there and crashes, and so does NVIDIA's driver on Windows for an attribute switched on that never
+/// got a buffer; they do nothing instead, as in a browser.
 mod from_buffers {
     use super::*;
 
+    pub unsafe fn enable_attribute(at: u32) {
+        if at < MOST_ATTRIBUTES {
+            ATTRIBUTES.fetch_max(at + 1, Ordering::Relaxed);
+            // SAFETY: as the caller promises
+            unsafe { glEnableVertexAttribArray(at) };
+        }
+    }
+
+    pub unsafe fn draw_arrays(mode: u32, first: i32, count: i32) {
+        if attributes_have_buffers() {
+            // SAFETY: as the caller promises; the vertices come from buffers
+            unsafe { glDrawArrays(mode, first, count) };
+        }
+    }
+
+    pub unsafe fn draw_arrays_instanced(mode: u32, first: i32, count: i32, instances: i32) {
+        if attributes_have_buffers() {
+            // SAFETY: as above
+            unsafe { glDrawArraysInstanced(mode, first, count, instances) };
+        }
+    }
+
     pub unsafe fn draw_elements(mode: u32, count: i32, kind: u32, offset: usize) {
-        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) {
-            // SAFETY: as the caller promises; the offset is into a buffer
+        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) && attributes_have_buffers() {
+            // SAFETY: as above; the offset is into a buffer
             unsafe { glDrawElements(mode, count, kind, offset) };
         }
     }
 
     pub unsafe fn draw_elements_instanced(mode: u32, count: i32, kind: u32, offset: usize, instances: i32) {
-        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) {
+        if is_bound(GL_ELEMENT_ARRAY_BUFFER_BINDING) && attributes_have_buffers() {
             // SAFETY: as above
             unsafe { glDrawElementsInstanced(mode, count, kind, offset, instances) };
         }
@@ -225,7 +270,9 @@ mod from_buffers {
         }
     }
 }
-use from_buffers::{attribute, draw_elements, draw_elements_instanced, whole_attribute};
+use from_buffers::{
+    attribute, draw_arrays, draw_arrays_instanced, draw_elements, draw_elements_instanced, enable_attribute, whole_attribute,
+};
 
 /// A number as JavaScript gives it, turned into what an OpenGL call takes.
 trait FromJs {
@@ -420,9 +467,9 @@ pub(super) fn native<'s>(scope: &mut Scope<'s, '_>) -> v8::Local<'s, v8::Object>
         "disable" glDisable(u32);
         "enable" glEnable(u32);
         "disableVertexAttribArray" glDisableVertexAttribArray(u32);
-        "enableVertexAttribArray" glEnableVertexAttribArray(u32);
-        "drawArrays" glDrawArrays(u32, i32, i32);
-        "drawArraysInstanced" glDrawArraysInstanced(u32, i32, i32, i32);
+        "enableVertexAttribArray" enable_attribute(u32);
+        "drawArrays" draw_arrays(u32, i32, i32);
+        "drawArraysInstanced" draw_arrays_instanced(u32, i32, i32, i32);
         "drawElements" draw_elements(u32, i32, u32, usize);
         "drawElementsInstanced" draw_elements_instanced(u32, i32, u32, usize, i32);
         "flush" glFlush();

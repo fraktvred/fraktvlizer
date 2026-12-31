@@ -12,7 +12,8 @@
 //! save a frame).
 //!
 //! A plugin is stopped (`Health::Stopped`) when it takes longer than `FRAME_BUDGET` `LATE_RUN`
-//! times running (user, 2026-12-04), when it says it failed, or when the helper ends (a crash).
+//! times running (user, 2026-12-04), when it says it failed, or when the helper ends (a crash). One
+//! that draws no output (`be_patient`: a thumbnail's) may be late, as nothing waits for its frames.
 //!
 //! The shared pictures themselves are each system's (`share`: `metal.rs` on macOS, `vulkan.rs` on
 //! Windows and Linux); everything here is the same on all three.
@@ -90,6 +91,8 @@ pub struct Helper {
     newest: Option<usize>,
     next_number: u64,
     late: u32,
+    /// Late frames never stop it (`be_patient`).
+    patient: bool,
     /// Frames the plugin has finished.
     pub finished: u64,
     /// The newest finished frame's time from `Frame` sent to its `Done`, which `measure` reads.
@@ -135,6 +138,7 @@ impl Helper {
             newest: None,
             next_number: 0,
             late: 0,
+            patient: false,
             finished: 0,
             took: None,
         };
@@ -150,6 +154,12 @@ impl Helper {
 
     pub fn health(&self) -> &Health {
         &self.health
+    }
+
+    /// Let it be late: only a frame not back within `HUNG` stops it. For what no output waits for, where a
+    /// computer busy for three frames left a thumbnail black for good (2026-12-31).
+    pub fn be_patient(&mut self) {
+        self.patient = true;
     }
 
     fn tell(&mut self, message: &ToHost) -> Result<(), String> {
@@ -195,7 +205,7 @@ impl Helper {
                     self.late = if at - away.sent > FRAME_BUDGET { self.late + 1 } else { 0 };
                     self.newest = Some(away.slot);
                     self.finished += 1;
-                    if self.late >= LATE_RUN {
+                    if self.late >= LATE_RUN && !self.patient {
                         let why = format!("{} took longer than a frame {LATE_RUN} times running", self.name());
                         return self.stop(why);
                     }
